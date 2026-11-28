@@ -19,6 +19,7 @@ import { useMapExploration } from "../lib/useMapExploration";
 import { MapExploredHistory, MapPreviewBar, MapPreviewDetails, MapPreviewLayer, MapSearchLookFurther, looksLikeQuestion } from "./MapPreviews";
 import { getStandaloneNote } from "../lib/standaloneNotes";
 import TopicExplorer from "./TopicExplorer";
+import ExploreTopicSearch, { type TopicVia } from "./ExploreTopicSearch";
 import type { Conversation } from "../types";
 import { MapCourseEmpty, MapModeSwitch, MapRoadmapCourse } from "./MapRoadmapCourse";
 import { draftingLabel, MapPathBar, MapPathLayer, MapPathStepStrip, MapPathPickBanner, MapPathPicker, MapPathsMenu, MapRoadmapFlags, type MapPathActions } from "./MapPaths";
@@ -102,6 +103,8 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
   const [exploring, setExploring] = useState(false);
   /** The Wikipedia article the topic graph starts from, when Canvas was picked on a public source. */
   const [exploringFrom, setExploringFrom] = useState<string | undefined>(undefined);
+  /** A topic picked from "Explore any topic…" in a layout without its own search: walked over the map until closed. */
+  const [topicWalk, setTopicWalk] = useState<{ topic: PublicTopic; via: TopicVia; requestId: number } | null>(null);
   const [busy, setBusy] = useState<{ label: string; progress: string; controller: AbortController } | null>(null);
   const [exploreMessage, setExploreMessage] = useState<{ text: string; error: boolean } | null>(null);
   const [revealRequest, setRevealRequest] = useState<{ ids: string[]; requestId: number } | null>(null);
@@ -692,6 +695,11 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
         renderNodeMenuActions={renderMenuActions} connectingConversationId={connectingId}
         toolbarLeading={<>{sidebarToggle}{sidebarToggle ? viewToggle : null}{pathActions ? <MapModeSwitch mode={mapMode} onChange={chooseMapMode} /> : null}</>}
         exploreLeading={pathActions ? <MapModeSwitch mode={mapMode} onChange={chooseMapMode} /> : undefined}
+        exploreSearch={<ExploreTopicSearch canAsk={Boolean(publicActions.ask)} onPick={(topic, via) => setTopicWalk({ topic, via, requestId: ++counter.current })} />}
+        renderExploreOverlay={topicWalk ? (leading) => <AroundRings start={topicWalk} leading={leading} titleOf={(id) => conversations[id]?.title?.trim() || "Untitled"}
+          textOf={(id) => conversations[id] ? getCurrentDocumentText(conversations[id]).slice(0, 20000) : ""}
+          notesAbout={notesAbout} actions={publicActions} reader={readerPane}
+          onSelect={(id) => { setSidePane(null); setTopicWalk(null); focusDocument(id); }} onExit={() => setTopicWalk(null)} /> : undefined}
         scopeHidden={mapMode === "learn"}
         // Picking notes for a roadmap, or a roadmap lit on the map, needs the map itself.
         exploreLayout={picking || activePath ? "canvas" : exploreLayout} onExploreLayoutChange={picking || activePath ? undefined : chooseExploreLayout}
