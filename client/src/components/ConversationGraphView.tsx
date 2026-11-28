@@ -333,6 +333,10 @@ export interface ConversationGraphViewProps {
   toolbarLeading?: ReactNode;
   /** Shown before Explore's Layout menu, where the map's bar is hidden (beside a document on a phone or in a margin). */
   exploreLeading?: ReactNode;
+  /** "Explore any topic…", shown after the Layout menu in every layout (Around this note has its own). */
+  exploreSearch?: ReactNode;
+  /** A topic being explored from that search: drawn in place of the layout, after the Layout menu, until it is closed. */
+  renderExploreOverlay?: (leading: ReactNode) => ReactNode;
   toolbarTrailing?: ReactNode;
   /** More actions for the map's ⋯ menu (explore, history, add). */
   menuItems?: ReactNode;
@@ -1253,6 +1257,8 @@ function GraphGroupRegion({
 export default function ConversationGraphView({
   toolbarLeading,
   exploreLeading,
+  exploreSearch,
+  renderExploreOverlay,
   toolbarTrailing,
   menuItems,
   menuFooter,
@@ -1958,6 +1964,7 @@ export default function ConversationGraphView({
         onExploreLayoutChange(layout);
       }} /> : null;
   const layoutMenu = layoutMenuOnly && exploreLeading ? <><span className="explore-leading-docked">{exploreLeading}</span>{layoutMenuOnly}</> : layoutMenuOnly;
+  const exploreBar = layoutMenu && exploreSearch ? <>{layoutMenu}{exploreSearch}</> : layoutMenu;
   const libraryRoot = useMemo(() => libraryActive ? buildLibrary({ themes: canvasThemeBoxes, boxes: canvasGroupBoxes, blockNames, summaries: levelSummaries,
     titleOf: (id) => conversations[id]?.title?.trim() || "Untitled" }) : null,
   [libraryActive, canvasThemeBoxes, canvasGroupBoxes, blockNames, levelSummaries, conversations]);
@@ -4661,12 +4668,13 @@ export default function ConversationGraphView({
           ref={viewportRef}
         >
           <div ref={gridRef} className="conversation-graph-grid" style={gridLayerStyle} aria-hidden="true" />
-          {ringsActive && scope.kind === "focus" && renderAround ? renderAround({ centerId: scope.conversationId, neighbours: aroundNeighbours, leading: layoutMenu, select: selectConversation })
-            : exploreLayout && exploreLayout !== "canvas" && !scopeHidden && renderPublicExplore ? renderPublicExplore(exploreLayout, layoutMenu)
+          {renderExploreOverlay && layoutMenu ? renderExploreOverlay(layoutMenu)
+            : ringsActive && scope.kind === "focus" && renderAround ? renderAround({ centerId: scope.conversationId, neighbours: aroundNeighbours, leading: layoutMenu, select: selectConversation })
+            : exploreLayout && exploreLayout !== "canvas" && !scopeHidden && renderPublicExplore ? renderPublicExplore(exploreLayout, exploreBar)
             : libraryRoot && exploreLayout && exploreLayout !== "canvas" ? <ExploreLibrary root={libraryRoot} layout={exploreLayout} conversations={conversations}
-              links={documentConnections} selectedId={selectedConversationId} leading={layoutMenu} sourceMenu={exploreSourceMenu} onOpenNote={selectConversation} />
-            // On the Canvas the Layout menu floats in the top left corner rather than taking a row.
-            : layoutMenu ? <div className="explore-layout-float" data-graph-ui="true">{layoutMenu}</div> : null}
+              links={documentConnections} selectedId={selectedConversationId} leading={exploreBar} sourceMenu={exploreSourceMenu} onOpenNote={selectConversation} />
+            // On the Canvas the Layout menu and the topic search float in the top left corner rather than taking a row.
+            : exploreBar ? <div className="explore-layout-float" data-graph-ui="true">{exploreBar}</div> : null}
           {panelView ? <div className="graph-mode-panel" data-graph-ui="true">
             {viewMode === "evidence" || navigation.state.contentLens === "concepts" ? <>
               <GraphEvidenceView concepts={concepts} conversations={conversations}

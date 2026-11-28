@@ -90,8 +90,9 @@
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
 .document-inside-chip:hover { border-color: var(--accent); color: var(--accent); }
 .document-inside-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-/* Touch: the map button keeps its look but takes a larger tap, short of the Write pill beside it. */
-@media (pointer: coarse) {
-  .document-map-button { position: relative; }
-  .document-map-button::after { content: ""; position: absolute; inset: -6px; }
+/* On a phone the map button is as big as a thumb, with a larger icon, so it is easy to hit. */
+@media (max-width: 900px), (pointer: coarse) {
+  .document-map-button { position: relative; width: 44px; height: 44px; border-radius: 11px; }
+  .document-map-button .document-navigator-icon { width: 23px; height: 23px; }
+  .document-map-button::after { content: ""; position: absolute; inset: -4px; }
 }
