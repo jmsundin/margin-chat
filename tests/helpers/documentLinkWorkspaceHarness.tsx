@@ -259,7 +259,7 @@ async function testMobileSelectionActions() {
   assert.equal(prompt.tagName, "TEXTAREA");
   assert.equal(prompt.getAttribute("inputmode"), "text", "Tapping the custom prompt uses normal native keyboard behavior.");
   assert.equal(prompt.hasAttribute("data-mobile-keyboard"), false, "Typing a prompt must not depend on the document keyboard toggle.");
-  assert.notEqual(browser.document.activeElement, prompt, "Opening Ask retains reading mode until the user taps the input.");
+  assert.equal(browser.document.activeElement, prompt, "Ask AI opens the prompt with the keyboard up, focused in the same tap.");
   assert.equal(chatRequests.length, beforeAsk, "Ask never starts generation just by opening.");
   assert.equal(container.contains(composer), false, "The compact prompt is portaled outside document scrolling.");
   assert(composer.querySelector('[aria-label="Choose AI model and provider"]'), "Model and destination controls start open.");

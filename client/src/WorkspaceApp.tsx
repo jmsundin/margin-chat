@@ -49,6 +49,7 @@ import {
   useSyncExternalStore,
   type CSSProperties,
 } from "react";
+import { flushSync } from "react-dom";
 import BranchRail from "./components/BranchRail";
 import "./components/FeatureSettings.css";
 import { FEATURES, dismissFeatureHint, featureAvailable, featuresFromUsage, hasFeatureChoices, saveFeatures, setFeature, unchosenFeatures, useDismissedFeatureHints, useFeatures, type FeatureId } from "./lib/features";
@@ -4956,11 +4957,14 @@ function WorkspaceAppContent({
   }
 
   function openMobileSelectionPrompt(showOptions = true) {
-    setSelectionIntent("branch");
-    setSelectionOptionsInitiallyOpen(showOptions);
-    setSelectionActionsExpanded(true);
-    const active = document.activeElement;
-    if (active instanceof HTMLElement && active.matches("[contenteditable='true'], input, textarea")) active.blur();
+    // The prompt opens with the keyboard up: iOS only raises it for a focus made inside the tap.
+    flushSync(() => {
+      setSelectionIntent("branch");
+      setSelectionOptionsInitiallyOpen(showOptions);
+      setSelectionActionsExpanded(true);
+    });
+    const prompt = document.getElementById("branch-prompt");
+    if (prompt instanceof HTMLTextAreaElement) prompt.focus();
   }
 
   function handleCreateDocumentLink(target: { conversationId: string; blockId?: string }) {

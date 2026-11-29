@@ -124,7 +124,7 @@ try {
   assert.equal(container.contains(form), false, "The mobile prompt escapes document pane scrolling/clipping through a portal.");
   assert.equal(form.parentElement.className, "mobile-composer-viewport");
   assert.equal(form.parentElement.style.height, "844px");
-  assert.notEqual(browser.document.activeElement, prompt, "Opening Ask leaves the keyboard closed until the input is tapped.");
+  assert.equal(browser.document.activeElement, prompt, "Ask AI opens the prompt with the keyboard up, focused in the same tap.");
   assert.equal(prompt.getAttribute("inputmode"), "text");
   assert.equal(prompt.hasAttribute("data-mobile-keyboard"), false, "The prompt must not require a document keyboard toggle to type.");
   assert.equal(element('[aria-label="Generate response"]').disabled, true);

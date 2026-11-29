@@ -745,20 +745,12 @@ export default function DocumentPanel(props: DocumentPanelProps) {
         onReorderBlock={(id,beforeId) => {const current=latestDocument.current;const block=current.blocks.find((item)=>item.id===id);if(!block||id===beforeId)return;const blocks=current.blocks.filter((item)=>item.id!==id);const index=blocks.findIndex((item)=>item.id===beforeId);blocks.splice(index<0?blocks.length:index,0,block);change({...current,blocks}, { beforeFocus: { blockId: id, from: 0, to: 0 }, afterFocus: { blockId: id, from: 0, to: 0 } });}}
         onInvokeAI={(next) => {
           const open = () => { props.onClearSelection?.(); setInvocation(next); setDestination(next.selection ? defaultSelectionDestination(latestDocument.current.blocks, { sourceBlockId: next.blockId, quote: next.selection.quote }) : "inline"); setReplaceSelection(false); closePromptHistory(); };
-          if (mobileKeyboard.mobile && next.typing) {
-            // Keep a keyboard shortcut in its active input session. Tapping
-            // Ask AI leaves the document readable until the prompt is tapped.
+          if (mobileKeyboard.mobile) {
+            // The prompt opens with the keyboard up: iOS only raises it for a focus made inside
+            // the tap (or the keystroke) itself, so render the prompt now and focus it here.
             flushSync(open);
             promptRef.current?.focus();
-          } else {
-            open();
-            if (mobileKeyboard.mobile) {
-              const active = window.document.activeElement;
-              // The Ask button preserves the selection on pointer-down. End
-              // its editor input session now that the invocation is captured.
-              if (active instanceof HTMLElement && (active.isContentEditable || active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement)) active.blur();
-            }
-          }
+          } else open();
         }}
         onCaretMenu={props.onCaretMenu ? ({ paragraph, ...menu }) => props.onCaretMenu?.({ ...menu,
           paragraph: paragraph && { ...paragraph, prompt: "", sourceKind: "message", sourceContent: paragraph.quote } }) : undefined}

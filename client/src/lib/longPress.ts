@@ -16,13 +16,15 @@ export type LongPressPoint = { x: number; y: number; target: Element | null };
 
 type Options = {
   onLongPress: (point: LongPressPoint) => void;
+  /** A quick tap that didn't move, once the phone has placed its caret for it. */
+  onTap?: (point: LongPressPoint) => void;
   /** Checked when the press starts, with what the finger is on; false leaves the press to the phone. */
   enabled?: (target: Element | null) => boolean;
   delay?: number;
   settle?: number;
 };
 
-export function watchLongPress(element: HTMLElement, { onLongPress, enabled = () => true, delay = LONG_PRESS_MS, settle = LONG_PRESS_SETTLE_MS }: Options): () => void {
+export function watchLongPress(element: HTMLElement, { onLongPress, onTap, enabled = () => true, delay = LONG_PRESS_MS, settle = LONG_PRESS_SETTLE_MS }: Options): () => void {
   let press: { x: number; y: number; target: Element | null; held: boolean } | null = null;
   let holdTimer = 0;
   let settleTimer = 0;
@@ -47,9 +49,12 @@ export function watchLongPress(element: HTMLElement, { onLongPress, enabled = ()
   const onTouchEnd = (event: TouchEvent) => {
     const done = press;
     cancel();
-    if (!done?.held || event.touches.length) return;
+    if (!done || event.touches.length) return;
+    const tapped = !done.held && event.type === "touchend";
+    if (!done.held && !(tapped && onTap)) return;
     window.clearTimeout(settleTimer);
-    settleTimer = window.setTimeout(() => onLongPress({ x: done.x, y: done.y, target: done.target }), settle);
+    const point = { x: done.x, y: done.y, target: done.target };
+    settleTimer = window.setTimeout(() => (tapped ? onTap?.(point) : onLongPress(point)), settle);
   };
 
   element.addEventListener("touchstart", onTouchStart, { passive: true });
