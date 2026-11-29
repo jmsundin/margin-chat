@@ -900,6 +900,26 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
     openCaretMenu(view);
   }
 
+  /**
+   * A tap in the text on a phone places the caret and opens the menu there, so Ask AI is the
+   * very next tap. Tapping the same spot again closes the menu instead of opening it again.
+   * Links, checkboxes and other widgets in the text keep their own tap.
+   */
+  const tapMenuAt = useRef<number | null>(null);
+  function tap(view: EditorView, point: LongPressPoint) {
+    if (viewRef.current !== view || stateOf(view).mode === "reading") return;
+    const target = point.target;
+    if (!target || !view.contentDOM.contains(target) || target.closest("a, [data-note-target], .obsidian-wikilink, [contenteditable='false']")) { tapMenuAt.current = null; return; }
+    const main = view.state.selection.main;
+    if (!main.empty || !view.hasFocus) { tapMenuAt.current = null; return; }
+    const again = tapMenuAt.current === main.head && caretMenuOpenAtPress.current;
+    tapMenuAt.current = null;
+    if (again) return;
+    tapMenuAt.current = openCaretMenu(view) ? main.head : null;
+  }
+  /** Whether the caret menu was up when the finger came down; the menu itself closes on that press. */
+  const caretMenuOpenAtPress = useRef(false);
+
   /** Space on an empty line opens Ask AI; so do two spaces after a word, or iOS's ". ", except on phones and tablets. */
   function aiInput(view: EditorView, from: number, to: number, text: string) {
     if (!latest.current.onInvokeAI || view.composing || view.state.readOnly) return false;
@@ -1246,8 +1266,8 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
   }
 
   // The editor is created once per document; its handlers reach this render through these proxies.
-  const handlers = useRef({ commit, editorCommand, notifySelection, notifyPreviewSelection, clearDiagramSelection, aiInput, enter, backspace, deleteForward, moveBlock, insertMediaFiles, setMode, invoke, placeAskButton, openCaretMenu, longPress, updateLinkMenu, linkMenuKey, openWikiLinkTarget });
-  handlers.current = { commit, editorCommand, notifySelection, notifyPreviewSelection, clearDiagramSelection, aiInput, enter, backspace, deleteForward, moveBlock, insertMediaFiles, setMode, invoke, placeAskButton, openCaretMenu, longPress, updateLinkMenu, linkMenuKey, openWikiLinkTarget };
+  const handlers = useRef({ commit, editorCommand, notifySelection, notifyPreviewSelection, clearDiagramSelection, aiInput, enter, backspace, deleteForward, moveBlock, insertMediaFiles, setMode, invoke, placeAskButton, openCaretMenu, longPress, tap, updateLinkMenu, linkMenuKey, openWikiLinkTarget });
+  handlers.current = { commit, editorCommand, notifySelection, notifyPreviewSelection, clearDiagramSelection, aiInput, enter, backspace, deleteForward, moveBlock, insertMediaFiles, setMode, invoke, placeAskButton, openCaretMenu, longPress, tap, updateLinkMenu, linkMenuKey, openWikiLinkTarget };
   useEffect(() => {
     let frame = 0;
     const changed = () => { window.cancelAnimationFrame(frame); frame = window.requestAnimationFrame(() => handlers.current.notifyPreviewSelection()); };
@@ -1428,6 +1448,9 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
     // of the screen empty, and a hold there should paste at the end.
     const pressArea = view.dom.closest<HTMLElement>(".panel-body") ?? view.dom;
     let selectedBefore = false;
+    // On the window, ahead of the menu's own outside-press listener on the document.
+    const notePress = () => { caretMenuOpenAtPress.current = Boolean(document.querySelector("[data-testid='caret-actions']")); };
+    window.addEventListener("pointerdown", notePress, true);
     const stopLongPress = watchLongPress(pressArea, {
       enabled: (target) => {
         if (!mobileRef.current || !latest.current.onCaretMenu) return false;
@@ -1439,10 +1462,12 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
         return true;
       },
       onLongPress: (point) => proxy.current.longPress(view, point, selectedBefore),
+      onTap: (point) => proxy.current.tap(view, point),
     });
     return () => {
       stopCommands();
       stopLongPress();
+      window.removeEventListener("pointerdown", notePress, true);
       widgets.view = null;
       viewRef.current = null;
       clearTimeout(typingTimer.current);

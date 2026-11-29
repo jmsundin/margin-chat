@@ -106,3 +106,51 @@ describe("press and hold opens the app's menu at that spot", () => {
     off.stop();
   });
 });
+
+describe("a quick tap reports itself when asked, for the menu at the caret", () => {
+  function setupTaps() {
+    document.body.innerHTML = `<div id="editor"><p id="text">Some words</p><a id="link" href="/x">a link</a></div>`;
+    const taps: Array<{ x: number; y: number }> = [];
+    const presses: Array<{ x: number; y: number }> = [];
+    const stop = watchLongPress(document.getElementById("editor") as HTMLElement, {
+      onLongPress: ({ x, y }) => presses.push({ x, y }), onTap: ({ x, y }) => taps.push({ x, y }) });
+    return { taps, presses, stop, text: document.getElementById("text")!, link: document.getElementById("link")! };
+  }
+
+  test("a tap fires onTap once at the tap point, after the caret settles", async () => {
+    const { taps, presses, text, stop } = setupTaps();
+    touch(text, "touchstart", [[40, 60]]);
+    await wait(80);
+    touch(text, "touchend", []);
+    expect(taps).toEqual([]);
+    await wait(LONG_PRESS_SETTLE_MS + 20);
+    expect(taps).toEqual([{ x: 40, y: 60 }]);
+    expect(presses).toEqual([]);
+    stop();
+  });
+
+  test("a hold is a long press, not a tap", async () => {
+    const { taps, presses, text, stop } = setupTaps();
+    touch(text, "touchstart", [[40, 60]]);
+    await wait(LONG_PRESS_MS + 20);
+    touch(text, "touchend", []);
+    await wait(LONG_PRESS_SETTLE_MS + 20);
+    expect(taps).toEqual([]);
+    expect(presses).toEqual([{ x: 40, y: 60 }]);
+    stop();
+  });
+
+  test("a swipe, a cancelled touch or a tap on a link is not a tap", async () => {
+    const { taps, text, link, stop } = setupTaps();
+    touch(text, "touchstart", [[40, 60]]);
+    touch(text, "touchmove", [[40, 120]]);
+    touch(text, "touchend", []);
+    touch(text, "touchstart", [[40, 60]]);
+    touch(text, "touchcancel", []);
+    touch(link, "touchstart", [[40, 60]]);
+    touch(link, "touchend", []);
+    await wait(LONG_PRESS_SETTLE_MS + 40);
+    expect(taps).toEqual([]);
+    stop();
+  });
+});
