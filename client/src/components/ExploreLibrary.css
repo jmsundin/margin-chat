@@ -79,6 +79,10 @@
 .explore-layout-menu > div button small { display: block; color: var(--muted); font-size: 12px; }
 @media (max-width: 560px) {
   .explore-layout-menu > summary .explore-layout-name { display: none; }
+  /* A phone's map pane is narrow and short: names only, so the menu fits beside Learn | Explore and above the page. */
+  .explore-layout-menu > div { width: max-content; max-width: calc(100vw - 32px); }
+  .explore-layout-menu > div button { align-items: center; padding: 10px 12px 10px 8px; }
+  .explore-layout-menu > div button small { display: none; }
   .explore-tiles { margin: 4px 10px 10px; }
   .explore-shelf-notes { grid-template-columns: 1fr 1fr; }
 }

@@ -132,3 +132,9 @@ button.map-course-stage.is-open { border-color: var(--accent); box-shadow: 0 0 0
 .map-course-index-summary { color: var(--muted); font-size: 12.5px; line-height: 1.4; }
 .map-course-index li.is-optional .map-course-index-title { font-style: italic; }
 .map-course-index li .map-course-dive { position: static; flex: 0 0 auto; margin-top: 6px; }
+
+/* Phones: finger-sized taps for Learn | Explore without making the switch look bigger. */
+@media (pointer: coarse) {
+  .map-mode-switch button { position: relative; }
+  .map-mode-switch button::after { content: ""; position: absolute; inset: -8px 0; }
+}
