@@ -1621,6 +1621,7 @@ function WorkspaceAppContent({
   const documentOrder = useSidebarDocumentOrder({
     userId: user.id, storageUserId, jevEnabled, cloudSync: canSyncWorkspaceToCloud(user), sort: documentSort,
     threads: documentSummaries, conversations: state.conversations, activeId: state.activeConversationId, ready: vault.ready,
+    shown: leftSidebarOpen,
   });
   const threadSummaryById = new Map(
     documentSummaries.map((thread) => [thread.id, thread] as const),
