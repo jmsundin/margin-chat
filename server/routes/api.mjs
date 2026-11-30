@@ -20,6 +20,7 @@ import { createLanguageLookupService } from "../languageTerms/lookup.mjs";
 import { LEARN_BODY_LIMIT, LESSONS_BODY_LIMIT, createLanguageCourseService } from "../languageCourses/index.mjs";
 import { RATCHET_BODY_LIMIT, createRatchetService } from "../ratchet/index.mjs";
 import { INTERFACE_SETTINGS_BODY_LIMIT, createInterfaceSettingsService } from "../interfaceSettings/index.mjs";
+import { DOCUMENT_HISTORY_BODY_LIMIT, createDocumentHistoryService } from "../documentHistory/index.mjs";
 import { createVaultPassageService } from "../vault/passageIndex.mjs";
 import { MAX_VAULT_FILE_BYTES, vaultQuotaFor } from "../vault/index.mjs";
 import { createRequestAbortScope, handleChatRequest, writeChatStreamEvent } from "./chat.mjs";
@@ -194,6 +195,7 @@ export function createApiHandler({
   const languageLookup = languageLookupService ?? createLanguageLookupService({ database, env });
   const ratchet = createRatchetService({ database });
   const interfaceSettings = createInterfaceSettingsService({ database });
+  const documentHistory = createDocumentHistoryService({ database });
   const vaultPassages = passageService ?? createVaultPassageService({ database, env, vault: vaultService });
   const publicMap = publicMapService ?? createPublicMapService({ database, executeChatReply });
   const webSearch = webSearchService ?? createWebSearchService({ env, billingService });
@@ -865,6 +867,22 @@ export function createApiHandler({
         }
         const body = await readJsonBody(request, INTERFACE_SETTINGS_BODY_LIMIT);
         sendJson(response, 200, await interfaceSettings.save({ userId: authContext.user.id, body }), { "Cache-Control": "private, no-store" });
+        return;
+      }
+
+      if (route?.id === "documentHistory") {
+        // Like interface settings: any signed-in account keeps which documents it opened last.
+        requireExpectedVaultAccount(request, authContext.user);
+        if (request.method === "GET") {
+          sendJson(response, 200, await documentHistory.read({ userId: authContext.user.id }), { "Cache-Control": "private, no-store" });
+          return;
+        }
+        if ((!workspaceCredential && request.headers["sec-fetch-site"] === "cross-site") ||
+            !String(request.headers["content-type"] ?? "").toLowerCase().startsWith("application/json")) {
+          throw new HttpError(403, "Record document history from Margin Chat.");
+        }
+        const body = await readJsonBody(request, DOCUMENT_HISTORY_BODY_LIMIT);
+        sendJson(response, 200, await documentHistory.record({ userId: authContext.user.id, body }), { "Cache-Control": "private, no-store" });
         return;
       }
 

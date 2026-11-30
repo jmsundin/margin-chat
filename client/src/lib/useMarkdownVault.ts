@@ -18,6 +18,7 @@ import type { VaultMedia } from "./vaultMedia";
 import { VaultSync, pendingVaultChanges } from "./vaultSync";
 import { type DirectoryStats, type VaultDownloadProgress, type VaultEntry, type VaultFile, type VaultManifest, type VaultIndex, type VaultIndexEntry, type VaultSearchEvent, type VaultSnapshot, type VaultConflict } from "./vaultTypes";
 import { planVaultEviction, preserveDeferredWorkspaceReferences, recentVaultEntries, vaultHydrationClosure } from "./vaultHydration";
+import { recordDocumentHistory } from "./documentHistory";
 import { WORKING_SET_IDLE_MS, claimWorkingSetCheck, loadOpenedDocuments, recordOpenedDocuments, workspaceReferenceIds } from "./vaultWorkingSet";
 import { createVaultFileRenderer, hasSameAuthoredState, normalizeVaultMarkdownIdentities, stateToVaultFiles, vaultFileListings, vaultToState, workspaceFromVault } from "./vaultWorkspace";
 import {
@@ -54,6 +55,9 @@ const LOCAL_SAVE_DELAY_MS = 400;
 const QUIET_UNREACHABLE_FAILURES = 3;
 /** The quiet retries wait this long, then twice as long. */
 const QUICK_RETRY_MS = 2_500;
+
+/** How often working in the open document moves it up Recently viewed again. */
+const HISTORY_WORK_EVERY_MS = 60_000;
 
 export interface VaultFetchStatus {
   label: string;
@@ -864,6 +868,20 @@ export function useMarkdownVault(args: {
   useEffect(() => {
     if (ready && args.state.activeConversationId) recordOpenedDocuments(storageUserId, [args.state.activeConversationId]);
   }, [ready, storageUserId, args.state.activeConversationId]);
+  // Opening a document, or working in it, puts it first in Recently viewed on every device.
+  const activeUpdatedAt = args.state.conversations[args.state.activeConversationId]?.updatedAt;
+  const historyRecordedAt = useRef<{ id: string; at: number } | null>(null);
+  useEffect(() => {
+    const id = args.state.activeConversationId;
+    if (!ready || !id || !args.state.conversations[id]) return;
+    const now = Date.now();
+    const last = historyRecordedAt.current;
+    // Typing changes the document every keystroke; once a minute is plenty for the order.
+    if (last?.id === id && now - last.at < HISTORY_WORK_EVERY_MS) return;
+    historyRecordedAt.current = { id, at: now };
+    recordDocumentHistory(storageUserId, [id], now);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, storageUserId, args.state.activeConversationId, activeUpdatedAt]);
 
   useLayoutEffect(() => {
     if (!ready) return;
@@ -1341,6 +1359,7 @@ export function useMarkdownVault(args: {
             ...Object.keys(files).filter((path) => isVaultFileDocumentPath(path)).map((path) => vaultFileDocumentId(path)),
           ];
           recordOpenedDocuments(storageUserId, documentIds);
+          recordDocumentHistory(storageUserId, documentIds);
           await persistAndPublish();
           await saveAndRefresh(true);
         }

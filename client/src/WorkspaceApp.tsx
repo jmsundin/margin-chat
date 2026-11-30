@@ -53,7 +53,7 @@ import { flushSync } from "react-dom";
 import BranchRail from "./components/BranchRail";
 import "./components/FeatureSettings.css";
 import { FEATURES, dismissFeatureHint, featureAvailable, featuresFromUsage, hasFeatureChoices, saveFeatures, setFeature, unchosenFeatures, useDismissedFeatureHints, useFeatures, type FeatureId } from "./lib/features";
-import { interfaceSettingsLoaded, onInterfaceSettingsLoaded, startInterfaceSettingsSync } from "./lib/interfaceSettings";
+import { interfaceSettingsLoaded, onInterfaceSettingsLoaded, onSyncedSettingChange, startInterfaceSettingsSync } from "./lib/interfaceSettings";
 import { parseDocumentFlashcards } from "./lib/flashcards";
 import ServicePickerModal from "./components/ServicePickerModal";
 import DocumentPanel from "./components/DocumentPanel";
@@ -108,7 +108,7 @@ import DocumentDock from "./components/DocumentDock";
 import DocumentWorkspaceLayout from "./components/DocumentWorkspaceLayout";
 import { addPinnedDocument, listPinnedDocumentIds, removePinnedDocument } from "./lib/documentDock";
 import { closeDocument, focusDocument, getDocumentChildrenByParent, getDocumentWidth, getDocumentWorkspace, getMarginHostPath, minimizeDocument, openDocumentBeside, placeDocumentAfterParent, reorderDocument, replaceDocument, setDocumentWidth, showDocument } from "./lib/documentWorkspace";
-import { loadOpenedDocuments } from "./lib/vaultWorkingSet";
+import { loadDocumentHistory, startDocumentHistorySync } from "./lib/documentHistory";
 import { getDocumentBackTarget, getDocumentKind, getPresentedParentId, recordDocumentNavigation, takeDocumentBack, type DocumentHistory } from "./lib/documentBreadcrumbs";
 import { joinDocumentBlocks } from "./lib/continuousDocument";
 import { defaultSelectionDestination } from "./lib/selectionDestination";
@@ -207,7 +207,7 @@ import MobileEdgeSwipe from "./components/MobileEdgeSwipe";
 import CloudVaultIndex, { VaultFetchIndicator } from "./components/CloudVaultIndex";
 import VaultSwitcher from "./components/VaultSwitcher";
 import VaultFileDrop from "./components/VaultFileDrop";
-import { loadSidebarDocumentSort, saveSidebarDocumentSort, type SidebarDocumentSort } from "./lib/sidebarDocumentOrder";
+import { SIDEBAR_DOCUMENT_SORT_SETTING, loadSidebarDocumentSort, saveSidebarDocumentSort, type SidebarDocumentSort } from "./lib/sidebarDocumentOrder";
 import { useSidebarDocumentOrder } from "./lib/useSidebarDocumentOrder";
 import {
   ApiError,
@@ -1269,8 +1269,8 @@ function WorkspaceAppContent({
   const scrollingDocuments = familyScrollingDocuments.flatMap((document) => [document,
     ...familyLinkGuests.filter((guest) => guest.sourceId === document.id).map((guest) => state.conversations[guest.id]).reverse()])
     .filter((document, index, list) => list.findIndex((item) => item.id === document.id) === index);
-  // When each document was last opened on this device; the path follows the latest child below the focused one.
-  const documentOpenedAt = useMemo(() => loadOpenedDocuments(storageUserId), [storageUserId, activeConversation.id]);
+  // When each document was last opened on any device; the path follows the latest child below the focused one.
+  const documentOpenedAt = useMemo(() => loadDocumentHistory(storageUserId), [storageUserId, activeConversation.id]);
   const tabDocuments = [
     ...visiblePinnedDocumentIds.filter((id) => !familyDocumentIds.has(id)).map((id) => state.conversations[id]),
     ...documentWorkspace.openDocuments,
@@ -1616,6 +1616,8 @@ function WorkspaceAppContent({
     [state.conversations, state.groups, summaryMinute],
   );
   const [documentSort, setDocumentSort] = useState<SidebarDocumentSort>(() => loadSidebarDocumentSort(storageUserId));
+  // A sort chosen on another device arrives with the interface settings.
+  useEffect(() => onSyncedSettingChange([SIDEBAR_DOCUMENT_SORT_SETTING], () => setDocumentSort(loadSidebarDocumentSort(storageUserId))), [storageUserId]);
   const documentOrder = useSidebarDocumentOrder({
     userId: user.id, storageUserId, jevEnabled, cloudSync: canSyncWorkspaceToCloud(user), sort: documentSort,
     threads: documentSummaries, conversations: state.conversations, activeId: state.activeConversationId, ready: vault.ready,
@@ -1725,6 +1727,8 @@ function WorkspaceAppContent({
   /** "More features…" at the end of each ⋯ menu: Settings → Features. */
   const openFeatureSettings = () => { setProfileInitialTab("features"); setProfileModalOpen(true); };
   useEffect(() => (guest ? undefined : startInterfaceSettingsSync(user.id)), [guest, user.id]);
+  // Recently viewed is the same on the phone, the desktop app and the website.
+  useEffect(() => (guest ? undefined : startDocumentHistorySync(storageUserId, user.id)), [guest, storageUserId, user.id]);
   const settingsLoaded = useSyncExternalStore(onInterfaceSettingsLoaded, interfaceSettingsLoaded, () => false);
   // An account from before features existed keeps on what it already uses; new accounts start on Simple.
   const featuresSeededFromUsage = useRef(false);
@@ -2111,7 +2115,8 @@ function WorkspaceAppContent({
     : undefined, [canSearchCloud]);
   const vaultSearchProvider = useMemo(() => createVaultSearchProvider(() => ({
     conversations: state.conversations, cloudDocuments: vault.cloudDocuments ?? [], groups: state.groups, categories: jev.categories,
-  }), cachedSearchCloud), [state.conversations, vault.cloudDocuments, state.groups, jev.categories, cachedSearchCloud]);
+    viewedAt: loadDocumentHistory(storageUserId),
+  }), cachedSearchCloud), [state.conversations, vault.cloudDocuments, state.groups, jev.categories, cachedSearchCloud, storageUserId]);
 
   /**
    * Ratchet's model calls go through Ask AI, so they use the document's model
@@ -7758,7 +7763,7 @@ function WorkspaceAppContent({
               documentOrder={documentOrder}
               groupsEnabled={features.groups} outlineEnabled={features.outline} onMoreFeatures={openFeatureSettings}
               documentSort={documentSort}
-              onDocumentSortChange={(sort) => { setDocumentSort(sort); saveSidebarDocumentSort(storageUserId, sort); }}
+              onDocumentSortChange={(sort) => { setDocumentSort(sort); saveSidebarDocumentSort(sort); }}
               mapExplorerRef={setGraphExplorerContainer}
               mapExplorerActive={mapSidebarSection === "explore"}
               onSelectSidebarSection={setMapSidebarSection}

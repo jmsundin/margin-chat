@@ -9,7 +9,7 @@ import {
 import { useClusterLabels } from "./useClusterLabels";
 import { useSubjectCategories } from "./useSubjectCategories";
 import { useTopicEmbeddings } from "./useTopicEmbeddings";
-import { loadOpenedDocuments } from "./vaultWorkingSet";
+import { loadDocumentHistory, onDocumentHistoryChange } from "./documentHistory";
 
 export interface SidebarDocumentOrder {
   /** Every document in list order; sections follow the same order. */
@@ -46,16 +46,18 @@ export function useSidebarDocumentOrder({ userId, storageUserId, jevEnabled, clo
   const wantsMeaning = sort === "semantic" || sort === "category";
   const topics = useTopicEmbeddings({ userId, enabled: jevEnabled && cloudSync, active: wantsMeaning && ready });
 
-  // When documents were opened, read again when the list changes or the window
-  // comes back, so the list does not jump under the pointer while browsing.
+  // When documents were opened on any device, read again when the list changes, the
+  // window comes back or another device's history arrives (which happens when the
+  // window comes back), so the list does not jump under the pointer while browsing.
   const [openedRevision, setOpenedRevision] = useState(0);
   useEffect(() => {
     const refresh = () => setOpenedRevision((value) => value + 1);
     window.addEventListener("focus", refresh);
-    return () => window.removeEventListener("focus", refresh);
-  }, []);
+    const stop = onDocumentHistoryChange(storageUserId, refresh);
+    return () => { window.removeEventListener("focus", refresh); stop(); };
+  }, [storageUserId]);
   const documentCount = threads.length;
-  const openedAt = useMemo(() => loadOpenedDocuments(storageUserId),
+  const openedAt = useMemo(() => loadDocumentHistory(storageUserId),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [storageUserId, sort, documentCount, openedRevision, ready]);
 
