@@ -43,6 +43,7 @@ export const API_ROUTES = Object.freeze([
   { id: "apiKeysWrite", methods: ["PUT"], path: "/api/settings/api-keys" },
   { id: "flashcardsSync", methods: ["POST"], path: "/api/flashcards/sync" },
   { id: "interfaceSettings", methods: ["GET", "POST"], path: "/api/interface-settings" },
+  { id: "documentHistory", methods: ["GET", "POST"], path: "/api/document-history" },
   { id: "languageTermsSync", methods: ["POST"], path: "/api/language-terms/sync" },
   { id: "languageSpeech", methods: ["GET"], path: "/api/language-speech" },
   { id: "languageLessonPage", methods: ["POST"], path: "/api/language-lessons/page" },

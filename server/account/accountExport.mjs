@@ -36,6 +36,8 @@ export async function buildAccountExport({ database, user, now = () => new Date(
   const billing = typeof database?.getBillingDashboard === "function" ? await part("billing", () => database.getBillingDashboard(userId)) : null;
   const interfaceSettings = typeof database?.readInterfaceSettings === "function"
     ? await part("interfaceSettings", () => database.readInterfaceSettings({ userId })) : null;
+  const documentHistory = typeof database?.readDocumentHistory === "function"
+    ? await part("documentHistory", () => database.readDocumentHistory({ userId, limit: 10_000 })) : null;
   let flashcards = null;
   if (typeof database?.readFlashcardChanges === "function") {
     flashcards = await part("flashcards", async () => {
@@ -68,6 +70,7 @@ export async function buildAccountExport({ database, user, now = () => new Date(
     account: { id: user.id, name: user.displayName ?? user.name ?? null, email: user.email ?? null },
     billing,
     interfaceSettings,
+    ...(documentHistory ? { documentHistory } : {}),
     flashcards,
     languageTerms,
     ...(languageCourses ? { languageCourses } : {}),

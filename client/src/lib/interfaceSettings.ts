@@ -27,6 +27,7 @@ export const SYNCED_SETTINGS = [
   "margin-chat:explore-layout", "margin-chat:explore-source", "margin-chat:explore-around-layout",
   "margin-chat:ai-presets",
   "margin-chat:rediscover", "margin-chat:rediscover-log",
+  "margin-chat:sidebar-document-sort",
 ] as const;
 export type SyncedSetting = (typeof SYNCED_SETTINGS)[number];
 

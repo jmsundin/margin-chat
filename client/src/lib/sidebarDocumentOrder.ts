@@ -1,4 +1,5 @@
 import type { ThreadSummary } from "../types";
+import { writeSyncedSetting } from "./interfaceSettings";
 
 /** How the sidebar lists documents, like the sort menu in Obsidian's file list. */
 export type SidebarDocumentSort = "recent" | "alphabetical" | "semantic" | "category";
@@ -10,18 +11,29 @@ export const SIDEBAR_DOCUMENT_SORTS: ReadonlyArray<{ id: SidebarDocumentSort; la
   { id: "category", label: "By category", hint: "Grouped by subject, as in Clusters" },
 ];
 
-const sortKey = (userId: string) => `margin-chat:sidebar-document-sort:${userId}`;
+/** Kept on the account with the other interface settings, so every device sorts the same way. */
+export const SIDEBAR_DOCUMENT_SORT_SETTING = "margin-chat:sidebar-document-sort";
+/** Where each device kept its own choice before. */
+const deviceSortKey = (userId: string) => `margin-chat:sidebar-document-sort:${userId}`;
+
+const isSort = (value: unknown): value is SidebarDocumentSort => SIDEBAR_DOCUMENT_SORTS.some((sort) => sort.id === value);
 
 export function loadSidebarDocumentSort(userId: string): SidebarDocumentSort {
   try {
-    const stored = localStorage.getItem(sortKey(userId));
-    if (SIDEBAR_DOCUMENT_SORTS.some((sort) => sort.id === stored)) return stored as SidebarDocumentSort;
+    const stored = localStorage.getItem(SIDEBAR_DOCUMENT_SORT_SETTING);
+    if (isSort(stored)) return stored;
+    const before = localStorage.getItem(deviceSortKey(userId));
+    if (isSort(before)) {
+      // This device's choice seeds the account the first time it syncs.
+      localStorage.setItem(SIDEBAR_DOCUMENT_SORT_SETTING, before);
+      return before;
+    }
   } catch { /* Storage can be unavailable; the default applies. */ }
   return "recent";
 }
 
-export function saveSidebarDocumentSort(userId: string, sort: SidebarDocumentSort) {
-  try { localStorage.setItem(sortKey(userId), sort); } catch { /* Best effort. */ }
+export function saveSidebarDocumentSort(sort: SidebarDocumentSort) {
+  writeSyncedSetting(SIDEBAR_DOCUMENT_SORT_SETTING, sort);
 }
 
 function time(value: string | undefined) {
@@ -29,16 +41,18 @@ function time(value: string | undefined) {
   return Number.isNaN(parsed) ? 0 : parsed;
 }
 
+type Dated = Pick<ThreadSummary, "id" | "updatedAt"> & { createdAt?: string };
+
 /**
- * Most recently opened on this device first. A document added since (a new
+ * Most recently opened on any device first (lib/documentHistory). A document added since (a new
  * file in the vault folder, say) counts from when it was made, so it starts
  * at the top even before it is opened.
  */
-export function recentlyViewedAt(thread: ThreadSummary, openedAt: ReadonlyMap<string, number>) {
+export function recentlyViewedAt(thread: Dated, openedAt: ReadonlyMap<string, number>) {
   return Math.max(openedAt.get(thread.id) ?? 0, time(thread.createdAt ?? thread.updatedAt));
 }
 
-export function sortByRecentlyViewed(threads: ThreadSummary[], openedAt: ReadonlyMap<string, number>) {
+export function sortByRecentlyViewed<T extends Dated>(threads: T[], openedAt: ReadonlyMap<string, number>): T[] {
   const recency = new Map(threads.map((thread) => [thread.id, recentlyViewedAt(thread, openedAt)]));
   return [...threads].sort((a, b) => recency.get(b.id)! - recency.get(a.id)! || time(b.updatedAt) - time(a.updatedAt)
     || (a.id < b.id ? -1 : 1));

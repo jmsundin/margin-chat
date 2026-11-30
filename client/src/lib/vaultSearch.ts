@@ -1,4 +1,5 @@
 import type { Conversation, ConversationGroup, ThreadCategoryId } from "../types";
+import { sortByRecentlyViewed } from "./sidebarDocumentOrder";
 import { buildSearchExploration, type SearchEvidenceRef } from "./searchExploration";
 import { getConversationRootId } from "./tree";
 import { searchVaultIndex } from "./vaultHydration";
@@ -90,6 +91,12 @@ export interface LocalVaultSearchInput {
   categories?: Record<string, ThreadCategoryId>;
   /** For the "recent" scope; tests pass a fixed clock. */
   now?: number;
+  /**
+   * When each document was last opened on any device (lib/documentHistory). With it,
+   * the empty box lists documents in the sidebar's Recently viewed order; without it,
+   * by last edit.
+   */
+  viewedAt?: ReadonlyMap<string, number>;
 }
 
 const RECENT_LIMIT = 8;
@@ -173,8 +180,13 @@ export function searchLocalVault(request: VaultSearchRequest, input: LocalVaultS
   });
 
   if (!terms.length) {
-    const documents = scoped.filter((conversation) => !conversation.document?.marginNote)
-      .sort((left, right) => newestFirst(left.updatedAt, right.updatedAt)).slice(0, RECENT_LIMIT).map(loadedHit);
+    const { viewedAt } = input;
+    const unnoted = scoped.filter((conversation) => !conversation.document?.marginNote);
+    const sorted = viewedAt
+      ? sortByRecentlyViewed(unnoted.map((conversation) => ({ id: conversation.id, createdAt: conversation.createdAt, updatedAt: conversation.updatedAt })), viewedAt)
+        .map((item) => conversations[item.id])
+      : unnoted.sort((left, right) => newestFirst(left.updatedAt, right.updatedAt));
+    const documents = sorted.slice(0, RECENT_LIMIT).map(loadedHit);
     return { query: request.query, scope: request.scope, documents, passages: [], complete: true };
   }
 
