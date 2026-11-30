@@ -199,6 +199,7 @@ function syntheticRatchetReply(asked) {
   }) });
 }
 const interfaceRows = new Map();
+const historyRows = new Map();
 const database = {
   ready: async () => undefined,
   getHealth: () => ({ configured: true, ready: true, host: "isolated fixture" }),
@@ -253,6 +254,15 @@ const database = {
   },
   async saveRatchetCheck({ userId, documentId, claims, run }) { ratchetRows.set(key(userId, documentId), { claims, run }); },
   async readRatchetCheck({ userId, documentId }) { return ratchetRows.get(key(userId, documentId)) ?? { claims: [], run: null }; },
+  // Recently viewed, as the account keeps it: times only move forward, newest `keep` survive.
+  async readDocumentHistory({ userId, limit }) {
+    return Object.fromEntries(Object.entries(historyRows.get(userId) ?? {}).sort((a, b) => b[1] - a[1]).slice(0, limit));
+  },
+  async recordDocumentHistory({ userId, viewed, keep }) {
+    const rows = { ...(historyRows.get(userId) ?? {}) };
+    for (const [id, at] of Object.entries(viewed)) rows[id] = Math.max(rows[id] ?? 0, at);
+    historyRows.set(userId, Object.fromEntries(Object.entries(rows).sort((a, b) => b[1] - a[1]).slice(0, keep)));
+  },
   async readInterfaceSettings({ userId }) { return { ...(interfaceRows.get(userId) ?? {}) }; },
   async saveInterfaceSettings({ userId, changes }) {
     const next = { ...(interfaceRows.get(userId) ?? {}) };

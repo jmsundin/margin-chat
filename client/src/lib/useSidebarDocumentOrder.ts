@@ -31,7 +31,7 @@ export interface SidebarDocumentOrder {
  * embeddings, moves and category names as Clusters on the map, so a document
  * sits in the same category in both places.
  */
-export function useSidebarDocumentOrder({ userId, storageUserId, jevEnabled, cloudSync, sort, threads, conversations, activeId, ready }: {
+export function useSidebarDocumentOrder({ userId, storageUserId, jevEnabled, cloudSync, sort, threads, conversations, activeId, ready, shown = true }: {
   userId: string;
   storageUserId: string;
   jevEnabled: boolean;
@@ -42,6 +42,8 @@ export function useSidebarDocumentOrder({ userId, storageUserId, jevEnabled, clo
   conversations: Record<string, Conversation>;
   activeId: string;
   ready: boolean;
+  /** Whether the sidebar is on screen. Opening it reads the order again: nothing is under the pointer yet. */
+  shown?: boolean;
 }): SidebarDocumentOrder {
   const wantsMeaning = sort === "semantic" || sort === "category";
   const topics = useTopicEmbeddings({ userId, enabled: jevEnabled && cloudSync, active: wantsMeaning && ready });
@@ -56,6 +58,8 @@ export function useSidebarDocumentOrder({ userId, storageUserId, jevEnabled, clo
     const stop = onDocumentHistoryChange(storageUserId, refresh);
     return () => { window.removeEventListener("focus", refresh); stop(); };
   }, [storageUserId]);
+  // On a phone the window never loses focus between documents; the sidebar opening is the moment to catch up.
+  useEffect(() => { if (shown) setOpenedRevision((value) => value + 1); }, [shown]);
   const documentCount = threads.length;
   const openedAt = useMemo(() => loadDocumentHistory(storageUserId),
     // eslint-disable-next-line react-hooks/exhaustive-deps
