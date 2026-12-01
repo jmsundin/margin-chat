@@ -787,7 +787,7 @@ export default function DocumentPanel(props: DocumentPanelProps) {
             label={props.agentProgress?.label} since={props.agentProgress?.since}
             budgetMicros={props.agentMode?.showBudget ? props.agentMode.budgetMicros : undefined}/>
         </div>
-        : props.isSubmitting ? <div className="document-writing-status" role="status">Writing… You can keep editing other blocks.<button type="button" onClick={props.onStop}>Stop</button></div> : null}
+        : props.isSubmitting ? <div className="document-writing-status" role="status">Writing… You can keep reading and editing.<button type="button" onClick={props.onStop}>Stop</button></div> : null}
       {props.error ? <p className="document-error" role="alert">{props.error}</p> : null}
       {conversation.documents?.length || props.uploading ? <div className="document-attachments" aria-label="Attached documents">{conversation.documents?.map((attachment)=><span key={attachment.id}>{attachment.filename}<button type="button" aria-label={`Remove ${attachment.filename}`} onClick={()=>props.onRemoveAttachment(attachment.id)}>×</button></span>)}{props.uploading ? <span>Uploading…</span>:null}</div>:null}
       {props.bodyFooter}

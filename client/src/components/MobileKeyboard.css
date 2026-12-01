@@ -64,3 +64,5 @@ body:has(.note-sheet) .mobile-dock { visibility: hidden; }
 .code-key-word { height: 36px; padding: 0 12px; border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent); border-radius: 18px; background: transparent; color: var(--accent); font-size: 13px; }
 .code-key:active, .code-key-word:active { background: var(--line-strong); }
 .code-key:focus-visible, .code-key-word:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+/* While AI writes, its status bar sits at the bottom of the page; keep Stop clear of the button stack. */
+body:has(.mobile-dock) .document-writing-status { margin-right: 60px; }
