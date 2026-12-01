@@ -127,8 +127,15 @@ export function DocumentTopicOutline({ neighbors, onOpen }: { neighbors: Documen
 }
 
 /** H: where to go next, at the end of the document you just read. */
-export function DocumentKeepReading({ neighbors, onOpen }: { neighbors: DocumentNeighbors; onOpen: OpenNeighbor }) {
-  const { siblings, index, children, linked, parent } = neighbors;
+export function DocumentKeepReading({ neighbors, lesson, onOpen }: { neighbors: DocumentNeighbors; onOpen: OpenNeighbor;
+  /** A lesson of a roadmap reads on in the roadmap's order, not its family's, and ends back at the roadmap. */
+  lesson?: { roadmap: Conversation; steps: Conversation[] } | null }) {
+  const lessonIndex = lesson ? lesson.steps.findIndex((document) => document.id === neighbors.focused.id) : -1;
+  const inLesson = Boolean(lesson) && lessonIndex >= 0;
+  const siblings = inLesson ? lesson!.steps : neighbors.siblings;
+  const index = inLesson ? lessonIndex : neighbors.index;
+  const parent = inLesson ? lesson!.roadmap : neighbors.parent;
+  const { children, linked } = neighbors;
   const previous = siblings[index - 1];
   const next = siblings[index + 1];
   if (!previous && !next && !children.length && !linked.length && !parent) return null;
@@ -148,9 +155,9 @@ export function DocumentKeepReading({ neighbors, onOpen }: { neighbors: Document
     </> : null}
     {next || previous || (!next && parent) ? <div className="document-keep-reading-heading">Keep reading</div> : null}
     <div className="document-keep-reading-cards">
-      {next ? card(next, "sibling", `Next · ${index + 2} of ${siblings.length}`) : null}
-      {previous ? card(previous, "sibling", "Previous") : null}
-      {!next && parent ? card(parent, "parent", "Back up") : null}
+      {next ? card(next, "sibling", `${inLesson ? "Next lesson" : "Next"} · ${index + 2} of ${siblings.length}`) : null}
+      {previous ? card(previous, "sibling", inLesson ? "Previous lesson" : "Previous") : null}
+      {!next && parent ? card(parent, "parent", inLesson ? "Back to the roadmap" : "Back up") : null}
     </div>
     {linked.length ? <p className="document-keep-reading-linked">Also linked: {linked.slice(0, 5).map((document, at) => <span key={document.id}>
       {at ? ", " : ""}<button type="button" className="document-keep-reading-link" onClick={() => onOpen(document.id, "linked")}>{titleOf(document)}</button>
