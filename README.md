@@ -129,7 +129,8 @@ Other useful commands:
 ```sh
 bun test                      # all tests
 bun run build                 # production build of the web app
-bun run desktop:install && bun run desktop:dev   # desktop app
+bun run desktop:install && bun run desktop:dev   # desktop app on the dev server (see docs/desktop-dev.md)
+bun run desktop:app           # build and open the real Mac app locally
 bun run build:extension       # Chrome extension; load extension/dist unpacked (see extension/README.md)
 ```
 
