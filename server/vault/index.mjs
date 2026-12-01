@@ -2,7 +2,8 @@ import { HttpError } from "../lib/errors.mjs";
 import { createVaultStorage, digest } from "./storage.mjs";
 import { createProvenanceStore } from "./provenance/store.mjs";
 import { prepareProjectionState } from "./projectionState.mjs";
-import { PASSAGE_SOURCES, likePatterns, passageSnippet, titleMatcher, vaultSearchTerms } from "./search.mjs";
+import { isPlainVaultQuery, matchVaultQuery, parseVaultQuery, requiredVaultWords, vaultQueryTextRanges } from "@margin-chat/workspace-contracts/vaultQuery";
+import { PASSAGE_SOURCES, likePatterns, querySnippet } from "./search.mjs";
 import { findVerdict, rankDocuments } from "./findDocuments.mjs";
 
 const MAX_FILES = 5_000_000;
@@ -659,19 +660,20 @@ export function createVaultService({ database, env = process.env, storage = crea
     })) };
   }
 
-  function passageResults(source, row, terms, pathById) {
+  /** A row's matching passage, when the whole query matches it (all of a document's text, or one message or note). */
+  function passageResults(source, row, query, pathById) {
     const base = { id: row.conversation_id, ...(pathById.has(row.conversation_id) ? { path: pathById.get(row.conversation_id) } : {}),
       title: row.title, updated: new Date(row.updated_at).toISOString() };
     if (source === "documents") {
       const blocks = Array.isArray(row.document?.blocks) ? row.document.blocks.filter((block) => typeof block?.content === "string") : [];
-      // Prefer a block holding every term; otherwise the first that holds one.
-      const block = blocks.find((candidate) => terms.every((term) => candidate.content.toLocaleLowerCase().includes(term)))
-        ?? blocks.find((candidate) => passageSnippet(candidate.content, terms));
-      const found = block && passageSnippet(block.content, terms);
+      if (!matchVaultQuery(query, { title: row.title ?? "", content: blocks.map((block) => block.content).join("\n\n") })) return [];
+      const block = blocks.find((candidate) => vaultQueryTextRanges(query, candidate.content, 1).length);
+      const found = block && querySnippet(block.content, query);
       return found ? [{ ...base, source: "document", snippet: found.snippet, match: found.match,
         position: { blockId: block.id, start: found.start, end: found.end } }] : [];
     }
-    const found = passageSnippet(row.content, terms);
+    if (!matchVaultQuery(query, { title: row.title ?? "", content: row.content ?? "" })) return [];
+    const found = querySnippet(row.content, query);
     const key = source === "messages" ? "messageId" : "noteId";
     return found ? [{ ...base, source: source === "messages" ? "message" : "note", snippet: found.snippet, match: found.match,
       position: { [key]: row.id, start: found.start, end: found.end } }] : [];
@@ -683,18 +685,21 @@ export function createVaultService({ database, env = process.env, storage = crea
    * with `related`, the passage index's best matches by keyword and meaning.
    */
   async function search(userId, query, { limit = 20, signal, emit, related = null, found = false }) {
-    const terms = vaultSearchTerms(query);
+    // Read the way Obsidian reads a search: words anywhere in a document, OR, -word, "phrases", file:, tag: and so on.
+    const parsed = parseVaultQuery(query);
+    const searching = !parsed.empty;
     const root = await migrateLegacy(userId);
     const built = await index(userId, root);
-    const matches = titleMatcher(terms);
     const documents = [];
     for (const entry of built.entries) {
       if (documents.length >= limit) break;
-      if (!terms.length || matches(entry.title)) documents.push(entry);
+      if (!searching || matchVaultQuery(parsed, { title: entry.title, path: entry.path.replace(/\.md$/iu, ""), content: "" })) documents.push(entry);
     }
+    // Search by meaning only reads plain words; a query with operators is matched exactly.
+    if (!isPlainVaultQuery(parsed)) { related = null; found = false; }
     emit({ type: "documents", results: documents });
     // Passages by meaning and keyword from the passage index, beside the exact-word sources.
-    const relatedWork = terms.length && related ? (async () => {
+    const relatedWork = searching && related ? (async () => {
       try {
         const matches = await related();
         if (signal?.aborted) return;
@@ -713,13 +718,15 @@ export function createVaultService({ database, env = process.env, storage = crea
       }
     })() : null;
     // Without the passage index, "Found it" can still go by titles.
-    if (found && terms.length && !related) emit(foundEvent(query, [], documents, built, (result) => result));
-    if (terms.length && database?.searchVaultPassages) {
-      const patterns = likePatterns(terms);
+    if (found && searching && !related) emit(foundEvent(query, [], documents, built, (result) => result));
+    if (searching && database?.searchVaultPassages) {
+      // The database narrows by the words every match must hold; the query itself then decides.
+      const patterns = likePatterns(requiredVaultWords(parsed).slice(0, 8));
+      const rowLimit = patterns.length ? limit : Math.min(200, limit * 4);
       await Promise.all(PASSAGE_SOURCES.map(async (source) => {
         try {
-          const rows = await database.searchVaultPassages({ userId, source, patterns, limit });
-          if (!signal?.aborted) emit({ type: "passages", source, results: rows.flatMap((row) => passageResults(source, row, terms, built.pathById)) });
+          const rows = await database.searchVaultPassages({ userId, source, patterns, limit: rowLimit });
+          if (!signal?.aborted) emit({ type: "passages", source, results: rows.flatMap((row) => passageResults(source, row, parsed, built.pathById)) });
         } catch (error) {
           console.error("Vault passage search failed", error);
           if (!signal?.aborted) emit({ type: "passages", source, results: [], error: "Passages could not be searched. Titles are still listed." });

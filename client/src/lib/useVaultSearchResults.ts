@@ -13,16 +13,16 @@ import type { VaultSearchProvider, VaultSearchRequest, VaultSearchResults } from
 export function useVaultSearchResults(provider: VaultSearchProvider, request: VaultSearchRequest, enabled = true) {
   const [results, setResults] = useState<VaultSearchResults | null>(null);
   const shown = useRef<string | null>(null);
-  const { query, scope, currentConversationId } = request;
+  const { query, scope, currentConversationId, sort, matchCase } = request;
   useEffect(() => {
     if (!enabled) { shown.current = null; return; }
-    const key = JSON.stringify([query, scope, currentConversationId ?? ""]);
+    const key = JSON.stringify([query, scope, currentConversationId ?? "", sort ?? "", !!matchCase]);
     const refresh = shown.current === key;
     shown.current = key;
-    return provider.search({ query, scope, currentConversationId }, (next) => {
+    return provider.search({ query, scope, currentConversationId, sort, matchCase }, (next) => {
       if (refresh && next.complete === false) return;
       setResults(next);
     });
-  }, [enabled, provider, query, scope, currentConversationId]);
+  }, [enabled, provider, query, scope, currentConversationId, sort, matchCase]);
   return results;
 }

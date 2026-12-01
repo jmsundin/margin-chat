@@ -27,7 +27,7 @@ const keepBest = (scores: Record<string, number>, id: string | undefined, score:
   scores[id] = Math.max(scores[id] ?? 0, score);
 };
 
-/** "Found it" documents first (likely), then the best-matching passages' documents (maybe). Cloud-only hits have no place on the Map yet. */
+/** "Found it" documents first (likely), then the best-matching passages' and matching documents (maybe). Cloud-only hits have no place on the Map yet. */
 export function spotlightFromSearch(results: VaultSearchResults | null | undefined): Record<string, number> {
   const scores: Record<string, number> = {};
   if (!results) return scores;
@@ -39,6 +39,10 @@ export function spotlightFromSearch(results: VaultSearchResults | null | undefin
   results.related?.forEach((hit, rank) => {
     if (!hit.cloudPath) keepBest(scores, hit.conversationId, Math.max(0.3, 0.65 - rank * 0.04));
   });
+  // Every document that holds the words is a maybe; more matches burn a little brighter.
+  for (const file of results.files ?? []) {
+    if (file.target.kind === "loaded") keepBest(scores, file.target.conversationId, Math.min(0.6, 0.45 + file.matchCount * 0.01));
+  }
   return scores;
 }
 

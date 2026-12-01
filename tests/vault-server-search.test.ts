@@ -170,6 +170,24 @@ describe("cloud vault index and search", () => {
     expect(failed.at(-1).type).toBe("done");
   });
 
+  test("the server reads Obsidian-style queries: -exclude, OR, quotes, file: and regex", async () => {
+    const { userId, vault } = await seeded();
+    const ids = async (query: string) => (await collect(vault, userId, query)).filter((event) => event.type === "passages").flatMap((event) => event.results).map((result: any) => result.id).sort();
+    const titles = async (query: string) => (await collect(vault, userId, query))[0].results.map((entry: any) => entry.title);
+    // The note says "usage pricing for teams": left out.
+    expect(await ids("pricing -teams")).toEqual(["chat", "conversation-root"]);
+    expect(await ids("annual OR usage")).toHaveLength(2);
+    expect(await ids("\"pricing tiers\"")).toHaveLength(1);
+    expect(await ids("\"tiers pricing\"")).toEqual([]);
+    expect(await ids("/supp?lier hold/")).toEqual(["chat"]);
+    expect(await titles("file:ideas")).toEqual(["Pricing ideas"]);
+    expect(await titles("pricing -ideas")).toEqual([]);
+    // Operators skip search by meaning: no related or found events.
+    const events: any[] = [];
+    await vault.search(userId, "pricing -teams", { found: true, emit: (event: any) => events.push(event), related: async () => { throw new Error("not called"); } });
+    expect(events.some((event) => event.type === "related" || event.type === "found")).toBe(false);
+  });
+
   test("another account's passages are never returned", async () => {
     await seeded();
     const stranger = await user();

@@ -31,8 +31,6 @@ let closed = 0;
 const container = browser.document.createElement("div"); browser.document.body.append(container);
 const root = createRoot(container as unknown as Element);
 const panel = () => container.querySelector<HTMLElement>(".search-results-panel")!;
-const families = () => [...panel().querySelectorAll(".search-results-family")].map((element) => element.textContent);
-const rowTitles = () => [...panel().querySelectorAll(".search-results-row .vault-search-row-title")].map((element) => element.textContent);
 const buttonByText = (text: string) => [...panel().querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent?.trim() === text)!;
 const checks: string[] = [];
 
@@ -43,32 +41,41 @@ await act(async () => { root.render(createElement(SearchResultsPanel, {
   onClose() { closed++; },
 })); });
 assert.equal(panel().querySelector("input")!.value, "shade");
-assert.deepEqual(families(), ["Urban heat draft", "Shade structures for the school yard", "City budget"]);
-assert(panel().querySelector('[role="status"]')!.textContent?.includes("in 4 documents"));
-checks.push("results group by family");
+const files = () => [...panel().querySelectorAll(".search-results-row.is-file .vault-search-file-name")].map((element) => element.textContent);
+// Like Obsidian's search pane: each matching document once, by file name A to Z, its matching lines under it.
+assert.deepEqual(files(), ["City budget", "Shade structures for the school yard", "Trees vs. shade sails", "Urban heat draft"]);
+assert.equal(panel().querySelectorAll(".search-results-row.is-line").length, 3);
+assert(panel().querySelector('[role="status"]')!.textContent?.startsWith("4 documents, 3 matches"));
+checks.push("each matching document is listed once with its lines");
 
 await act(async () => { buttonByText("2024").click(); });
-assert.deepEqual(families(), ["City budget"]);
+assert.deepEqual(files(), ["City budget"]);
 assert.equal(buttonByText("2024").getAttribute("aria-pressed"), "true");
 await act(async () => { buttonByText("2024").click(); });
-assert.equal(families().length, 3);
+assert.equal(files().length, 4);
 checks.push("the year bar narrows by year and clears on a second click");
 
-const rows = [...panel().querySelectorAll<HTMLButtonElement>(".search-results-row")];
-await act(async () => { rows[0].click(); });
+const rows = () => [...panel().querySelectorAll<HTMLButtonElement>(".search-results-row")];
+const trees = () => rows().find((row) => row.classList.contains("is-file") && row.textContent?.startsWith("Trees"))!;
+await act(async () => { trees().click(); });
 assert.equal(opened.at(-1), "beside:trees");
-assert(rows[0].classList.contains("is-open"), "The opened result stays marked.");
-await act(async () => { rows[0].dispatchEvent(new browser.MouseEvent("click", { bubbles: true, metaKey: true })); });
+assert(trees().classList.contains("is-open"), "The opened result stays marked.");
+await act(async () => { trees().dispatchEvent(new browser.MouseEvent("click", { bubbles: true, metaKey: true })); });
 assert.equal(opened.at(-1), "here:trees");
+const treesLine = trees().parentElement!.nextElementSibling!.querySelector<HTMLButtonElement>("button")!;
+await act(async () => { treesLine.click(); });
+assert.equal(opened.at(-1), "beside:passage:trees");
 assert(panel(), "Results stay open after opening one.");
-checks.push("a click opens beside, Cmd-click opens here, and results stay");
+checks.push("a click opens beside, Cmd-click opens here, a line opens at that line, and results stay");
 
-await act(async () => { buttonByText("Newest").click(); });
-assert.equal(families().length, 0);
-assert.equal(rowTitles()[0], "Trees vs. shade sails");
+const select = panel().querySelector<HTMLSelectElement>("select")!;
+await act(async () => { select.value = "modified-new"; select.dispatchEvent(new browser.Event("change", { bubbles: true })); });
+assert.deepEqual(files(), ["Trees vs. shade sails", "Urban heat draft", "Shade structures for the school yard", "City budget"]);
+await act(async () => { buttonByText("Collapse").click(); });
+assert.equal(panel().querySelectorAll(".search-results-row.is-line").length, 0);
 await act(async () => { panel().querySelector<HTMLButtonElement>('[aria-label="Close search results"]')!.click(); });
 assert.equal(closed, 1);
-checks.push("results can be listed newest first and the panel closes");
+checks.push("results sort like Obsidian, collapse to documents, and the panel closes");
 
 await act(async () => { root.unmount(); });
 console.log(JSON.stringify({ checks }));

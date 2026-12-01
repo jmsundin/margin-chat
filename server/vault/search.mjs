@@ -1,3 +1,5 @@
+import { vaultQueryTextRanges } from "@margin-chat/workspace-contracts/vaultQuery";
+
 /** Projected sources searched for passages, each answered separately. */
 export const PASSAGE_SOURCES = ["documents", "messages", "notes"];
 
@@ -39,6 +41,16 @@ export function passageSnippet(text, terms) {
     const match = new RegExp(escapeRegExp(term), "iu").exec(text);
     if (match && (!found || match.index < found.start)) found = { start: match.index, end: match.index + match[0].length };
   }
+  return snippetAround(text, found);
+}
+
+/** Like `passageSnippet`, around the first place an Obsidian-style query matches. */
+export function querySnippet(text, query) {
+  if (typeof text !== "string" || !text) return null;
+  return snippetAround(text, vaultQueryTextRanges(query, text, 1)[0] ?? null);
+}
+
+function snippetAround(text, found) {
   if (!found) return null;
   let from = Math.max(0, found.start - SNIPPET_BEFORE);
   let to = Math.min(text.length, from + SNIPPET_LENGTH);

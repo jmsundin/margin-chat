@@ -1,9 +1,10 @@
-import { useDeferredValue, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { Fragment, useDeferredValue, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { getCurrentDocumentText } from "../lib/documentSources";
+import { isPlainVaultQuery, vaultQueryHighlightWords, vaultQueryTextRanges, vaultQueryTitleRanges } from "@margin-chat/workspace-contracts/vaultQuery";
 import {
-  vaultSearchTerms, type VaultFoundHit, type VaultSearchDocumentHit, type VaultSearchPassageHit, type VaultSearchProvider,
-  type VaultSearchResults, type VaultSearchScope,
+  DEFAULT_VAULT_SEARCH_SORT, VAULT_SEARCH_SORTS, readVaultQuery, type VaultFoundHit, type VaultSearchDocumentHit, type VaultSearchFileHit,
+  type VaultSearchPassageHit, type VaultSearchProvider, type VaultSearchResults, type VaultSearchScope, type VaultSearchSort,
 } from "../lib/vaultSearch";
 import { useVaultSearchResults } from "../lib/useVaultSearchResults";
 import { spotlightFromSearch } from "../lib/mapSpotlight";
@@ -33,11 +34,32 @@ const SCOPES: Array<{ id: VaultSearchScope; label: string }> = [
 
 function SearchIcon() { return <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg>; }
 
-export function highlight(text: string, query: string): ReactNode {
-  const terms = [...new Set(vaultSearchTerms(query))].filter((term) => term.length > 1).sort((a, b) => b.length - a.length);
-  if (!terms.length) return text;
-  const escaped = terms.map((term) => term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-  return text.split(new RegExp(`(${escaped.join("|")})`, "giu")).map((part, index) => terms.includes(part.toLocaleLowerCase()) ? <mark key={index}>{part}</mark> : part);
+/** Marks what the query looks for: in a name with `title`, otherwise in text. Reads the query the way search does. */
+export function highlight(text: string, query: string, { title = false, matchCase = false }: { title?: boolean; matchCase?: boolean } = {}): ReactNode {
+  if (!text || !query.trim()) return text;
+  const parsed = readVaultQuery(query, matchCase);
+  const ranges = title ? vaultQueryTitleRanges(parsed, text) : vaultQueryTextRanges(parsed, text, 60);
+  if (!ranges.length) return text;
+  const parts: ReactNode[] = [];
+  let at = 0;
+  ranges.forEach((range, index) => {
+    if (range.start > at) parts.push(text.slice(at, range.start));
+    parts.push(<mark key={index}>{text.slice(range.start, range.end)}</mark>);
+    at = range.end;
+  });
+  if (at < text.length) parts.push(text.slice(at));
+  return parts;
+}
+
+const SORT_KEY = "margin-chat:vault-search-sort";
+function savedSort(): VaultSearchSort {
+  try {
+    const value = window.localStorage.getItem(SORT_KEY);
+    return VAULT_SEARCH_SORTS.some((option) => option.id === value) ? value as VaultSearchSort : DEFAULT_VAULT_SEARCH_SORT;
+  } catch { return DEFAULT_VAULT_SEARCH_SORT; }
+}
+function saveSort(sort: VaultSearchSort) {
+  try { window.localStorage.setItem(SORT_KEY, sort); } catch { /* the order is only a convenience */ }
 }
 
 function dateLabel(value?: string) {
@@ -143,6 +165,9 @@ export default function VaultSearchPalette({ isOpen, variant = "search", onClose
   const keepQuery = () => { if (query !== savedQuery) onQueryChange(query); };
   const onClose = () => { keepQuery(); closePalette(); };
   const [scope, setScope] = useState<VaultSearchScope>("all");
+  // Obsidian's result order (file name A to Z unless changed) and its Match case button.
+  const [sort, setSort] = useState<VaultSearchSort>(savedSort);
+  const [matchCase, setMatchCase] = useState(false);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [passageLimit, setPassageLimit] = useState(PASSAGE_PAGE);
   const [documentLimit, setDocumentLimit] = useState(PASSAGE_PAGE);
@@ -162,8 +187,8 @@ export default function VaultSearchPalette({ isOpen, variant = "search", onClose
   const id = useId();
   const mod = isMac() ? "⌘" : "Ctrl";
 
-  const results = useVaultSearchResults(provider, { query: searchedQuery, scope, currentConversationId }, isOpen);
-  useEffect(() => { setPassageLimit(PASSAGE_PAGE); setDocumentLimit(PASSAGE_PAGE); setSelectedKey(null); }, [searchedQuery, scope]);
+  const results = useVaultSearchResults(provider, { query: searchedQuery, scope, currentConversationId, sort, matchCase }, isOpen);
+  useEffect(() => { setPassageLimit(PASSAGE_PAGE); setDocumentLimit(PASSAGE_PAGE); setSelectedKey(null); }, [searchedQuery, scope, sort, matchCase]);
   // Reads the vault's documents while the box waits for the first letter, in short idle slices.
   useEffect(() => {
     if (!isOpen) return;
@@ -188,12 +213,18 @@ export default function VaultSearchPalette({ isOpen, variant = "search", onClose
   }, [isOpen]);
 
   const searching = !!query.trim();
-  const found = searching && !switcher ? results?.found ?? null : null;
+  const parsedQuery = readVaultQuery(searchedQuery, matchCase);
+  // "Found it" ranks documents by plain words and meaning; a query with operators is answered exactly, like Obsidian.
+  const found = searching && !switcher && isPlainVaultQuery(parsedQuery) ? results?.found ?? null : null;
   const foundEntries = found?.hits ?? [];
-  const { documents, passages } = switcher
-    ? { documents: rankTitles(results?.documents ?? [], query), passages: [] }
-    : withoutRepeats(foundEntries, results?.documents ?? [], results?.passages ?? []);
-  const related = searching && !switcher ? results?.related ?? [] : [];
+  // Typing in the search lists matching documents, each once with its matching lines (Obsidian's search);
+  // with nothing typed, and in the switcher, documents are listed by title.
+  const listFiles = searching && !switcher;
+  const files: VaultSearchFileHit[] = listFiles ? results?.files ?? [] : [];
+  const documents = switcher ? rankTitles(results?.documents ?? [], query) : listFiles ? [] : results?.documents ?? [];
+  const matchTotal = files.reduce((total, file) => total + file.matchCount, 0);
+  // When no document holds the words, the search index's matches by meaning stand in.
+  const related = listFiles && !files.length && isPlainVaultQuery(parsedQuery) ? results?.related ?? [] : [];
   const canAnswer = !!onAnswer && query.trim().length >= 3;
   // A question puts the answer first; otherwise it follows what was found.
   const answerFirst = canAnswer && (found?.question ?? /\?\s*$/u.test(query));
@@ -203,10 +234,10 @@ export default function VaultSearchPalette({ isOpen, variant = "search", onClose
   // Typing a feature's name (or a word for it) offers to turn it on, after the titles that match.
   const features = useFeatures();
   const featureEntries: Entry[] = searching && !switcher ? matchFeatures(query).map((feature) => ({ kind: "feature" as const, hit: { key: `feature:${feature.id}`, feature } })) : [];
-  const shownPassages = passages.slice(0, passageLimit);
-  const featuresEarly = !documents.length && !foundEntries.length;
-  // A one-letter search can match thousands of titles; drawing them all would stall typing.
+  const featuresEarly = !documents.length && !files.length && !foundEntries.length;
+  // A one-letter search can match thousands of documents; drawing them all would stall typing.
   const shownDocuments = documents.slice(0, documentLimit);
+  const shownFiles = files.slice(0, passageLimit);
   const typedTitle = newDocumentTitle(query);
   const createEntry: Entry | null = switcher && onCreateDocument && typedTitle && !documents.some((hit) => sameTitle(hit.title, typedTitle))
     ? { kind: "create", hit: { key: "create:document", title: typedTitle } } : null;
@@ -222,14 +253,14 @@ export default function VaultSearchPalette({ isOpen, variant = "search", onClose
     ...(canAsk && !askFirst ? [ASK_ENTRY] : []),
     ...(canAnswer && !answerFirst ? [ANSWER_ENTRY] : []),
     ...shownDocuments.map((hit) => ({ kind: "document" as const, hit })),
+    ...shownFiles.flatMap((file): Entry[] => [{ kind: "document", hit: file }, ...file.lines.map((hit) => ({ kind: "passage" as const, hit }))]),
     ...(featuresEarly ? [] : featureEntries),
     ...related.map((hit) => ({ kind: "passage" as const, hit })),
-    ...shownPassages.map((hit) => ({ kind: "passage" as const, hit })),
     ...(createEntry && !createFirst ? [createEntry] : []),
   ];
   const selected = entries.find((entry) => entryKey(entry) === selectedKey) ?? entries[0] ?? null;
   const selectedIndex = selected ? entries.indexOf(selected) : -1;
-  const highlightTerms = vaultSearchTerms(searchedQuery);
+  const highlightTerms = vaultQueryHighlightWords(parsedQuery);
   const stale = searchedQuery !== query || (results !== null && results.query !== searchedQuery);
 
   const selectedEntryKey = selected ? entryKey(selected) : null;
@@ -309,12 +340,12 @@ export default function VaultSearchPalette({ isOpen, variant = "search", onClose
     else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
   }
 
-  const row = (entry: Entry, content: ReactNode) => {
+  const row = (entry: Entry, content: ReactNode, className = "") => {
     const key = entryKey(entry);
     const isSelected = key === selectedEntryKey;
     const cloudPath = cloudPathOf(entry);
     return <li key={key}>
-      <button aria-selected={isSelected} className={`vault-search-row${isSelected ? " is-selected" : ""}`} data-search-key={key} id={`${id}-${key}`}
+      <button aria-selected={isSelected} className={`vault-search-row${className ? ` ${className}` : ""}${isSelected ? " is-selected" : ""}`} data-search-key={key} id={`${id}-${key}`}
         disabled={!!cloudPath && openingPath === cloudPath} onClick={(event) => open(entry, event.metaKey || event.ctrlKey ? "beside" : "here")}
         onMouseMove={() => { if (!isSelected) setSelectedKey(key); }} role="option" tabIndex={-1} type="button">{content}</button>
     </li>;
@@ -371,7 +402,7 @@ export default function VaultSearchPalette({ isOpen, variant = "search", onClose
     const text = hit.target.kind === "loaded" ? documentPreview(conversations[hit.target.conversationId]) : "";
     return <>
       <p className="vault-search-preview-crumb">{hit.familyTitle ? `${hit.familyTitle} › ` : ""}{hit.title}</p>
-      <h3>{highlight(hit.title, searchedQuery)}</h3>
+      <h3>{highlight(hit.title, searchedQuery, { title: true, matchCase })}</h3>
       <p className="vault-search-meta">{[hit.why, meta(hit)].filter(Boolean).join(" · ")}</p>
       {hit.hiddenFromAI ? <p className="vault-search-meta">Hidden from AI. Found by its title; AI never reads it.</p> : null}
       {cloud ? <p className="vault-search-preview-text">This document is still in your cloud vault. Opening it downloads it to this device.</p>
@@ -386,7 +417,7 @@ export default function VaultSearchPalette({ isOpen, variant = "search", onClose
     : !searching ? "Recent documents. Type to search titles and passages in your whole vault."
     : stale ? "Searching…"
     : `${foundEntries.length ? `Found ${foundEntries.length === 1 ? `“${foundEntries[0].hit.title}”` : `${foundEntries.length} documents on this`}. ` : ""}${countsLine(foundEntries.length > 0, [
-      [documents.length, "title", "titles"], [related.length, "best match", "best matches"], [passages.length, "passage", "passages"],
+      [files.length, "document", "documents"], [matchTotal, "match", "matches"], [related.length, "best match", "best matches"],
     ])}${results?.complete === false ? " so far" : ""}${results?.notice ? `. ${results.notice}` : ""}`;
 
   const createRow = createEntry ? <>
@@ -424,7 +455,16 @@ export default function VaultSearchPalette({ isOpen, variant = "search", onClose
         {SCOPES.filter((option) => option.id !== "roadmaps" || features.roadmaps || scope === "roadmaps").map((option) => <button aria-pressed={scope === option.id} key={option.id} onClick={() => { setScope(option.id); inputRef.current?.focus(); }}
           title={option.id === "family" && currentFamilyTitle ? `Only ${currentFamilyTitle} and the documents under it` : undefined} type="button">
           {option.id === "family" && currentFamilyTitle ? `In ${currentFamilyTitle}` : option.label}</button>)}
+        <span className="vault-search-order">
+          <button aria-label="Match case" aria-pressed={matchCase} className="vault-search-case" onClick={() => { setMatchCase((value) => !value); inputRef.current?.focus(); }} title="Match case" type="button">Aa</button>
+          <label><span className="vault-search-hidden">Sort results</span>
+            <select onChange={(event) => { const next = event.target.value as VaultSearchSort; setSort(next); saveSort(next); }} value={sort}>
+              {VAULT_SEARCH_SORTS.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
+            </select>
+          </label>
+        </span>
       </div>}
+      {!switcher && searching && results?.explain && !stale ? <p className="vault-search-explain" title="How this search reads">{results.explain}</p> : null}
       <div className="vault-search-body">
         <div className="vault-search-list" ref={listRef}>
           <p className="vault-search-hidden" role="status">{status}</p>
@@ -440,11 +480,11 @@ export default function VaultSearchPalette({ isOpen, variant = "search", onClose
             </>) : null}
             {foundEntries.length ? <li className="vault-search-section is-found" role="presentation" title="The documents this search seems to be about, ranked whole"><span>{foundEntries.length === 1 ? "Found it" : "Found these"}</span><span>{foundEntries.length}</span></li> : null}
             {foundEntries.map((entry) => row(entry, <>
-              <span className="vault-search-row-title">{highlight(entry.hit.title, searchedQuery)}
+              <span className="vault-search-row-title">{highlight(entry.hit.title, searchedQuery, { title: true, matchCase })}
                 {entry.kind === "document" && entry.hit.hiddenFromAI ? <span className="vault-search-cloud" title="Found by its title. AI never reads it.">Hidden from AI</span> : null}
                 {cloudPathOf(entry) ? <span className="vault-search-cloud">{openingPath === cloudPathOf(entry) ? "Opening…" : "In cloud"}</span> : null}</span>
               <span className="vault-search-meta vault-search-why">{entry.hit.why}</span>
-              {entry.kind === "passage" ? <span className="vault-search-snippet">{highlight(entry.hit.preview, searchedQuery)}</span> : null}
+              {entry.kind === "passage" ? <span className="vault-search-snippet">{highlight(entry.hit.preview, searchedQuery, { matchCase })}</span> : null}
             </>))}
             {featuresEarly ? featureRows : null}
             {canAsk && !askFirst ? row(ASK_ENTRY, <>
@@ -457,24 +497,33 @@ export default function VaultSearchPalette({ isOpen, variant = "search", onClose
             </>) : null}
             {documents.length ? <li className="vault-search-section" role="presentation"><span>{searching ? "Titles" : "Recent"}</span><span>{searching ? documents.length : ""}</span></li> : null}
             {shownDocuments.map((hit) => row({ kind: "document", hit }, <>
-              <span className="vault-search-row-title">{highlight(hit.title, searchedQuery)}{hit.target.kind === "cloud" ? <span className="vault-search-cloud">{openingPath === hit.target.path ? "Opening…" : "In cloud"}</span> : null}</span>
+              <span className="vault-search-row-title">{highlight(hit.title, searchedQuery, { title: true, matchCase })}{hit.target.kind === "cloud" ? <span className="vault-search-cloud">{openingPath === hit.target.path ? "Opening…" : "In cloud"}</span> : null}</span>
               <span className="vault-search-meta">{meta(hit)}</span>
             </>))}
             {documents.length > shownDocuments.length ? <li role="presentation"><button className="vault-search-more" onClick={() => setDocumentLimit((limit) => limit + PASSAGE_PAGE)} type="button">Show {Math.min(PASSAGE_PAGE, documents.length - shownDocuments.length)} more titles</button></li> : null}
+            {files.length ? <li className="vault-search-section" role="presentation" title={VAULT_SEARCH_SORTS.find((option) => option.id === sort)?.label}>
+              <span>{files.length === 1 ? "1 document" : `${files.length} documents`}</span><span>{matchTotal ? `${matchTotal} ${matchTotal === 1 ? "match" : "matches"}` : ""}{results?.complete === false ? " so far" : ""}</span></li> : null}
+            {shownFiles.map((file) => <Fragment key={file.key}>
+              {row({ kind: "document", hit: file }, <>
+                <span className="vault-search-row-title">
+                  <span className="vault-search-file-name">{highlight(file.title, searchedQuery, { title: true, matchCase })}</span>
+                  {file.target.kind === "cloud" ? <span className="vault-search-cloud">{openingPath === file.target.path ? "Opening…" : "In cloud"}</span> : null}
+                  {file.matchCount ? <span className="vault-search-count" title={`${file.matchCount} ${file.matchCount === 1 ? "match" : "matches"} in this document`}>{file.matchCount}</span> : null}
+                </span>
+                <span className="vault-search-meta">{meta(file)}</span>
+              </>, "is-file")}
+              {file.lines.map((hit) => row({ kind: "passage", hit }, <span className="vault-search-snippet">{highlight(hit.preview, searchedQuery, { matchCase })}</span>, "is-line"))}
+              {file.moreLines ? <li className="vault-search-more-lines" role="presentation">{file.moreLines} more {file.moreLines === 1 ? "line" : "lines"} in this document</li> : null}
+            </Fragment>)}
             {featuresEarly ? null : featureRows}
-            {related.length ? <li className="vault-search-section" role="presentation" title="Ranked by matching words and by meaning"><span>Best matches</span><span>{related.length}</span></li> : null}
+            {related.length ? <li className="vault-search-section" role="presentation" title="No document holds these words; these are close in meaning"><span>Best matches</span><span>{related.length}</span></li> : null}
             {related.map((hit) => row({ kind: "passage", hit }, <>
               <span className="vault-search-row-title">{hit.title}{hit.cloudPath ? <span className="vault-search-cloud">{openingPath === hit.cloudPath ? "Opening…" : "In cloud"}</span> : null}<span className="vault-search-meta">{hit.matchLabel}</span></span>
-              <span className="vault-search-snippet">{highlight(hit.preview, searchedQuery)}</span>
-            </>))}
-            {searching && passages.length ? <li className="vault-search-section" role="presentation"><span>{related.length ? "All passages with these words" : "Passages"}</span><span>{passages.length}{results?.complete === false ? " so far" : ""}</span></li> : null}
-            {shownPassages.map((hit) => row({ kind: "passage", hit }, <>
-              <span className="vault-search-row-title">{hit.title}{hit.cloudPath ? <span className="vault-search-cloud">{openingPath === hit.cloudPath ? "Opening…" : "In cloud"}</span> : null}<span className="vault-search-meta">{meta(hit)}</span></span>
-              <span className="vault-search-snippet">{highlight(hit.preview, searchedQuery)}</span>
+              <span className="vault-search-snippet">{highlight(hit.preview, searchedQuery, { matchCase })}</span>
             </>))}
             {createFirst ? null : createRow}
           </ul>
-          {passages.length > shownPassages.length ? <button className="vault-search-more" onClick={() => setPassageLimit((limit) => limit + PASSAGE_PAGE)} type="button">Show {Math.min(PASSAGE_PAGE, passages.length - shownPassages.length)} more passages</button> : null}
+          {files.length > shownFiles.length ? <button className="vault-search-more" onClick={() => setPassageLimit((limit) => limit + PASSAGE_PAGE)} type="button">Show {Math.min(PASSAGE_PAGE, files.length - shownFiles.length)} more documents</button> : null}
           {searching && !stale && !entries.length && results?.complete === false ? <p className="vault-search-empty">Searching your whole vault…</p> : null}
           {searching && !stale && !entries.length && results?.complete !== false && !switcher ? <p className="vault-search-empty">Nothing in your vault matches “{query.trim()}”{scope === "all" ? "" : " in this scope"}. {scope === "all" ? "Try a shorter word." : "Try Anywhere."}</p> : null}
         </div>
