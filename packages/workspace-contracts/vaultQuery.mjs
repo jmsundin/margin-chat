@@ -11,7 +11,7 @@
  *   match-case:  ignore-case:  [property]  [property:value]  [property:>5]
  *
  * Words match any part of a word ("cat" finds "category"), ignoring case and
- * accents ("cafe" finds "Café") unless Match case is on. A plain word matches the document's name, its path, or its text.
+ * accents ("cafe" finds "Café") unless Match case is on. A plain word matches the document's name or its text.
  * Shared by the browser and the server so both read a query the same way.
  */
 
@@ -352,7 +352,8 @@ function evaluate(node, doc) {
         case "path": return test(node, doc.path ?? doc.title);
         case "content": return test(node, doc.content);
         case "tag": return matchTag(node, doc.tags ?? []);
-        default: return doc.inUnit ? test(node, doc.content) : test(node, doc.path ?? doc.title) || test(node, doc.title) || test(node, doc.content);
+        // A plain word looks in the name and the text; `path:` reaches the folders or family above.
+        default: return doc.inUnit ? test(node, doc.content) : test(node, doc.title) || test(node, doc.content);
       }
     }
     default: return false;

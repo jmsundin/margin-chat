@@ -249,7 +249,7 @@ export function searchLocalVault(request: VaultSearchRequest, input: LocalVaultS
     const path = familyPath(conversations, conversation);
     if (!matchVaultQuery(query, { title: conversation.title, path, content: record.text, tags: record.tags, properties: record.properties })) continue;
     files.push({ ...loadedHit(conversation), createdAt: conversation.createdAt, ...matchingLines(query, conversation, record),
-      titleMatched: vaultQueryTitleRanges(query, path).length > 0, nameMatches: matchVaultQuery(query, { title: conversation.title, path, content: "" }) });
+      titleMatched: vaultQueryTitleRanges(query, conversation.title).length > 0, nameMatches: matchVaultQuery(query, { title: conversation.title, path, content: "" }) });
   }
   for (const entry of cloudDocuments) {
     if (!cloudInScope(entry, request.scope, now)) continue;
