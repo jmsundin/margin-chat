@@ -27,6 +27,7 @@ import "./workspace-improvements.css";
 import "./document-workspace.css";
 import "./quiet-page.css";
 import { getChatPanelLayout, resizeChatPanel } from "./lib/chatPanelLayout";
+import { mergeStreamingEdit } from "./lib/streamingEdits";
 import { getConversationAnnotationPreview, summarizeAnnotationText } from "./lib/annotationPreview";
 import { getAnchorsByMessageId } from "./lib/documentAnchorLinks";
 import {
@@ -3319,7 +3320,13 @@ function WorkspaceAppContent({
         const streaming = new Set(conversation.document.generations.filter((generation)=>generation.status === "streaming" && chatExecutions.has(conversationId)).flatMap((generation)=>generation.blockIds));
         document = {...document,
           links: conversation.document.links,
-          blocks:document.blocks.map((block)=>streaming.has(block.id)?conversation.document!.blocks.find((item)=>item.id===block.id) ?? block:block),
+          // AI text still arriving keeps the person's edits and every word written since the editor last showed it.
+          blocks:document.blocks.map((block)=>{
+            const stored = streaming.has(block.id) ? conversation.document!.blocks.find((item)=>item.id===block.id) : undefined;
+            if (!stored) return block;
+            const content = mergeStreamingEdit(block, stored);
+            return content === stored.content ? stored : { ...block, content };
+          }),
           prompts:conversation.document.prompts,
           generations: conversation.document.generations.map((generation) => ({
             ...remapDocumentReplacement(generation, conversation.document!.blocks, document.blocks),

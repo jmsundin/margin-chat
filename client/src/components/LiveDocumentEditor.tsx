@@ -78,6 +78,11 @@ const setLayout = StateEffect.define<{ layout: LiveBlock[]; anchors: AnchorRange
 const setAnchors = StateEffect.define<AnchorRange[]>();
 const setView = StateEffect.define<Partial<Omit<LiveState, "layout" | "anchors">>>();
 
+/** Locked text, or AI text still arriving: it can be edited in place, but not joined, moved, asked about or noted. */
+function busyIn(live: LiveState, id: string) {
+  return live.locked.has(id) || Boolean(live.meta.get(id)?.streaming);
+}
+
 function textOf(doc: Text): TextSource {
   return { length: doc.length, slice: (from, to = doc.length) => doc.sliceString(from, to) };
 }
@@ -100,8 +105,11 @@ const liveField = StateField.define<LiveState>({
       const anchors = mapAnchors(next.anchors, tr);
       const changes: Array<{ fromA: number; toA: number }> = [];
       tr.changes.iterChangedRanges((fromA, toA) => changes.push({ fromA, toA }));
+      // AI text still arriving stays one block while it is edited, so the rest of the answer keeps appending to it.
+      const streaming = value.layout.filter((block) => next.meta.get(block.id)?.streaming)
+        .map((block) => ({ from: tr.changes.mapPos(block.from, -1), to: tr.changes.mapPos(block.to, 1) }));
       const layout = reflowBlocks({
-        oldText: textOf(tr.startState.doc), newText: textOf(tr.newDoc), layout: value.layout, changes, keepTogether: anchors,
+        oldText: textOf(tr.startState.doc), newText: textOf(tr.newDoc), layout: value.layout, changes, keepTogether: streaming.length ? [...anchors, ...streaming] : anchors,
         mapping: { mapPos: (position, assoc = -1) => tr.changes.mapPos(position, assoc), mapStart: (position) => tr.changes.mapPos(position, 1, MapMode.TrackDel) },
       });
       next = { ...next, layout, anchors };
@@ -560,7 +568,11 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
     check: () => equation || drawing ? "Finish or close the equation or drawing editor in each tab before restarting." : null,
   });
 
-  const readOnlyIds = useMemo(() => new Set(props.readOnlyBlockIds ?? []), [props.readOnlyBlockIds]);
+  // AI text still arriving is editable: it is busy (no passages, placeholder or insert menu on it) but not locked.
+  const lockedKey = (props.readOnlyBlockIds ?? []).filter((id) => !props.streamingBlockIds?.includes(id)).join("|");
+  const busyKey = [...new Set([...(props.readOnlyBlockIds ?? []), ...(props.streamingBlockIds ?? [])])].join("|");
+  const readOnlyIds = useMemo(() => new Set(busyKey ? busyKey.split("|") : []), [busyKey]);
+  const lockedIds = useMemo(() => new Set(lockedKey ? lockedKey.split("|") : []), [lockedKey]);
   // A blank line after the last block is always ready for typing. It is saved only once it holds text.
   const draft: DocumentBlock = useMemo(() => ({ id: `draft:${props.conversationId}:${draftIdentity}`, kind: "markdown", content: "", createdAt: "", updatedAt: "" }), [props.conversationId, draftIdentity]);
   const lastBlock = props.blocks.at(-1);
@@ -653,7 +665,7 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
     if (!selection || selection.to <= selection.from) { current.onSelectionChange(null); return; }
     const ids = [selection.id, ...selection.joinBlockIds];
     // Media, streaming text and the unsaved typing line can't hold a passage.
-    if (ids.some((id) => isDraftBlockId(id) || live.locked.has(id)) || selection.joinBlockIds.length && ids.some((id) => {
+    if (ids.some((id) => isDraftBlockId(id) || busyIn(live, id)) || selection.joinBlockIds.length && ids.some((id) => {
       const block = live.layout.find((item) => item.id === id);
       return !block || liveBlockInfo(view.state.doc.sliceString(block.from, block.to)).kind !== "text";
     })) { current.onSelectionChange(null); return; }
@@ -683,7 +695,7 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
     const markdown = blockMarkdown.slice(partFrom, partTo);
     const body = widget?.querySelector(".live-document-widget-body");
     if (!range || !widget || !id || !block || !body || widgetOf(range.endContainer) !== widget || !root.contains(widget)
-      || isDraftBlockId(id) || live.locked.has(id) || !isTableBlock(markdown)) {
+      || isDraftBlockId(id) || busyIn(live, id) || !isTableBlock(markdown)) {
       if (previewSelection.current) {
         // Typing into the Ask AI popup moves focus out of the document; the passage stays selected for it.
         const active = document.activeElement;
@@ -718,7 +730,7 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
     if (!current.onSelectionChange || !view) return false;
     const live = stateOf(view);
     const block = live.layout.find((item) => item.id === id);
-    if (!block || isDraftBlockId(id) || live.locked.has(id)) return false;
+    if (!block || isDraftBlockId(id) || busyIn(live, id)) return false;
     const markdown = view.state.doc.sliceString(block.from, block.to);
     const fence = findMermaidFences(markdown)[firstFence + [...preview.querySelectorAll(MERMAID_BLOCK_SELECTOR)].indexOf(diagram)];
     if (!fence) return false;
@@ -752,7 +764,7 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
       const markdown = view.state.doc.sliceString(block.from, block.to);
       selection = { index: 0, id: blockId, markdown, from: markdown.length, to: markdown.length, joinBlockIds: [] };
     }
-    if (!selection || live.locked.has(selection.id)) return false;
+    if (!selection || busyIn(live, selection.id)) return false;
     let id = selection.id;
     const { markdown, from: offset, to: endOffset } = selection;
     if (isDraftBlockId(id)) {
@@ -782,7 +794,7 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
   function paragraphOf(view: EditorView, block: LiveBlock): RichDocumentSelection | undefined {
     const live = stateOf(view);
     const markdown = view.state.doc.sliceString(block.from, block.to);
-    const saved = !isDraftBlockId(block.id) && !live.locked.has(block.id) && markdown.trim() && liveBlockInfo(markdown).kind === "text";
+    const saved = !isDraftBlockId(block.id) && !busyIn(live, block.id) && markdown.trim() && liveBlockInfo(markdown).kind === "text";
     return saved ? { conversationId: latest.current.conversationId, messageId: blockById.get(block.id)?.sourceMessageId ?? `document:${block.id}`,
       sourceBlockId: block.id, startOffset: 0, endOffset: markdown.length, quote: markdown, rect: selectionRect(view) } : undefined;
   }
@@ -818,7 +830,7 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
     if (!block) return false;
     const head = blockId ? block.to : main.head;
     const markdown = view.state.doc.sliceString(block.from, block.to);
-    const writable = !view.state.readOnly && !live.locked.has(block.id);
+    const writable = !view.state.readOnly && !busyIn(live, block.id);
     const back = () => {
       const target = viewRef.current;
       if (!target) return null;
@@ -932,7 +944,7 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
     const live = stateOf(view);
     if (!live.layout.length) return false;
     const block = live.layout[blockIndexAt(live.layout, main.head)];
-    if (live.locked.has(block.id)) return false;
+    if (busyIn(live, block.id)) return false;
     const line = view.state.doc.lineAt(main.head);
     const preceding = view.state.doc.sliceString(line.from, main.head);
     const doubleSpace = allowsDoubleSpaceAI();
@@ -983,7 +995,7 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
     const live = stateOf(view);
     const main = view.state.selection.main;
     if (live.mode === "reading" || !main.empty || !live.layout.length || inCode(view.state, main.head)
-      || live.locked.has(live.layout[blockIndexAt(live.layout, main.head)].id)) { clear(); return; }
+      || busyIn(live, live.layout[blockIndexAt(live.layout, main.head)].id)) { clear(); return; }
     view.requestMeasure({
       key: askButtonMeasure,
       read(target) {
@@ -1164,7 +1176,7 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
     const block = live.layout[index];
     if (main.head === block.from && index > 0) {
       const previous = live.layout[index - 1];
-      if (live.locked.has(block.id) || live.locked.has(previous.id)) return true;
+      if (busyIn(live, block.id) || busyIn(live, previous.id)) return true;
       // A line never joins onto media, a drawing or a table; an empty line before it just goes away.
       if (renderedAt(doc.sliceString(previous.from, previous.to), "end") && block.to > block.from) { view.dispatch({ selection: EditorSelection.cursor(previous.from) }); return true; }
       const end = visibleEnd(textOf(doc), previous);
@@ -1191,7 +1203,7 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
     const block = live.layout[index];
     const next = live.layout[index + 1];
     if (!next || main.head !== visibleEnd(textOf(doc), block)) return false;
-    if (live.locked.has(block.id) || live.locked.has(next.id)) return true;
+    if (busyIn(live, block.id) || busyIn(live, next.id)) return true;
     if (renderedAt(doc.sliceString(next.from, next.to), "start")) {
       if (block.from === block.to) view.dispatch({ changes: { from: block.from, to: next.from }, userEvent: "delete" });
       return true;
@@ -1205,7 +1217,7 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
     const at = blockAtHead(view);
     if (!at || !current.onReorderBlock) return false;
     const { index, block, live } = at;
-    if (isDraftBlockId(block.id) || live.locked.has(block.id)) return true;
+    if (isDraftBlockId(block.id) || busyIn(live, block.id)) return true;
     const target = direction < 0 ? live.layout[index - 1] : live.layout[index + 2];
     if (direction < 0 && !target) return true;
     if (direction > 0 && (!live.layout[index + 1] || isDraftBlockId(live.layout[index + 1].id))) return true;
@@ -1219,7 +1231,7 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
   function insertMediaFiles(view: EditorView, files: File[]) {
     const store = vaultMediaRef.current;
     const at = blockAtHead(view);
-    if (!store || !files.length || !at || at.live.locked.has(at.block.id)) return false;
+    if (!store || !files.length || !at || busyIn(at.live, at.block.id)) return false;
     setMediaError(null);
     const id = at.block.id;
     void (async () => {
@@ -1326,10 +1338,14 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
         EditorState.transactionFilter.of((tr) => {
           if (tr.annotation(externalSync)) return tr;
           const live = tr.startState.field(liveField);
-          if (tr.docChanged && live.locked.size) {
+          if (tr.docChanged && (live.locked.size || live.meta.size)) {
             let blocked = false;
             tr.changes.iterChangedRanges((fromA, toA) => {
-              for (const block of live.layout) if (live.locked.has(block.id) && fromA <= block.to && toA >= block.from) blocked = true;
+              for (const block of live.layout) {
+                if (live.locked.has(block.id) && fromA <= block.to && toA >= block.from) blocked = true;
+                // AI text still arriving can be edited inside, but not joined to or deleted along with its neighbours.
+                else if (live.meta.get(block.id)?.streaming && (fromA < block.from && toA >= block.from || fromA <= block.to && toA > block.to)) blocked = true;
+              }
             });
             if (blocked) return [];
           }
@@ -1517,7 +1533,17 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
       } else if (prefix > 0) { from = layout[prefix - 1].to; to = layout[prefix + removed - 1].to; insert = ""; }
       else if (suffix > 0) { from = 0; to = layout[removed].from; insert = ""; }
       else { from = 0; to = doc.length; insert = ""; }
-      if (doc.sliceString(from, to) !== insert) changes = { from, to, insert };
+      // Only the characters that differ are replaced, so AI text streaming onto the end of a block leaves the
+      // rest of it alone: the caret, a selection and the measured heights above (and so the scroll) stay put.
+      const before = doc.sliceString(from, to);
+      if (before !== insert) {
+        const most = Math.min(before.length, insert.length);
+        let head = 0;
+        while (head < most && before.charCodeAt(head) === insert.charCodeAt(head)) head += 1;
+        let tail = 0;
+        while (tail < most - head && before.charCodeAt(before.length - 1 - tail) === insert.charCodeAt(insert.length - 1 - tail)) tail += 1;
+        changes = { from: from + head, to: to - tail, insert: insert.slice(head, insert.length - tail) };
+      }
     }
     const anchors = anchorRanges(nextLayout, blocks, props.decorations);
     if (blocksChanged || JSON.stringify(anchors) !== JSON.stringify(live.anchors)) effects.push(setLayout.of({ layout: nextLayout, anchors }));
@@ -1525,7 +1551,7 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
     const viewChanges: Partial<LiveState> = {};
     if (live.conversationId !== props.conversationId) viewChanges.conversationId = props.conversationId;
     if (live.mode !== mode) viewChanges.mode = mode;
-    if ([...live.locked].join("|") !== [...readOnlyIds].join("|")) viewChanges.locked = readOnlyIds;
+    if ([...live.locked].join("|") !== [...lockedIds].join("|")) viewChanges.locked = lockedIds;
     if ([...live.meta].map(([id, item]) => `${id}:${item.authorship}:${item.messageId}:${item.streaming ? 1 : 0}`).join("|") !== [...meta].map(([id, item]) => `${id}:${item.authorship}:${item.messageId}:${item.streaming ? 1 : 0}`).join("|")) viewChanges.meta = meta;
     const placeholder = placeholderId ? { id: placeholderId, text: placeholderText } : null;
     if (JSON.stringify(placeholder) !== JSON.stringify(live.placeholder)) viewChanges.placeholder = placeholder;

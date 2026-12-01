@@ -21,6 +21,8 @@ const TOP_OF_DOCUMENT = "\u0000top";
 
 export type DocumentCaretMenu = Omit<RichDocumentCaretMenu, "paragraph"> & { paragraph?: SelectionDraft };
 import RichDocumentEditor, { RichDocumentPlaceholder } from "./LazyRichDocumentEditor";
+import { markStreamingEdit } from "../lib/streamingEdits";
+import { useFollowStream } from "../lib/useFollowStream";
 import ServicePickerModal from "./ServicePickerModal";
 import AnnotationPreview from "./AnnotationPreview";
 import VaultFileViewer, { type VaultFileViewerProps } from "./VaultFileViewer";
@@ -357,13 +359,22 @@ export default function DocumentPanel(props: DocumentPanelProps) {
     latestDocument.current = next;
     props.onChange(next);
   }
-  /** The editor sends complete block lists; AI output still being written always keeps its latest text. */
+  /**
+   * The editor sends complete block lists. AI output still being written can be edited: the edit is marked with the
+   * text the editor showed, so words that stream in before it is saved are added back after it.
+   */
   function changeBlocks(next: Block[], edit?: DocumentEditOptions) {
     const current = latestDocument.current;
     const boardBlock = board && current.blocks.find((block) => block.id === board.id);
     if (boardBlock) next = withBoardBlock(next, current.blocks, boardBlock);
     const streaming = new Set(streamingIds);
-    const blocks = next.map((block) => streaming.has(block.id) ? current.blocks.find((item) => item.id === block.id) ?? block : block);
+    const blocks = next.map((block) => {
+      if (!streaming.has(block.id)) return block;
+      const stored = current.blocks.find((item) => item.id === block.id);
+      if (!stored || stored.content === block.content) return stored ?? block;
+      markStreamingEdit(block, stored.content);
+      return block;
+    });
     change({ ...current, blocks: blocks.length ? blocks : [freshBlock()] }, edit);
   }
   /** The canvas saves its whole scene; it isn't part of the text's undo history. */
@@ -403,6 +414,8 @@ export default function DocumentPanel(props: DocumentPanelProps) {
     setPrompt("");
   }
   const streamingIds = document.generations.filter((generation) => generation.status === "streaming" && props.isSubmitting).flatMap((generation) => generation.blockIds);
+  // The page follows the answer only while its newest words are in view; scrolling away or editing stops that.
+  useFollowStream(bodyRef, streamingIds.length > 0);
   function currentVersion(original: DocumentValue["generations"][number] | undefined) {
     return original && ([...document.generations].reverse().find((generation)=>(generation.id===original.id || generation.alternativeOf===original.id) && generation.acceptedAt && generation.blockIds.some((id)=>document.blocks.some((block)=>block.id===id))) ?? original);
   }
@@ -727,7 +740,7 @@ export default function DocumentPanel(props: DocumentPanelProps) {
           readOnly={streamingIds.includes(board.id)} onChange={(content) => changeBoard(board.id, content)}
           onAskNote={props.onAskBoardNote} />
       </Suspense> : null}
-      {!showEditor ? null : editorMounted ? <RichDocumentEditor conversationId={conversation.id} blocks={editorBlocks} sourceMessages={conversation.messages} readOnlyBlockIds={streamingIds} decorations={decorations} hidePlaceholder={Boolean(invocation)}
+      {!showEditor ? null : editorMounted ? <RichDocumentEditor conversationId={conversation.id} blocks={editorBlocks} sourceMessages={conversation.messages} readOnlyBlockIds={streamingIds} streamingBlockIds={streamingIds} decorations={decorations} hidePlaceholder={Boolean(invocation)}
         moveTargets={props.moveTargets} onMoveBlock={props.onMoveBlock} linkSuggestions={props.linkSuggestions}
         resolveWikiLink={props.resolveWikiLink} onOpenWikiLink={props.onOpenWikiLink} onAskDiagram={props.onAskDiagram} languageLearning={props.languageLearning}
         pageMode={props.pageMode} onPageModeChange={props.onPageModeChange} emptyExamples={props.emptyExamples}
