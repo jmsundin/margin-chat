@@ -44,6 +44,9 @@ body:has(.document-body.is-html-page[data-html-view="page"]):not(:has(.document-
 /* An open margin note's sheet is the note and the keyboard bar only: a tap in it brings the keyboard up
    by itself (MobileKeyboardDirect), and Ask AI and Talk are in the bar, so the stack would only cover it. */
 body:has(.note-sheet) .mobile-dock { visibility: hidden; }
+/* Ask (⋯ → Ask…, and search's Ask) fills the screen with its own box and send button at the bottom,
+   where the stack sat over the send button. */
+body:has(.note-chat) .mobile-dock { visibility: hidden; }
 /* Writing tools above the software keyboard: [[ link, date and time, outdent, indent. */
 .mobile-keyboard-bar { position: fixed; z-index: 66; display: flex; align-items: center; gap: 4px; box-sizing: border-box; padding: 0 8px; border-top: 1px solid var(--line); background: var(--panel-strong); }
 .mobile-keyboard-bar-button { display: grid; place-items: center; width: 44px; height: 38px; padding: 0; border: 0; border-radius: 10px; background: transparent; color: var(--ink); touch-action: manipulation; -webkit-user-select: none; user-select: none; }
