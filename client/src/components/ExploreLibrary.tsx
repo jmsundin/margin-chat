@@ -127,6 +127,7 @@ function ExploreClusters({ root, target, flyRequest, links, titleOf, selectedId,
   const byId = useMemo(() => new Map(circles.map((circle) => [circle.id, circle])), [circles]);
   /** The section you are in: the smallest open one filling the screen (the last breadcrumb). */
   const focusRef = useRef(root.id);
+  const [focusId, setFocusId] = useState(root.id);
   const [pointedNote, setPointedNote] = useState<string | null>(null);
   // Each note's chain of sections, outermost first, ending with its own circle.
   const chains = useMemo(() => {
@@ -183,6 +184,7 @@ function ExploreClusters({ root, target, flyRequest, links, titleOf, selectedId,
     const ids: string[] = [];
     for (let at: PackedCircle | undefined = deepest ?? undefined; at && at.depth > 0; at = at.parentId ? byId.get(at.parentId) : undefined) ids.unshift(at.id);
     focusRef.current = deepest?.id ?? root.id;
+    setFocusId(focusRef.current);
     onFollow(ids);
   }, [camera, size, circles, isOpen, byId, onFollow]);
 
@@ -194,31 +196,40 @@ function ExploreClusters({ root, target, flyRequest, links, titleOf, selectedId,
     const x = circle.x * k + camera.x, y = circle.y * k + camera.y, r = circle.r * k;
     return x + r > -40 && x - r < size.width + 40 && y + r > -40 && y - r < size.height + 40;
   }), [circles, byId, isOpen, k, camera.x, camera.y, size]);
-  // Links between notes, between whatever stands for each end at this zoom.
+  // Links between notes, between whatever stands for each end at this zoom. Only links inside the section you are
+  // in, between circles on screen: links out to the rest of the vault crossed the whole screen and buried it in lines.
   const lines = useMemo(() => {
+    const shown = new Set(visible.map((circle) => circle.id));
     const standIn = (noteId: string) => {
       const chain = chains.get(noteId);
-      if (!chain) return null;
-      for (const circle of chain) if (circle.depth > 0 && !isOpen(circle)) return circle.id;
-      return chain[chain.length - 1].id;
+      if (!chain || (focusId !== root.id && !chain.some((circle) => circle.id === focusId))) return null;
+      let at = chain[chain.length - 1].id;
+      for (const circle of chain) if (circle.depth > 0 && !isOpen(circle)) { at = circle.id; break; }
+      return shown.has(at) ? at : null;
     };
     return groupLinks(links, standIn);
-  }, [links, chains, isOpen]);
+  }, [links, chains, isOpen, visible, focusId, root.id]);
 
-  // Like zoomable circle packing: a click on a section inside the one you are in zooms into it; a click on the
-  // one you are in (but not on a section inside it), or outside it, zooms out one level.
+  // Like zoomable circle packing: a click on a section inside the one you are in zooms into it; a click anywhere
+  // else (the one you are in, a section beside it, or the empty map) zooms out one level.
   const zoomOut = () => {
     const focus = byId.get(focusRef.current);
     if (!focus || focus.depth === 0) return;
     fly(fitTo(focus.parentId ? byId.get(focus.parentId) : undefined, size.width, size.height));
   };
+  const inside = (circle: PackedCircle, ancestorId: string) => {
+    for (let at: PackedCircle | undefined = circle.parentId ? byId.get(circle.parentId) : undefined; at; at = at.parentId ? byId.get(at.parentId) : undefined) {
+      if (at.id === ancestorId) return true;
+    }
+    return false;
+  };
   const pick = (circle: PackedCircle) => {
     if (dragged.current) return;
+    // Anything that isn't inside the section you are in (the section itself, one around it, or one beside it)
+    // is a step out, one level at a time, never a jump across.
+    if (focusRef.current !== root.id && !inside(circle, focusRef.current)) { zoomOut(); return; }
     if (circle.kind === "note" && circle.noteId) { onOpenNote(circle.noteId); return; }
     if (circle.id === focusRef.current) { zoomOut(); return; }
-    const focus = byId.get(focusRef.current);
-    // A bigger section around the one you are in: a step out, not a jump to the top.
-    if (focus && circle.depth < focus.depth) { zoomOut(); return; }
     fly(fitTo(circle, size.width, size.height));
   };
 
