@@ -1,8 +1,13 @@
+import {
+  explainVaultQuery, inlineVaultTags, isPlainVaultQuery, matchVaultQuery, parseVaultQuery, vaultQueryTextRanges, vaultQueryTitleRanges,
+  type VaultQuery,
+} from "@margin-chat/workspace-contracts/vaultQuery";
 import type { Conversation, ConversationGroup, ThreadCategoryId } from "../types";
+import { getPrimaryDocumentSources } from "./documentSources";
 import { sortByRecentlyViewed } from "./sidebarDocumentOrder";
-import { buildSearchExploration, type SearchEvidenceRef } from "./searchExploration";
+import type { SearchEvidenceRef } from "./searchExploration";
+import { getStandaloneNote } from "./standaloneNotes";
 import { getConversationRootId } from "./tree";
-import { searchVaultIndex } from "./vaultHydration";
 import type { VaultFindVerdict, VaultFoundDocument, VaultIndexEntry, VaultRelatedPassage, VaultSearchEvent, VaultSearchPassage } from "./vaultTypes";
 
 /** Narrows one search; "family" means the focused document's root and everything under it. */
@@ -55,18 +60,57 @@ export interface VaultSearchFound {
   hits: VaultFoundHit[];
 }
 
+/** The orders Obsidian's search offers; file name A to Z is its default. */
+export type VaultSearchSort = "name-asc" | "name-desc" | "modified-new" | "modified-old" | "created-new" | "created-old";
+export const VAULT_SEARCH_SORTS: Array<{ id: VaultSearchSort; label: string }> = [
+  { id: "name-asc", label: "File name (A to Z)" },
+  { id: "name-desc", label: "File name (Z to A)" },
+  { id: "modified-new", label: "Modified time (new to old)" },
+  { id: "modified-old", label: "Modified time (old to new)" },
+  { id: "created-new", label: "Created time (new to old)" },
+  { id: "created-old", label: "Created time (old to new)" },
+];
+export const DEFAULT_VAULT_SEARCH_SORT: VaultSearchSort = "name-asc";
+
 export interface VaultSearchRequest {
   query: string;
   scope: VaultSearchScope;
   /** The focused document, used by the family scope. */
   currentConversationId?: string;
+  /** How matching documents are ordered; file name A to Z when left out. */
+  sort?: VaultSearchSort;
+  /** Match capitals exactly, like Obsidian's Match case button. */
+  matchCase?: boolean;
+}
+
+/**
+ * One matching document, Obsidian style: the document once, with how many
+ * places match and the first matching lines under it, each opening at its place.
+ */
+export interface VaultSearchFileHit extends VaultSearchDocumentHit {
+  createdAt?: string;
+  /** Places in the text that match; 0 when only the name, a tag or a property matched. */
+  matchCount: number;
+  /** Lines in the document that hold a match beyond those listed. */
+  moreLines: number;
+  /** The name or path holds a searched word. */
+  titleMatched: boolean;
+  /** The name alone answers the whole query, as in a title search. */
+  nameMatches: boolean;
+  /** The first matching lines, in document order. */
+  lines: VaultSearchPassageHit[];
 }
 
 export interface VaultSearchResults {
   query: string;
   scope: VaultSearchScope;
+  /** Every matching document with its matching lines, in the chosen order. Empty for an empty query. */
+  files: VaultSearchFileHit[];
+  /** How the query reads in plain words, when it uses more than plain words. */
+  explain?: string;
   /** Title matches; empty query lists recent documents instead. */
   documents: VaultSearchDocumentHit[];
+  /** Every listed matching line, file by file. */
   passages: VaultSearchPassageHit[];
   /** The cloud search index's best matches by keyword and meaning, best first. */
   related?: VaultSearchPassageHit[];
@@ -104,8 +148,16 @@ const YEAR_MS = 365 * 24 * 60 * 60 * 1000;
 
 const fold = (value: string) => value.normalize("NFKD").replace(/\p{M}/gu, "").toLocaleLowerCase();
 
+/** Whether anything was typed to search for. */
 export function vaultSearchTerms(query: string) {
   return fold(query).split(/\s+/u).filter(Boolean);
+}
+
+let lastQuery: { text: string; matchCase: boolean; parsed: VaultQuery } | null = null;
+/** The query as Obsidian reads it; the last one is kept, since every row of a result list asks. */
+export function readVaultQuery(text: string, matchCase = false): VaultQuery {
+  if (lastQuery?.text !== text || lastQuery.matchCase !== matchCase) lastQuery = { text, matchCase, parsed: parseVaultQuery(text, { matchCase }) };
+  return lastQuery.parsed;
 }
 
 function kindLabel(conversation: Conversation) {
@@ -187,36 +239,151 @@ export function searchLocalVault(request: VaultSearchRequest, input: LocalVaultS
         .map((item) => conversations[item.id])
       : unnoted.sort((left, right) => newestFirst(left.updatedAt, right.updatedAt));
     const documents = sorted.slice(0, RECENT_LIMIT).map(loadedHit);
-    return { query: request.query, scope: request.scope, documents, passages: [], complete: true };
+    return { query: request.query, scope: request.scope, files: [], documents, passages: [], complete: true };
   }
 
-  const loadedDocuments = scoped.filter((conversation) => {
-    const title = fold(conversation.title);
-    return terms.every((term) => title.includes(term));
-  }).map(loadedHit);
-  const cloud = searchVaultIndex(cloudDocuments.filter((entry) => cloudInScope(entry, request.scope, now)), request.query)
-    .map((entry): VaultSearchDocumentHit => ({
+  const query = readVaultQuery(request.query, request.matchCase);
+  const files: VaultSearchFileHit[] = [];
+  for (const conversation of scoped) {
+    const record = searchRecord(conversation, conversations);
+    const path = familyPath(conversations, conversation);
+    if (!matchVaultQuery(query, { title: conversation.title, path, content: record.text, tags: record.tags, properties: record.properties })) continue;
+    files.push({ ...loadedHit(conversation), createdAt: conversation.createdAt, ...matchingLines(query, conversation, record),
+      titleMatched: vaultQueryTitleRanges(query, path).length > 0, nameMatches: matchVaultQuery(query, { title: conversation.title, path, content: "" }) });
+  }
+  for (const entry of cloudDocuments) {
+    if (!cloudInScope(entry, request.scope, now)) continue;
+    const path = entry.path.replace(/\.md$/iu, "");
+    if (!matchVaultQuery(query, { title: entry.title, path, content: "" })) continue;
+    files.push({
       key: `cloud:${entry.path}`, title: entry.title, kindLabel: entry.kind === "note" ? "Note" : "Document",
-      updatedAt: entry.updated ?? entry.created, target: { kind: "cloud", path: entry.path },
-    }));
-  const documents = [...loadedDocuments, ...cloud].sort((left, right) => newestFirst(left.updatedAt, right.updatedAt));
-
-  const allowed = new Set(scoped.map((conversation) => conversation.id));
-  const exploration = buildSearchExploration({ conversations, groups, categories, query: request.query, facets: false });
-  const passages = exploration.results
-    // Titles are already listed under documents.
-    .filter((result) => result.evidence.sourceKind !== "conversation" && allowed.has(result.conversationId))
-    .map((result): VaultSearchPassageHit => {
-      const conversation = conversations[result.conversationId];
-      return {
-        key: `passage:${result.id}`, conversationId: result.conversationId, title: result.title,
-        kindLabel: conversation ? kindLabel(conversation) : result.locationLabel,
-        familyTitle: conversation ? familyTitle(conversations, conversation) : undefined,
-        matchLabel: result.matchLabel, preview: result.preview, passage: result.passage,
-        updatedAt: result.updatedAt, evidence: result.evidence, localOnly: result.localOnly,
-      };
+      updatedAt: entry.updated ?? entry.created, createdAt: entry.created, target: { kind: "cloud", path: entry.path },
+      matchCount: 0, moreLines: 0, titleMatched: true, nameMatches: true, lines: [],
     });
-  return { query: request.query, scope: request.scope, documents, passages, complete: true };
+  }
+  return resultsFrom(request, query, sortFiles(files, request.sort));
+}
+
+/** The flat lists older views read, and the plain-words reading, from the matching files. */
+function resultsFrom(request: VaultSearchRequest, query: VaultQuery, files: VaultSearchFileHit[]): VaultSearchResults {
+  const documents = files.filter((file) => file.nameMatches).map(({ createdAt: _c, matchCount: _m, moreLines: _l, titleMatched: _t, nameMatches: _n, lines: _lines, ...hit }) => hit);
+  const explain = isPlainVaultQuery(query) ? undefined : explainVaultQuery(query);
+  return { query: request.query, scope: request.scope, files, ...(explain ? { explain } : {}), documents, passages: files.flatMap((file) => file.lines), complete: true };
+}
+
+const byName = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+const timeOf = (value?: string) => { const time = Date.parse(value ?? ""); return Number.isFinite(time) ? time : 0; };
+export function sortFiles(files: VaultSearchFileHit[], sort: VaultSearchSort = DEFAULT_VAULT_SEARCH_SORT) {
+  const name = (a: VaultSearchFileHit, b: VaultSearchFileHit) => byName.compare(a.title, b.title) || a.key.localeCompare(b.key);
+  const compare: Record<VaultSearchSort, (a: VaultSearchFileHit, b: VaultSearchFileHit) => number> = {
+    "name-asc": name,
+    "name-desc": (a, b) => name(b, a),
+    "modified-new": (a, b) => timeOf(b.updatedAt) - timeOf(a.updatedAt) || name(a, b),
+    "modified-old": (a, b) => timeOf(a.updatedAt) - timeOf(b.updatedAt) || name(a, b),
+    "created-new": (a, b) => timeOf(b.createdAt ?? b.updatedAt) - timeOf(a.createdAt ?? a.updatedAt) || name(a, b),
+    "created-old": (a, b) => timeOf(a.createdAt ?? a.updatedAt) - timeOf(b.createdAt ?? b.updatedAt) || name(a, b),
+  };
+  return files.sort(compare[sort] ?? name);
+}
+
+/** Where a document sits: its family's titles, root first, like a folder path. */
+function familyPath(conversations: Record<string, Conversation>, conversation: Conversation) {
+  const titles = [conversation.title];
+  const seen = new Set([conversation.id]);
+  for (let parent = conversation.parentId ? conversations[conversation.parentId] : undefined; parent && !seen.has(parent.id); parent = parent.parentId ? conversations[parent.parentId] : undefined) {
+    seen.add(parent.id);
+    titles.unshift(parent.title);
+  }
+  return titles.join("/");
+}
+
+type SearchSegment = { content: string; offset: number; evidence: SearchEvidenceRef; matchLabel: string; updatedAt: string; localOnly: boolean };
+type SearchRecord = { text: string; segments: SearchSegment[]; tags: string[]; properties: Record<string, unknown> };
+// A document is read for search once until it changes; conversations are replaced, never edited, when they change.
+const searchRecords = new WeakMap<Conversation, SearchRecord>();
+function searchRecord(conversation: Conversation, conversations: Record<string, Conversation>): SearchRecord {
+  const cached = searchRecords.get(conversation);
+  if (cached) return cached;
+  const segments: SearchSegment[] = [];
+  let text = "";
+  const add = (content: string, evidence: SearchEvidenceRef, matchLabel: string, updatedAt: string, localOnly = false) => {
+    if (!content) return;
+    if (text) text += "\n\n";
+    segments.push({ content, offset: text.length, evidence, matchLabel, updatedAt, localOnly });
+    text += content;
+  };
+  for (const source of getPrimaryDocumentSources(conversation)) {
+    add(source.content, { conversationId: conversation.id, sourceKind: source.sourceKind, sourceBlockId: source.sourceBlockId, messageId: source.messageId, noteId: source.noteId },
+      source.sourceKind === "document" ? "Document passage" : source.sourceKind === "standalone-note" ? "Note content" : source.role === "assistant" ? "Assistant message" : "Your message", source.updatedAt);
+  }
+  const primaryNote = getStandaloneNote(conversation);
+  for (const note of conversation.notes ?? []) {
+    if (note === primaryNote) continue;
+    add(note.content, { conversationId: conversation.id, sourceKind: "annotation", noteId: note.id }, note.kind === "side-chat" ? "Private side note" : "Private margin note", note.updatedAt, true);
+  }
+  const tags = [...new Set([...(conversation.tags ?? []), ...inlineVaultTags(text)])];
+  const properties: Record<string, unknown> = {};
+  if (conversation.tags?.length) properties.tags = conversation.tags;
+  if (conversation.nodeType) properties.type = conversation.nodeType;
+  if (conversation.hiddenFromAI) properties["hide-from-ai"] = true;
+  if (conversation.aiInstruction) properties["ai-instruction"] = conversation.aiInstruction;
+  if (conversation.languageLearning) { properties["learning-language"] = conversation.languageLearning.target; properties["translate-into"] = conversation.languageLearning.base; }
+  for (const relation of conversation.relations ?? []) {
+    const target = relation.targetConversationId ? conversations[relation.targetConversationId]?.title ?? relation.target : relation.target;
+    if (target) properties[relation.type] = [...(properties[relation.type] as string[] | undefined ?? []), target];
+  }
+  properties.created = conversation.createdAt;
+  properties.updated = conversation.updatedAt;
+  const record = { text, segments, tags, properties };
+  searchRecords.set(conversation, record);
+  return record;
+}
+
+/** Lines listed under a matching document. Obsidian lists them all; the rest are counted. */
+const LINES_PER_FILE = 5;
+const LINE_SNIPPET = 220;
+
+/** The line around its first match, starting shortly before it so the match shows even in two narrow lines. */
+function snippetAround(line: string, at: number) {
+  let start = at > 60 ? at - 40 : 0;
+  if (start > 0) { const space = line.indexOf(" ", start); if (space >= 0 && space < at) start = space + 1; }
+  let end = Math.min(line.length, start + LINE_SNIPPET);
+  if (end < line.length) { const space = line.lastIndexOf(" ", end); if (space > at) end = space; }
+  return `${start > 0 ? "…" : ""}${line.slice(start, end).trim()}${end < line.length ? "…" : ""}`;
+}
+
+function matchingLines(query: VaultQuery, conversation: Conversation, record: SearchRecord) {
+  const lines: VaultSearchPassageHit[] = [];
+  let matchCount = 0;
+  let lineCount = 0;
+  const ranges = vaultQueryTextRanges(query, record.text);
+  let index = 0;
+  for (const segment of record.segments) {
+    const segmentEnd = segment.offset + segment.content.length;
+    let lastLineStart = -1;
+    for (; index < ranges.length && ranges[index].start < segmentEnd; index++) {
+      const range = ranges[index];
+      if (range.start < segment.offset) continue;
+      matchCount++;
+      const at = range.start - segment.offset;
+      const lineStart = segment.content.lastIndexOf("\n", at - 1) + 1;
+      if (lineStart === lastLineStart) continue;
+      lastLineStart = lineStart;
+      lineCount++;
+      if (lines.length >= LINES_PER_FILE) continue;
+      const newline = segment.content.indexOf("\n", at);
+      const lineEnd = newline < 0 ? segment.content.length : newline;
+      const line = segment.content.slice(lineStart, lineEnd);
+      const quote = segment.content.slice(segment.content.lastIndexOf("\n\n", at - 1) < 0 ? 0 : segment.content.lastIndexOf("\n\n", at - 1) + 2, lineEnd);
+      lines.push({
+        key: `line:${conversation.id}:${segment.evidence.sourceKind}:${segment.evidence.sourceBlockId ?? segment.evidence.messageId ?? segment.evidence.noteId ?? ""}:${lineStart}`,
+        conversationId: conversation.id, title: conversation.title, kindLabel: kindLabel(conversation), matchLabel: segment.matchLabel,
+        preview: snippetAround(line, at - lineStart), passage: quote.length > 4000 ? line : quote, updatedAt: segment.updatedAt,
+        evidence: { ...segment.evidence, quote: line, startOffset: lineStart, endOffset: lineEnd }, localOnly: segment.localOnly,
+      });
+    }
+  }
+  return { lines, matchCount, moreLines: Math.max(0, lineCount - lines.length) };
 }
 
 /** The search available today. It answers at once; a server provider would emit more than once. */
@@ -321,14 +488,30 @@ export function createVaultSearchProvider(getInput: () => LocalVaultSearchInput,
         if (request.scope === "recent") return now - Date.parse(passage.updated ?? entry?.updated ?? "") <= YEAR_MS;
         return true;
       };
-      let documents = local.documents;
-      const passages = [...local.passages];
-      const seenPassages = new Set(passages.map((hit) => hit.key));
+      const query = readVaultQuery(request.query, request.matchCase);
+      // Documents still in the cloud, by path; this device answers for the rest.
+      const files = [...local.files];
+      const cloudFiles = new Map(files.flatMap((file) => file.target.kind === "cloud" ? [[file.target.path, file] as const] : []));
+      const seenPassages = new Set<string>();
       let related: VaultSearchPassageHit[] = [];
       let found: VaultSearchFound | undefined;
       let notice: string | undefined;
       let finished = false;
-      const send = (complete: boolean) => emit({ ...local, documents, passages: [...passages], ...(related.length ? { related } : {}), ...(found ? { found } : {}), complete, ...(notice ? { notice } : {}) });
+      const cloudFile = (entry: { path: string; title: string; kind: "note" | "chat" | "document"; updated?: string; created?: string }) => {
+        let file = cloudFiles.get(entry.path);
+        if (!file) {
+          file = { key: `cloud:${entry.path}`, title: entry.title, kindLabel: entry.kind === "note" ? "Note" : "Document",
+            updatedAt: entry.updated ?? entry.created, createdAt: entry.created, target: { kind: "cloud", path: entry.path },
+            matchCount: 0, moreLines: 0, titleMatched: false, nameMatches: false, lines: [] };
+          cloudFiles.set(entry.path, file);
+          files.push(file);
+        }
+        return file;
+      };
+      const send = (complete: boolean) => {
+        const results = resultsFrom(request, query, sortFiles([...files], request.sort));
+        emit({ ...results, ...(related.length ? { related } : {}), ...(found ? { found } : {}), complete, ...(notice ? { notice } : {}) });
+      };
       const relatedInScope = (passage: VaultRelatedPassage) => {
         if (request.scope === "notes") return passage.kind === "note";
         if (request.scope === "documents") return passage.kind !== "note";
@@ -342,13 +525,14 @@ export function createVaultSearchProvider(getInput: () => LocalVaultSearchInput,
         void searchCloud(request.query, { limit: CLOUD_LIMIT, signal: controller.signal }, (event) => {
           if (controller.signal.aborted || finished) return;
           if (event.type === "documents") {
-            const listed = new Set(documents.map((hit) => hit.target.kind === "cloud" ? hit.target.path : `id:${hit.target.conversationId}`));
-            const found = event.results.filter((entry) => !known(entry.id) && !listed.has(entry.path) && cloudInScope(entry, request.scope, now))
-              .map((entry): VaultSearchDocumentHit => ({
-                key: `cloud:${entry.path}`, title: entry.title, kindLabel: entry.kind === "note" ? "Note" : "Document",
-                updatedAt: entry.updated ?? entry.created, target: { kind: "cloud", path: entry.path },
-              }));
-            if (found.length) documents = [...documents, ...found].sort((left, right) => newestFirst(left.updatedAt, right.updatedAt));
+            for (const entry of event.results) {
+              if (known(entry.id) || !cloudInScope(entry, request.scope, now)) continue;
+              // The server lists titles holding the words; the full query decides.
+              const path = entry.path.replace(/\.md$/iu, "");
+              if (!matchVaultQuery(query, { title: entry.title, path, content: "" })) continue;
+              const file = cloudFile(entry);
+              file.titleMatched = file.nameMatches = true;
+            }
             send(false);
           } else if (event.type === "passages") {
             if (event.error) notice = event.error;
@@ -356,15 +540,19 @@ export function createVaultSearchProvider(getInput: () => LocalVaultSearchInput,
               const key = `cloud-passage:${passage.id}:${passage.source}:${passage.position.blockId ?? passage.position.messageId ?? passage.position.noteId ?? ""}:${passage.position.start}`;
               if (known(passage.id) || seenPassages.has(key) || !passageInScope(passage)) continue;
               seenPassages.add(key);
-              const path = passage.path ?? indexById.get(passage.id)?.path;
-              passages.push({
-                key, conversationId: passage.id, title: passage.title, kindLabel: indexById.get(passage.id)?.kind === "note" ? "Note" : "Document",
+              const entry = indexById.get(passage.id);
+              const path = passage.path ?? entry?.path;
+              if (!path) continue;
+              const file = cloudFile({ path, title: passage.title, kind: entry?.kind ?? "document", updated: passage.updated ?? entry?.updated, created: entry?.created });
+              file.matchCount++;
+              if (file.lines.length >= LINES_PER_FILE) { file.moreLines++; continue; }
+              file.lines.push({
+                key, conversationId: passage.id, title: passage.title, kindLabel: file.kindLabel,
                 matchLabel: SOURCE_LABELS[passage.source], preview: passage.snippet, passage: passage.snippet,
                 updatedAt: passage.updated ?? "", evidence: cloudEvidence(passage), localOnly: passage.source === "note",
-                ...(path ? { cloudPath: path } : {}),
+                cloudPath: path,
               });
             }
-            passages.sort((left, right) => newestFirst(left.updatedAt, right.updatedAt));
             send(false);
           } else if (event.type === "related") {
             if (event.warning) notice ??= event.warning;

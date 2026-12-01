@@ -33,3 +33,12 @@
   .document-workspace-with-search { position: relative; }
   .search-results-panel { box-shadow: 0 18px 60px #0005; inset: 0; position: absolute; z-index: 30; }
 }
+
+/* Obsidian-style: each document once, its matching lines indented under it. */
+.search-results-row.is-file { min-height: 38px; padding-bottom: 3px; }
+.search-results-row.is-line { border-left: 2px solid var(--line); border-radius: 0 10px 10px 0; margin-left: 10px; min-height: 30px; padding: 4px 8px; width: calc(100% - 10px); }
+.search-results-row.is-line .vault-search-snippet { color: var(--ink); -webkit-line-clamp: 2; }
+.search-results-case { background: var(--button-surface); border: 1px solid var(--line); border-radius: 8px; color: var(--ink); font-size: .74rem; font-weight: 600; height: 34px; padding: 0 9px; }
+.search-results-case[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); }
+.search-results-grouping select { background: var(--button-surface); border: 1px solid var(--line); border-radius: 999px; color: var(--ink); font-size: .7rem; max-width: 170px; min-height: 28px; padding: 3px 8px; }
+.search-results-explain { color: var(--muted); font-size: .72rem; margin: 0; }

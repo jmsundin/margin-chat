@@ -61,3 +61,19 @@
 }
 .vault-search-answer-title > span { color: var(--accent); }
 .vault-search-create-title > span { color: var(--accent); font-weight: 600; }
+
+/* Obsidian-style results: each document once, its matching lines under it. */
+.vault-search-row.is-file { min-height: 40px; padding-bottom: 4px; }
+.vault-search-file-name { flex: 1 1 auto; min-width: 0; }
+.vault-search-count { background: var(--button-surface); border: 1px solid var(--line); border-radius: 999px; color: var(--muted); font-size: .68rem; font-weight: 500; margin-left: auto; padding: 0 7px; }
+.vault-search-row.is-line { border-left: 2px solid var(--line); border-radius: 0 10px 10px 0; margin-left: 12px; min-height: 32px; padding: 5px 10px; width: calc(100% - 12px); }
+.vault-search-row.is-line .vault-search-snippet { color: var(--ink); -webkit-line-clamp: 2; }
+.vault-search-row.is-line.is-selected { border-left-color: var(--accent); }
+.vault-search-more-lines { color: var(--muted); font-size: .72rem; margin-left: 24px; padding: 2px 10px 6px; }
+.vault-search-order { align-items: center; display: inline-flex; gap: 6px; margin-left: auto; }
+.vault-search-scopes .vault-search-case { font-weight: 600; padding: 4px 10px; }
+.vault-search-order select { background: var(--button-surface); border: 1px solid var(--line); border-radius: 999px; color: var(--ink); font-size: .76rem; max-width: 200px; min-height: 32px; padding: 4px 10px; }
+.vault-search-explain { border-bottom: 1px solid var(--line); color: var(--muted); font-size: .74rem; margin: 0; padding: 6px 18px; }
+@media (max-width: 720px) {
+  .vault-search-order { margin-left: 0; }
+}

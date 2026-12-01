@@ -64,12 +64,16 @@ assert.deepEqual(rows().map((row) => row.querySelector(".vault-search-row-title"
 checks.push("opens focused on the box with recent documents");
 
 await type("shade");
-const titles = rows().map((row) => row.querySelector(".vault-search-row-title")?.textContent);
-assert.deepEqual(titles.slice(0, 2), ["Trees vs. shade sails", "Shade structures for the school yardIn cloud"]);
-assert.equal(dialog()!.querySelectorAll(".vault-search-snippet").length, 2, "Passages from both documents follow the titles.");
-assert(dialog()!.querySelector(".vault-search-preview h3")?.textContent?.includes("Trees vs. shade sails"), "The first result is previewed.");
-checks.push("titles from the device and the cloud come first, then passages");
+const titles = rows().map((row) => row.querySelector(".vault-search-row-title")?.textContent).filter(Boolean);
+// Obsidian style: every matching document once, by file name A to Z, with its match count and matching lines.
+assert.deepEqual(titles, ["Shade structures for the school yardIn cloud", "Trees vs. shade sails1", "Urban heat draft1"]);
+assert.equal(dialog()!.querySelectorAll(".vault-search-row.is-line .vault-search-snippet").length, 2, "Each loaded document lists its matching line under it.");
+assert.equal(selectedTitle(), "Shade structures for the school yardIn cloud", "The first result is selected.");
+assert(dialog()!.querySelector(".vault-search-preview")?.textContent?.includes("still in your cloud vault"));
+checks.push("each matching document is listed once, A to Z, with its matching lines");
 
+await key("ArrowDown");
+assert.equal(selectedTitle(), "Trees vs. shade sails1");
 const preview = dialog()!.querySelector<HTMLElement>(".vault-search-preview-document")!;
 assert(preview, "A loaded document is previewed as rendered Markdown.");
 assert.equal(preview.querySelector("h2")?.textContent, "Why sails fall short");
@@ -80,9 +84,7 @@ assert.equal(preview.querySelectorAll(".cm-live-rendered-block").length, 3, "Eac
 assert.equal(preview.querySelector("mark")?.textContent, "shade", "Search terms stay highlighted.");
 checks.push("the preview shows the document in Live Preview, not raw Markdown");
 
-await key("ArrowDown");
-assert.equal(selectedTitle(), "Shade structures for the school yardIn cloud");
-assert(dialog()!.querySelector(".vault-search-preview")?.textContent?.includes("still in your cloud vault"));
+await key("ArrowUp");
 await key("Enter");
 assert.deepEqual(opened, ["here:school.md"]);
 assert.equal(dialog(), null);
@@ -92,7 +94,7 @@ await act(async () => { setOpen(true); });
 assert.equal(input().value, "shade", "The last search is kept for the next Cmd+K.");
 await key("ArrowDown"); await key("ArrowDown");
 await key("Enter", { metaKey: true });
-assert.match(opened.at(-1)!, /^beside:passage:(heat|trees)$/);
+assert.equal(opened.at(-1), "beside:passage:trees", "The line under a document opens that document at the line.");
 checks.push("Cmd+Enter opens a passage beside");
 
 await act(async () => { setOpen(true); });
@@ -146,6 +148,8 @@ assert(dialog()!.querySelector(".vault-search-empty")?.textContent?.includes("Se
 await act(async () => { await new Promise((resolve) => setTimeout(resolve, 200)); finishCloud(); await new Promise((resolve) => setTimeout(resolve, 0)); });
 assert(selectedTitle()?.startsWith("Porch ideasIn cloud"), "The cloud passage is listed and marked as still in the cloud.");
 assert(dialog()!.querySelector(".vault-search-preview")?.textContent?.includes("still in your cloud vault"));
+await key("ArrowDown");
+assert.equal(dialog()!.querySelector(".vault-search-row.is-selected.is-line .vault-search-snippet")?.textContent, "a deep shade over the steps", "Its matching line is listed under it.");
 await key("Enter");
 assert.equal(opened.at(-1), "here:passage:porch");
 checks.push("passages the server finds in cloud documents stream in and open");

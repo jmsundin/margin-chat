@@ -22,11 +22,11 @@ const cloudDocuments: VaultIndexEntry[] = [
 ];
 const input: LocalVaultSearchInput = { conversations, cloudDocuments, now };
 
-test("one search finds titles on this device and in the cloud, newest first, plus passages", () => {
+test("one search finds titles on this device and in the cloud, by file name A to Z, plus passages", () => {
   const results = searchLocalVault({ query: "shade", scope: "all", currentConversationId: "heat" }, input);
-  expect(results.documents.map((hit) => hit.title)).toEqual(["Trees vs. shade sails", "Shade-tolerant plants", "Shade structures for the school yard"]);
+  expect(results.documents.map((hit) => hit.title)).toEqual(["Shade structures for the school yard", "Shade-tolerant plants", "Trees vs. shade sails"]);
   expect(results.documents[1].target).toEqual({ kind: "cloud", path: "plants.md" });
-  expect(results.documents[0]).toMatchObject({ kindLabel: "Branch chat", familyTitle: "Urban heat draft", target: { kind: "loaded", conversationId: "trees" } });
+  expect(results.documents[2]).toMatchObject({ kindLabel: "Branch chat", familyTitle: "Urban heat draft", target: { kind: "loaded", conversationId: "trees" } });
   // Passages exclude title-only matches, which the documents list already shows.
   expect(results.passages.map((hit) => hit.conversationId).sort()).toEqual(["garden", "heat", "trees"]);
   expect(results.passages.every((hit) => hit.evidence.sourceKind !== "conversation")).toBe(true);
@@ -41,7 +41,7 @@ test("scopes narrow both titles and passages", () => {
   expect(notes.documents.map((hit) => hit.title)).toEqual(["Shade-tolerant plants"]);
   expect(notes.passages.map((hit) => hit.conversationId)).toEqual(["garden"]);
   const recent = searchLocalVault({ query: "shade", scope: "recent" }, input);
-  expect(recent.documents.map((hit) => hit.title)).toEqual(["Trees vs. shade sails", "Shade-tolerant plants"]);
+  expect(recent.documents.map((hit) => hit.title)).toEqual(["Shade-tolerant plants", "Trees vs. shade sails"]);
   expect(recent.passages.some((hit) => hit.conversationId === "garden")).toBe(false);
 });
 
@@ -87,7 +87,10 @@ test("the server adds what the rest of the vault holds, after this device answer
   expect(last.complete).toBe(true);
   expect(last.notice).toContain("Passages could not be searched");
   // Titles: no duplicates of loaded documents or cloud titles already listed.
-  expect(last.documents.map((hit) => hit.title)).toEqual(["Trees vs. shade sails", "Shade-tolerant plants", "Shade structures for the school yard", "Porch shade ideas"]);
+  expect(last.documents.map((hit) => hit.title)).toEqual(["Porch shade ideas", "Shade structures for the school yard", "Shade-tolerant plants", "Trees vs. shade sails"]);
+  // Porch is listed once, its matching line under it.
+  expect(last.files.filter((file) => file.title === "Porch shade ideas")).toHaveLength(1);
+  expect(last.files.find((file) => file.title === "Porch shade ideas")).toMatchObject({ titleMatched: true, matchCount: 1, lines: [{ preview: "…a deep shade over the steps" }] });
   const porch = last.passages.find((hit) => hit.conversationId === "porch")!;
   expect(porch).toMatchObject({ cloudPath: "porch.md", matchLabel: "Document text", preview: "…a deep shade over the steps",
     evidence: { conversationId: "porch", sourceKind: "document", sourceBlockId: "b2", quote: "shade", startOffset: 40, endOffset: 45 } });
@@ -203,4 +206,71 @@ test("a finished server search is reused while results refresh for local edits",
   await failing("x", {}, () => undefined);
   await failing("x", {}, () => undefined);
   expect(calls).toBe(5);
+});
+
+function doc(id: string, title: string, blocks: string[], extra: Partial<Conversation> = {}): Conversation {
+  const at = extra.updatedAt ?? "2026-10-01T00:00:00Z";
+  return {
+    id, title, branchAnchor: null, childIds: [], parentId: null, serviceId: "backend-services", modelId: "auto", createdAt: at, updatedAt: at, messages: [],
+    document: { version: 1, blocks: blocks.map((content, index) => ({ id: `${id}-b${index}`, content, createdAt: at, updatedAt: at })) },
+    ...extra,
+  } as unknown as Conversation;
+}
+const vault: Record<string, Conversation> = {
+  meet: doc("meet", "Meeting notes", ["# Plan", "We met at work.\n- [ ] call Bob\n- [x] email Ann", "Star Wars marathon #film/scifi"], { tags: ["project"], nodeType: "claim", updatedAt: "2026-09-01T00:00:00Z", createdAt: "2026-01-01T00:00:00Z" } as Partial<Conversation>),
+  trip: doc("trip", "Trip ideas", ["Meetup in Lisbon", "Work from a café"], { updatedAt: "2026-10-01T00:00:00Z", createdAt: "2025-01-01T00:00:00Z" } as Partial<Conversation>),
+  child: doc("child", "Daily log", ["nothing about it"], { parentId: "trip" } as Partial<Conversation>),
+};
+const titles = (query: string, extra: Partial<Parameters<typeof searchLocalVault>[0]> = {}) =>
+  searchLocalVault({ query, scope: "all", ...extra }, { conversations: vault, now }).files.map((file) => file.title);
+
+test("Obsidian search: words match anywhere in a document, not only in one passage", () => {
+  // "meeting" is only in the title and "bob" only in a task line: both found in the one document.
+  expect(titles("meeting bob")).toEqual(["Meeting notes"]);
+  expect(titles("meet")).toEqual(["Meeting notes", "Trip ideas"]);
+  expect(titles("cafe")).toEqual(["Trip ideas"]);
+});
+
+test("Obsidian search: OR, -exclude, quotes, parentheses and regex", () => {
+  expect(titles("lisbon OR bob")).toEqual(["Meeting notes", "Trip ideas"]);
+  expect(titles("work -bob")).toEqual(["Trip ideas"]);
+  expect(titles("\"star wars\"")).toEqual(["Meeting notes"]);
+  expect(titles("\"wars star\"")).toEqual([]);
+  expect(titles("work (lisbon OR zebra)")).toEqual(["Trip ideas"]);
+  expect(titles("/c.ll/")).toEqual(["Meeting notes"]);
+});
+
+test("Obsidian search: file:, path:, content:, tag:, line:, block:, section: and tasks", () => {
+  expect(titles("file:trip")).toEqual(["Trip ideas"]);
+  expect(titles("path:trip")).toEqual(["Daily log", "Trip ideas"]);
+  expect(titles("content:meeting")).toEqual([]);
+  expect(titles("tag:#film")).toEqual(["Meeting notes"]);
+  expect(titles("tag:project")).toEqual(["Meeting notes"]);
+  expect(titles("tag:#fil")).toEqual([]);
+  expect(titles("line:(met work)")).toEqual(["Meeting notes"]);
+  expect(titles("line:(met bob)")).toEqual([]);
+  expect(titles("block:(met bob)")).toEqual(["Meeting notes"]);
+  expect(titles("section:(plan bob)")).toEqual(["Meeting notes"]);
+  expect(titles("task-todo:bob")).toEqual(["Meeting notes"]);
+  expect(titles("task-done:bob")).toEqual([]);
+  expect(titles("[type:claim]")).toEqual(["Meeting notes"]);
+  expect(titles("[type]")).toEqual(["Meeting notes"]);
+});
+
+test("Obsidian search: Match case and match-case:", () => {
+  expect(titles("star", { matchCase: true })).toEqual([]);
+  expect(titles("Star", { matchCase: true })).toEqual(["Meeting notes"]);
+  expect(titles("match-case:wars")).toEqual([]);
+});
+
+test("each document is listed once with its matching lines and a count, in the chosen order", () => {
+  const [meet] = searchLocalVault({ query: "bob OR ann", scope: "all" }, { conversations: vault, now }).files;
+  expect(meet.matchCount).toBe(2);
+  expect(meet.lines.map((line) => line.preview)).toEqual(["- [ ] call Bob", "- [x] email Ann"]);
+  expect(meet.lines[0].evidence).toMatchObject({ sourceKind: "document", sourceBlockId: "meet-b1", quote: "- [ ] call Bob", startOffset: 16, endOffset: 30 });
+  expect(titles("work", { sort: "name-desc" })).toEqual(["Trip ideas", "Meeting notes"]);
+  expect(titles("work", { sort: "modified-new" })).toEqual(["Trip ideas", "Meeting notes"]);
+  expect(titles("work", { sort: "created-new" })).toEqual(["Meeting notes", "Trip ideas"]);
+  expect(searchLocalVault({ query: "work -bob", scope: "all" }, { conversations: vault, now }).explain).toBe("Documents with “work” and not “bob”.");
+  expect(searchLocalVault({ query: "work bob", scope: "all" }, { conversations: vault, now }).explain).toBeUndefined();
 });
