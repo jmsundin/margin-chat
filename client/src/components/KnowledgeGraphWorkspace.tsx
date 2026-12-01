@@ -689,7 +689,8 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
           onAsk={(question) => { close(); askAI(question, anchorFor(query, matchedIds), { label: query }); }} />}
         renderMapOverlay={(context) => <>
           <MapPreviewLayer context={context} exploration={exploration} selectedId={selectedPreview} revealRequest={revealRequest} panelOpen={Boolean(previewItem || historyOpen || sourcesFor)}
-            onSelect={selectPreview} onKeep={(id) => keep([id])} onHide={(id) => updateExploration((current) => setOnMap(current, [id], false))} />
+            onSelect={selectPreview} onKeep={(id) => keep([id])} onHide={(id) => updateExploration((current) => setOnMap(current, [id], false))}
+            onKeepMany={(ids) => keep(ids)} onHideMany={(ids) => updateExploration((current) => setOnMap(current, ids, false))} />
           {onMapIds.length && !activePath ? <MapPreviewBar count={onMapIds.length} onKeepAll={() => keep(onMapIds)} onClear={() => updateExploration((current) => setOnMap(current, onMapIds, false))} /> : null}
           {activePath && !picking && pathLayout === "map" ? <MapPathLayer context={context} path={activePath} currentDocId={mapSelection} /> : null}
           {!activePath && !picking && pathActions && roadmapStarts.length ? <MapRoadmapFlags context={context} starts={roadmapStarts}

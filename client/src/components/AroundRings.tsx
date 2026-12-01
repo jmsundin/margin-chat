@@ -99,7 +99,7 @@ export default function AroundRings({ center, start, neighbours = [], titleOf, t
   const rootRef = useRef<HTMLDivElement>(null);
   const [ref, size, element] = useSize<HTMLDivElement>();
   // Pannable like Canvas: drag, or scroll with two fingers; pinch or Ctrl/⌘+scroll zooms.
-  const { camera, fly, handlers, dragged } = useCirclesCamera(element, AROUND_ZOOM, { wheelPans: true });
+  const { camera, setCamera, fly, handlers, dragged } = useCirclesCamera(element, AROUND_ZOOM, { wheelPans: true });
   /** Topics walked to, in order; the last one is in the middle. */
   const [trail, setTrail] = useState<Step[]>(() => start ? [{ topic: start.topic, via: start.via }] : []);
   useEffect(() => { setTrail(start ? [{ topic: start.topic, via: start.via }] : []); }, [center?.id, start?.requestId]);
@@ -107,7 +107,7 @@ export default function AroundRings({ center, start, neighbours = [], titleOf, t
   const topic = step?.topic ?? null;
   const key = topic ? `topic\n${topic.id}\n${step!.via}` : center ? `${center.id}\n${center.title}` : "";
   // A new middle starts centered again.
-  useEffect(() => { fly(HOME, false); }, [key, fly]);
+  useEffect(() => { setCamera((current) => current.x || current.y || current.k !== 1 ? HOME : current); }, [key, setCamera]);
 
   // Wikipedia around the middle: the note's article, or the topic's.
   const [found, setFound] = useState<{ key: string; topics: PublicTopic[] } | { key: string; error: true } | null>(null);

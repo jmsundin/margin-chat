@@ -11,6 +11,13 @@
 .map-preview-card[data-preview-kind="answer"] { border-color: color-mix(in srgb, #c7a6ff 70%, var(--line-strong)); }
 .map-preview-card[data-preview-kind="page"] { border-color: color-mix(in srgb, #9ad1ff 70%, var(--line-strong)); }
 .map-preview-card button { font: inherit; color: inherit; cursor: pointer; }
+/* A cluster: a few similar previews folded into one card that looks like a small stack. */
+.map-preview-card.is-cluster { border-style: solid; box-shadow: 3px 3px 0 -1px var(--panel-bg), 3px 3px 0 0 color-mix(in srgb, var(--accent) 55%, var(--line-strong)),
+  6px 6px 0 -1px var(--panel-bg), 6px 6px 0 0 color-mix(in srgb, var(--accent) 35%, var(--line-strong)), 0 4px 14px #0001; }
+.map-preview-card.is-cluster.is-open { box-shadow: 0 4px 14px #0001; border-style: dashed; }
+.map-preview-card.is-cluster .map-preview-open:disabled { cursor: default; }
+.map-preview-cluster-count { display: inline-grid; place-items: center; min-width: 18px; height: 18px; margin-right: 6px; padding: 0 5px; border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 22%, transparent); color: var(--accent); font-size: 11px; font-weight: 700; vertical-align: 1px; }
 .map-preview-open { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 2px; text-align: left; border: 0; border-radius: 7px; background: transparent; padding: 3px 6px; }
 .map-preview-open strong { font-size: 12.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .map-preview-open span { font-size: 10.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
-  addExplored, answerItems, capExploration, emptyExploration, expansionItems, exploredChildren, forgetBatch, forgetExplored, importPublicMap, isFullWebAddress,
+  addExplored, answerItems, capExploration, clusterPreviews, emptyExploration, expansionItems, exploredChildren, forgetBatch, forgetExplored, importPublicMap, isFullWebAddress,
   layoutPreviews, MAX_EXPLORED_ITEMS, MAX_EXPLORED_PAGES, mergeExplorations, pageItemId, pageItems, parseExploration, PREVIEW_CARD, setOnMap, settleExplored, topicItem, webAddress,
   type ExploredBatch, type MapExploration,
 } from "../client/src/lib/mapExploration";
@@ -261,5 +261,28 @@ describe("keeping previews", () => {
     expect(note.notes![0].content).toContain("Source: <https://example.org/trees>");
     const [owner, other] = [note.id, "doc-1"].sort();
     expect(state.conversations[owner].linkedConversationIds).toContain(other);
+  });
+});
+
+describe("preview clusters", () => {
+  const item = (label: string, via: string) => topicItem(topic(`Q${label.length}${label.charCodeAt(0)}${label.charCodeAt(label.length - 1)}`, label), { parent: null, batchId: "b1", exploredAt: at }, { via });
+  test("a short column stays as it is", () => {
+    const items = ["A", "B", "C"].map((label) => item(label, "Wikipedia · see also"));
+    expect(clusterPreviews(items, "open")).toEqual({ clusters: [], singles: items.map((entry) => entry.id) });
+  });
+  test("a long column folds by how the topics connect, long kinds split by name, lone kinds stay single", () => {
+    const seeAlso = ["Apple", "Banana", "Cherry", "Date", "Elder", "Fig", "Grape", "Hazel", "Iris", "Juniper"].map((label) => item(label, "Wikipedia · see also"));
+    const history = ["Kiwi", "Lime"].map((label) => item(label, "Wikipedia · History"));
+    const lone = item("Mango", "Wikipedia · key topic");
+    const { clusters, singles } = clusterPreviews([...seeAlso, ...history, lone], "open");
+    expect(clusters.map((cluster) => [cluster.label, cluster.ids.length])).toEqual([["See also A–E", 5], ["See also F–J", 5], ["History", 2]]);
+    expect(singles).toEqual([lone.id]);
+    expect(new Set(clusters.flatMap((cluster) => cluster.ids)).size).toBe(12);
+  });
+  test("when every topic connects differently, they still fold by name", () => {
+    const items = "ABCDEFGHI".split("").map((label, index) => item(`${label}topic`, `Wikipedia · kind ${index}`));
+    const { clusters, singles } = clusterPreviews(items, "open");
+    expect(singles).toEqual([]);
+    expect(clusters.map((cluster) => cluster.label)).toEqual(["Topics A–E", "Topics F–I"]);
   });
 });

@@ -18,6 +18,11 @@ export function useSize<T extends HTMLElement>() {
 
 export interface Camera { x: number; y: number; k: number }
 
+/** Cancels a frame; a no-op where there are no animation frames (tests, server rendering). */
+function cancelFrame(id: number) {
+  if (id && typeof cancelAnimationFrame === "function") cancelAnimationFrame(id);
+}
+
 /**
  * A camera over circles in world units: pan by dragging, zoom with the wheel or two fingers around
  * the pointer, and fly smoothly to a circle. Zoom stays between `bounds.min` and `bounds.max`.
@@ -35,7 +40,7 @@ export function useCirclesCamera(element: HTMLElement | null, bounds: { min: num
   boundsRef.current = bounds;
 
   const fly = useCallback((to: Camera, animate = true) => {
-    cancelAnimationFrame(animation.current);
+    cancelFrame(animation.current);
     const reduce = typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
     if (!animate || reduce) { setCamera(to); return; }
     const from = cameraRef.current, start = performance.now(), duration = 520;
@@ -48,10 +53,10 @@ export function useCirclesCamera(element: HTMLElement | null, bounds: { min: num
     };
     animation.current = requestAnimationFrame(step);
   }, []);
-  useEffect(() => () => cancelAnimationFrame(animation.current), []);
+  useEffect(() => () => cancelFrame(animation.current), []);
 
   const zoomAround = useCallback((factor: number, px: number, py: number) => {
-    cancelAnimationFrame(animation.current);
+    cancelFrame(animation.current);
     setCamera((current) => {
       const { min, max } = boundsRef.current;
       const nextK = Math.max(Math.min(min, current.k), Math.min(Math.max(max, current.k), current.k * factor));
@@ -68,7 +73,7 @@ export function useCirclesCamera(element: HTMLElement | null, bounds: { min: num
       const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? element.clientHeight : 1;
       const delta = event.deltaY * unit;
       if (wheelPans && !event.ctrlKey && !event.metaKey) {
-        cancelAnimationFrame(animation.current);
+        cancelFrame(animation.current);
         const dx = (event.shiftKey && !event.deltaX ? event.deltaY : event.deltaX) * unit, dy = event.shiftKey && !event.deltaX ? 0 : delta;
         if (dx || dy) setCamera((current) => ({ ...current, x: current.x - dx, y: current.y - dy }));
         return;
@@ -85,7 +90,7 @@ export function useCirclesCamera(element: HTMLElement | null, bounds: { min: num
   const handlers = {
     onPointerDown(event: ReactPointerEvent<HTMLElement>) {
       if (event.button !== 0 && event.pointerType === "mouse") return;
-      cancelAnimationFrame(animation.current);
+      cancelFrame(animation.current);
       pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
       if (pointers.current.size === 1) dragged.current = false;
     },

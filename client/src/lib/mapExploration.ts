@@ -422,3 +422,51 @@ function treeWidth(id: string, childrenOf: (id: string) => string[], seen = new 
   const children = childrenOf(id).filter((child) => !seen.has(child));
   return PREVIEW_CARD.width + (children.length ? COLUMN_GAP + Math.max(...children.map((child) => treeWidth(child, childrenOf, seen))) : 0);
 }
+
+/** More previews than this beside one place are grouped into clusters you open one at a time. */
+export const PREVIEW_CLUSTER_MIN = 8;
+/** A cluster holds at most this many before it splits by name. */
+const PREVIEW_CLUSTER_MAX = 8;
+
+export interface PreviewCluster { id: string; label: string; ids: string[] }
+
+/** What a preview's "via" says about the kind of link: "Wikipedia · See also" → "See also". */
+function clusterName(via: string) {
+  const part = via.split(" · ").slice(1).join(" · ").trim() || via.trim() || "Topics";
+  return part.charAt(0).toLocaleUpperCase() + part.slice(1);
+}
+
+/**
+ * Groups a long column of previews into clusters of similar ones: first by how they connect (the
+ * Wikipedia section or AI relation they came from), then, for a cluster still too long, into runs
+ * by name. Previews alone in their kind stay single. `key` keeps cluster ids apart between places.
+ */
+export function clusterPreviews(items: ExploredItem[], key: string): { clusters: PreviewCluster[]; singles: string[] } {
+  if (items.length < PREVIEW_CLUSTER_MIN) return { clusters: [], singles: items.map((item) => item.id) };
+  const byKind = new Map<string, ExploredItem[]>();
+  for (const item of items) {
+    const name = clusterName(item.via);
+    byKind.set(name, [...byKind.get(name) ?? [], item]);
+  }
+  // When no two connect the same way, one run by name still beats a long column.
+  if ([...byKind.values()].every((members) => members.length < 2)) { byKind.clear(); byKind.set("Topics", items); }
+  const clusters: PreviewCluster[] = [];
+  const singles: string[] = [];
+  const kinds = [...byKind.entries()].sort(([a, x], [b, y]) => y.length - x.length || a.localeCompare(b));
+  for (const [name, members] of kinds) {
+    if (members.length < 2) { singles.push(...members.map((item) => item.id)); continue; }
+    const sorted = [...members].sort((a, b) => a.label.localeCompare(b.label));
+    const parts = Math.ceil(sorted.length / PREVIEW_CLUSTER_MAX);
+    const size = Math.ceil(sorted.length / parts);
+    for (let start = 0; start < sorted.length; start += size) {
+      const run = sorted.slice(start, start + size);
+      const range = parts > 1 ? ` ${initial(run[0].label)}–${initial(run.at(-1)!.label)}` : "";
+      clusters.push({ id: `cluster:${key}:${name}:${start}`, label: `${name}${range}`, ids: run.map((item) => item.id) });
+    }
+  }
+  return { clusters, singles };
+}
+
+function initial(label: string) {
+  return (label.trim().charAt(0) || "?").toLocaleUpperCase();
+}
