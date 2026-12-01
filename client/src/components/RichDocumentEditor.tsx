@@ -119,6 +119,11 @@ export interface RichDocumentEditorProps {
   /** Right-click, Alt+Enter or the ⋯ beside Ask AI at the caret. */
   onCaretMenu?: (menu: RichDocumentCaretMenu) => void;
   readOnlyBlockIds?: string[];
+  /**
+   * AI text still being written. The Live Preview editor lets these be edited while new text appends to their end
+   * (they leave `readOnlyBlockIds` there); the classic editor keeps them read-only.
+   */
+  streamingBlockIds?: string[];
   /** Documents to offer after `[[`, best match first. Without it `[[` is plain text. */
   linkSuggestions?: (query: string) => WikiLinkSuggestion[];
   /** The document a `[[link]]` names, for the pop-up that opens it. */

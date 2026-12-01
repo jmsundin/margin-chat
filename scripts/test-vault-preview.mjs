@@ -490,7 +490,7 @@ const server = createServer(async (request, response) => {
           }]);
         } else if (body.action === "controls") {
           for (const field of ["offline", "signedIn", "free", "jev", "chat", "web", "emailVerified"]) if (typeof body[field] === "boolean") controls[field] = body[field];
-          for (const field of ["delayMs", "authDelayMs", "chatDelayMs"]) if (Number.isSafeInteger(body[field]) && body[field] >= 0 && body[field] <= 120000) controls[field] = body[field];
+          for (const field of ["delayMs", "authDelayMs", "chatDelayMs", "chatChunkMs"]) if (Number.isSafeInteger(body[field]) && body[field] >= 0 && body[field] <= 120000) controls[field] = body[field];
           if (typeof body.userId === "string" && /^preview-[a-z0-9_-]+$/u.test(body.userId)) controls.userId = body.userId;
           if (body.seed !== false) await seed(controls.userId);
         } else if (body.action === "library") {
@@ -563,6 +563,8 @@ const server = createServer(async (request, response) => {
                 ? "## What it is\n\nThis topic covers the rules a client and a server follow when they talk over the web: the client sends a request, the server sends back a response.\n\n## Why it matters here\n\nEvery route you write answers one kind of request, so knowing the parts of a request tells you what your code receives.\n\n## Key ideas\n\n- A request has a method, a path, headers and sometimes a body.\n- A response has a status code, headers and a body.\n- Status codes come in families: 2xx worked, 4xx the caller made a mistake, 5xx the server failed.\n\n## A small example\n\nA browser sends GET /items/3. The server finds item 3 and answers 200 with the item as JSON. If there is no item 3, it answers 404.\n\n## Check yourself\n\n1. Which part of a request says what to do with the resource?\n2. What does a 404 tell the caller?"
               : asked.includes("builds up in 3 to 5 stages")
                 ? "```mermaid\nflowchart LR\n%% stage: The drug\n  R[Rapamycin] --> M[mTOR blocked]\n%% stage: What it changes\n  M --> G[Less cell growth]\n  M --> A[More autophagy]\n%% stage: The claim\n  A --> L[Longer life in mice]\n%% stage: The open question\n  L -.-> H{Same in humans?}\n```"
+              : asked.includes("Stream a long answer")
+                ? Array.from({ length: 24 }, (_, index) => `## Part ${index + 1}\n\nParagraph ${index + 1} of a long streamed answer. It keeps going so the page has to grow while the reader scrolls, edits and reads what has already arrived.${" More words.".repeat(index % 4 * 6)}\n\n- A point to remember\n- **Another** point, with \`code\``).join("\n\n")
               : `## A clearer next step ${syntheticReplyCount}\n\nUse a short weekly reflection to connect a saved passage with an action.\n\n### Try this\n\nWrite one sentence about what changed after reading it.`;
             // A roadmap request gets a synthetic agent run: the real propose_roadmap tool, fed an outline.
             const roadmapRun = asked.includes("propose_roadmap") ? await syntheticRoadmapRun(body) : asked.includes("revise_roadmap") ? syntheticRoadmapRevise(body) : null;
@@ -595,7 +597,7 @@ const server = createServer(async (request, response) => {
             for (let offset = 0; offset < reply.length; offset += 48) {
               if (response.destroyed) break;
               response.write(`${JSON.stringify({ type: "delta", delta: reply.slice(offset, offset + 48) })}\n`);
-              await new Promise((resolve) => setTimeout(resolve, 35));
+              await new Promise((resolve) => setTimeout(resolve, controls.chatChunkMs ?? 35));
             }
             if (!response.destroyed) response.end(`${JSON.stringify({ type: "done" })}\n`);
             return;
