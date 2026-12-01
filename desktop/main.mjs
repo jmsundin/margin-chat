@@ -22,6 +22,9 @@ const API_ORIGIN = new URL(
 ).origin;
 // Development loads the Vite dev server, which already proxies /api to the local server.
 const DEV_URL = process.env.MARGIN_DESKTOP_DEV_URL?.trim() || null;
+// The dev app keeps its own data folder ("Margin Chat Dev"), so it runs beside an
+// installed copy (the single-instance lock is per data folder) and never touches its data.
+if (DEV_URL) app.setPath("userData", `${app.getPath("userData")} Dev`);
 const BUNDLED_CLIENT_DIR = path.resolve(
   app.isPackaged
     ? path.join(process.resourcesPath, "client")

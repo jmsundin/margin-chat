@@ -35,13 +35,18 @@ unchanged with its same-origin relative fetches.
 
 ## Run it
 
+The everyday loop on a Mac is in [docs/desktop-dev.md](../docs/desktop-dev.md).
+
 ```sh
 bun install              # root dependencies, for the client build
 bun run desktop:install  # Electron and electron-builder (desktop/ is not a workspace)
 
+bun run desktop:dev      # dev server + Electron, hot reload, restarts on main-process changes
+bun run desktop:app      # build Margin Chat.app for this computer and open it
+bun run desktop:app:install  # same, copied into /Applications
+bun run desktop:dmg      # also make a .dmg for this Mac
 bun run desktop:start    # build the client, open the app against www.marginchat.com
-bun run desktop:dev      # load the Vite dev server (start `bun run dev` first)
-bun run desktop:dist     # build the client and package a macOS .dmg into desktop/release
+bun run desktop:dist     # build the client and package a universal macOS .dmg into desktop/release
 bun run --cwd desktop dist:win    # Windows installer (.exe)
 bun run --cwd desktop dist:linux  # Linux AppImage and .deb
 ```
