@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import {
-  addExplored, answerItems, capExploration, emptyExploration, expansionItems, exploredChildren, forgetBatch, forgetExplored, importPublicMap, isFullWebAddress,
+  addExplored, answerItems, capExploration, clusterPreviews, emptyExploration, expansionItems, exploredChildren, forgetBatch, forgetExplored, importPublicMap, isFullWebAddress,
   layoutPreviews, MAX_EXPLORED_ITEMS, MAX_EXPLORED_PAGES, mergeExplorations, pageItemId, pageItems, parseExploration, PREVIEW_CARD, setOnMap, settleExplored, topicItem, webAddress,
   type ExploredBatch, type MapExploration,
 } from "../client/src/lib/mapExploration";
-import { keepExploredItems, keepOrder, savedConversationFor } from "../client/src/lib/keepExplored";
+import { fillTopicIntros, keepExploredItems, keepOrder, replaceTopicIntro, savedConversationFor, topicIntros, topicSummaryIntro } from "../client/src/lib/keepExplored";
 import { fitExploration } from "../client/src/lib/useMapExploration";
 import { looksLikeQuestion, visibleParent } from "../client/src/components/MapPreviews";
 import { createEmptyState } from "../client/src/initialState";
@@ -219,6 +219,25 @@ describe("keeping previews", () => {
     expect(keepExploredItems(state, exploration, ["topic:Q2005"], options).state).toBe(state);
   });
 
+  test("a kept topic opens with a short description, then Wikipedia's summary unless it was edited", () => {
+    const items = expansionItems(expansion, { parent: { kind: "document", id: "doc-1" }, batchId: "b1", exploredAt: at });
+    const exploration = addExplored(emptyExploration(), batch(), items);
+    const { state, kept } = keepExploredItems(workspace(), exploration, ["topic:Q2005"], options);
+    const intros = topicIntros(state, exploration, kept);
+    expect(intros).toHaveLength(1);
+    const id = kept["topic:Q2005"];
+    const filled = fillTopicIntros(state, intros);
+    const body = filled.conversations[id].notes![0].content;
+    expect(body).toBe("JavaScript description.\n\nSource: [JavaScript on Wikipedia](https://en.wikipedia.org/wiki/JavaScript)\n");
+    // Kept again, a document with text gets no new intro.
+    expect(topicIntros(filled, exploration, kept)).toEqual([]);
+    const summary = topicSummaryIntro("JavaScript is a programming language.\nSecond paragraph.", intros[0])!;
+    expect(summary.startsWith("JavaScript is a programming language.\n\nSource:")).toBe(true);
+    expect(replaceTopicIntro(filled, id, intros[0].content, summary).conversations[id].notes![0].content).toBe(summary);
+    const edited = replaceTopicIntro(filled, id, intros[0].content, "My own words");
+    expect(replaceTopicIntro(edited, id, intros[0].content, summary)).toBe(edited);
+  });
+
   test("keeping a preview keeps the previews that connect it, parents first, and can skip the document", () => {
     const answer = answerItems({ question: "What are signals?", answer: "Reactive values.", related: [{ id: "Q1", label: "Reactivity", description: "", relation: "explains" }] }, "a1",
       { parent: { kind: "document", id: "doc-1" }, batchId: "b1", exploredAt: at });
@@ -242,5 +261,28 @@ describe("keeping previews", () => {
     expect(note.notes![0].content).toContain("Source: <https://example.org/trees>");
     const [owner, other] = [note.id, "doc-1"].sort();
     expect(state.conversations[owner].linkedConversationIds).toContain(other);
+  });
+});
+
+describe("preview clusters", () => {
+  const item = (label: string, via: string) => topicItem(topic(`Q${label.length}${label.charCodeAt(0)}${label.charCodeAt(label.length - 1)}`, label), { parent: null, batchId: "b1", exploredAt: at }, { via });
+  test("a short column stays as it is", () => {
+    const items = ["A", "B", "C"].map((label) => item(label, "Wikipedia · see also"));
+    expect(clusterPreviews(items, "open")).toEqual({ clusters: [], singles: items.map((entry) => entry.id) });
+  });
+  test("a long column folds by how the topics connect, long kinds split by name, lone kinds stay single", () => {
+    const seeAlso = ["Apple", "Banana", "Cherry", "Date", "Elder", "Fig", "Grape", "Hazel", "Iris", "Juniper"].map((label) => item(label, "Wikipedia · see also"));
+    const history = ["Kiwi", "Lime"].map((label) => item(label, "Wikipedia · History"));
+    const lone = item("Mango", "Wikipedia · key topic");
+    const { clusters, singles } = clusterPreviews([...seeAlso, ...history, lone], "open");
+    expect(clusters.map((cluster) => [cluster.label, cluster.ids.length])).toEqual([["See also A–E", 5], ["See also F–J", 5], ["History", 2]]);
+    expect(singles).toEqual([lone.id]);
+    expect(new Set(clusters.flatMap((cluster) => cluster.ids)).size).toBe(12);
+  });
+  test("when every topic connects differently, they still fold by name", () => {
+    const items = "ABCDEFGHI".split("").map((label, index) => item(`${label}topic`, `Wikipedia · kind ${index}`));
+    const { clusters, singles } = clusterPreviews(items, "open");
+    expect(singles).toEqual([]);
+    expect(clusters.map((cluster) => cluster.label)).toEqual(["Topics A–E", "Topics F–I"]);
   });
 });

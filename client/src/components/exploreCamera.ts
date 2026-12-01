@@ -18,11 +18,20 @@ export function useSize<T extends HTMLElement>() {
 
 export interface Camera { x: number; y: number; k: number }
 
+/** Cancels a frame; a no-op where there are no animation frames (tests, server rendering). */
+function cancelFrame(id: number) {
+  if (id && typeof cancelAnimationFrame === "function") cancelAnimationFrame(id);
+}
+
 /**
  * A camera over circles in world units: pan by dragging, zoom with the wheel or two fingers around
  * the pointer, and fly smoothly to a circle. Zoom stays between `bounds.min` and `bounds.max`.
  */
-export function useCirclesCamera(element: HTMLElement | null, bounds: { min: number; max: number }) {
+export function useCirclesCamera(element: HTMLElement | null, bounds: { min: number; max: number }, options: {
+  /** Like Canvas: two-finger scroll (or the wheel) pans, and only a pinch or Ctrl/⌘+wheel zooms. */
+  wheelPans?: boolean;
+} = {}) {
+  const wheelPans = Boolean(options.wheelPans);
   const [camera, setCamera] = useState<Camera>({ x: 0, y: 0, k: 1 });
   const cameraRef = useRef(camera);
   cameraRef.current = camera;
@@ -31,7 +40,7 @@ export function useCirclesCamera(element: HTMLElement | null, bounds: { min: num
   boundsRef.current = bounds;
 
   const fly = useCallback((to: Camera, animate = true) => {
-    cancelAnimationFrame(animation.current);
+    cancelFrame(animation.current);
     const reduce = typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
     if (!animate || reduce) { setCamera(to); return; }
     const from = cameraRef.current, start = performance.now(), duration = 520;
@@ -44,10 +53,10 @@ export function useCirclesCamera(element: HTMLElement | null, bounds: { min: num
     };
     animation.current = requestAnimationFrame(step);
   }, []);
-  useEffect(() => () => cancelAnimationFrame(animation.current), []);
+  useEffect(() => () => cancelFrame(animation.current), []);
 
   const zoomAround = useCallback((factor: number, px: number, py: number) => {
-    cancelAnimationFrame(animation.current);
+    cancelFrame(animation.current);
     setCamera((current) => {
       const { min, max } = boundsRef.current;
       const nextK = Math.max(Math.min(min, current.k), Math.min(Math.max(max, current.k), current.k * factor));
@@ -61,12 +70,19 @@ export function useCirclesCamera(element: HTMLElement | null, bounds: { min: num
       // The map under these layouts has its own wheel zoom; this one is the only one that should move.
       event.preventDefault(); event.stopPropagation();
       const box = element.getBoundingClientRect();
-      const delta = event.deltaMode === 1 ? event.deltaY * 16 : event.deltaY;
+      const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? element.clientHeight : 1;
+      const delta = event.deltaY * unit;
+      if (wheelPans && !event.ctrlKey && !event.metaKey) {
+        cancelFrame(animation.current);
+        const dx = (event.shiftKey && !event.deltaX ? event.deltaY : event.deltaX) * unit, dy = event.shiftKey && !event.deltaX ? 0 : delta;
+        if (dx || dy) setCamera((current) => ({ ...current, x: current.x - dx, y: current.y - dy }));
+        return;
+      }
       if (Math.abs(delta) > 0) zoomAround(Math.exp(-delta * (event.ctrlKey ? 0.01 : 0.0022)), event.clientX - box.left, event.clientY - box.top);
     };
     element.addEventListener("wheel", wheel, { passive: false });
     return () => element.removeEventListener("wheel", wheel);
-  }, [element, zoomAround]);
+  }, [element, zoomAround, wheelPans]);
 
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   /** True when the last press moved the camera, so the click that ends it picks nothing. */
@@ -74,7 +90,7 @@ export function useCirclesCamera(element: HTMLElement | null, bounds: { min: num
   const handlers = {
     onPointerDown(event: ReactPointerEvent<HTMLElement>) {
       if (event.button !== 0 && event.pointerType === "mouse") return;
-      cancelAnimationFrame(animation.current);
+      cancelFrame(animation.current);
       pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
       if (pointers.current.size === 1) dragged.current = false;
     },
@@ -100,7 +116,7 @@ export function useCirclesCamera(element: HTMLElement | null, bounds: { min: num
     onPointerUp(event: ReactPointerEvent<HTMLElement>) { pointers.current.delete(event.pointerId); },
     onPointerCancel(event: ReactPointerEvent<HTMLElement>) { pointers.current.delete(event.pointerId); },
   };
-  return { camera, fly, zoomAround, handlers, dragged };
+  return { camera, setCamera, fly, zoomAround, handlers, dragged };
 }
 
 /** The camera that shows a circle filling most of the view. */

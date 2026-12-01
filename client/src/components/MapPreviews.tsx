@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import type { MapOverlayContext } from "./ConversationGraphView";
-import { exploredChildren, layoutPreviews, parentKey, webAddress, isFullWebAddress, type ExploredItem, type MapExploration, type PreviewBox } from "../lib/mapExploration";
+import { clusterPreviews, exploredChildren, layoutPreviews, parentKey, webAddress, isFullWebAddress, type ExploredItem, type MapExploration, type PreviewBox, type PreviewCluster } from "../lib/mapExploration";
 import type { PublicTopic } from "../lib/publicKnowledge";
 import type { PublicAnswer, PublicAnswerTopic } from "../lib/publicMapApi";
 import { searchWikipediaTopics } from "../lib/wikipedia";
@@ -37,12 +37,41 @@ export function visibleParent(exploration: MapExploration, item: ExploredItem): 
 const CHECK = <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5" /></svg>;
 const CLOSE = <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" /></svg>;
 
+/** Zoomed in this far on the map, every cluster of previews is open. */
+const CLUSTERS_OPEN_SCALE = 1.4;
+
+/** The first few names in a cluster, to say what is inside without opening it. */
+function clusterSample(cluster: PreviewCluster, exploration: MapExploration) {
+  const names = cluster.ids.slice(0, 3).map((id) => exploration.items[id]?.label).filter(Boolean);
+  return `${names.join(", ")}${cluster.ids.length > names.length ? "…" : ""}`;
+}
+
+/**
+ * Keeps a layer drawn in screen pixels in step with the live camera. The map moves its own stage on
+ * every frame of a pan, but tells React only now and then; between those renders this moves (and,
+ * mid-zoom, scales) the layer by how far the camera has gone since it was drawn, so it never lags.
+ */
+export function useFollowCamera(ref: RefObject<HTMLElement | SVGElement | null>, context: MapOverlayContext) {
+  const { viewport: base, subscribeCamera, liveCamera } = context;
+  useLayoutEffect(() => {
+    const element = ref.current;
+    if (!element || !base || !subscribeCamera) return;
+    const place = (live: { x: number; y: number; scale: number }) => {
+      const ratio = live.scale / base.scale;
+      const dx = live.x - base.x * ratio, dy = live.y - base.y * ratio;
+      element.style.transform = Math.abs(ratio - 1) < 1e-6 ? `translate3d(${live.x - base.x}px, ${live.y - base.y}px, 0)` : `translate(${dx}px, ${dy}px) scale(${ratio})`;
+    };
+    if (liveCamera) place(liveCamera());
+    return subscribeCamera(place);
+  }, [ref, base, subscribeCamera, liveCamera]);
+}
+
 /**
  * Dashed cards beside the map for what was explored but not kept. They sit in
  * screen pixels next to the document they came from, so they stay readable at
  * any zoom and never move the person's own layout.
  */
-export function MapPreviewLayer({ context, exploration, selectedId, revealRequest, panelOpen = false, onSelect, onKeep, onHide }: {
+export function MapPreviewLayer({ context, exploration, selectedId, revealRequest, panelOpen = false, onSelect, onKeep, onHide, onKeepMany, onHideMany }: {
   context: MapOverlayContext;
   exploration: MapExploration;
   selectedId: string | null;
@@ -53,7 +82,14 @@ export function MapPreviewLayer({ context, exploration, selectedId, revealReques
   onSelect(id: string): void;
   onKeep(id: string): void;
   onHide(id: string): void;
+  /** A cluster's ✓ and ×: keep, or take off the map, every preview in it. */
+  onKeepMany?(ids: string[]): void;
+  onHideMany?(ids: string[]): void;
 }) {
+  // A long column of previews beside one place is grouped into clusters of similar ones; a click
+  // opens one, and zooming the map in far enough opens them all.
+  const [opened, setOpened] = useState<ReadonlySet<string>>(() => new Set());
+  const zoomedIn = (context.viewport?.scale ?? 1) >= CLUSTERS_OPEN_SCALE;
   const layout = useMemo(() => {
     const shown = Object.values(exploration.items).filter((item) => item.onMap).sort(byTime);
     const parentOf = new Map(shown.map((item) => [item.id, visibleParent(exploration, item)]));
@@ -68,19 +104,35 @@ export function MapPreviewLayer({ context, exploration, selectedId, revealReques
       group.rootIds.push(item.id);
       groups.set(key, group);
     }
+    const clusters = new Map<string, PreviewCluster>();
+    /** The cluster each preview is folded into, when that cluster is closed. */
+    const folded = new Map<string, string>();
+    for (const [key, group] of groups) {
+      const { clusters: found, singles } = clusterPreviews(group.rootIds.map((id) => exploration.items[id]), key);
+      if (!found.length) continue;
+      group.rootIds = [...found.map((cluster) => cluster.id), ...singles];
+      for (const cluster of found) {
+        clusters.set(cluster.id, cluster);
+        const open = zoomedIn || opened.has(cluster.id);
+        if (open) children.set(cluster.id, cluster.ids);
+        for (const id of cluster.ids) { parentOf.set(id, open ? { kind: "item", id: cluster.id } : null); if (!open) folded.set(id, cluster.id); }
+        parentOf.set(cluster.id, visibleParent(exploration, exploration.items[cluster.ids[0]]));
+      }
+    }
     // Groups higher on screen are placed first; lower ones move down to make room.
     const ordered = [...groups.entries()].sort(([, a], [, b]) => a.anchor.y - b.anchor.y);
     const boxes = layoutPreviews(ordered.map(([, group]) => group), (id) => children.get(id) ?? []);
     const anchors = new Map(ordered.map(([key, group]) => [key, group.anchor]));
-    return { boxes, parentOf, anchors };
-  }, [exploration, context]);
+    return { boxes, parentOf, anchors, clusters, folded };
+  }, [exploration, context, opened, zoomedIn]);
   const latest = useRef({ layout, context, panelOpen });
   latest.current = { layout, context, panelOpen };
 
   useEffect(() => {
     if (!revealRequest) return;
     const { layout: current, context: map, panelOpen: covered } = latest.current;
-    const boxes = revealRequest.ids.flatMap((id) => current.boxes.get(id) ?? []);
+    // A preview folded into a closed cluster is shown by its cluster.
+    const boxes = revealRequest.ids.flatMap((id) => current.boxes.get(id) ?? current.boxes.get(current.folded.get(id) ?? "") ?? []);
     if (!boxes.length) return;
     const left = Math.min(...boxes.map((box) => box.x)), top = Math.min(...boxes.map((box) => box.y));
     const right = Math.max(...boxes.map((box) => box.x + box.width)), bottom = Math.max(...boxes.map((box) => box.y + box.height));
@@ -91,8 +143,23 @@ export function MapPreviewLayer({ context, exploration, selectedId, revealReques
     map.reveal({ x: left, y: top, width: right - left + inset.right, height: bottom - top + inset.bottom + 48 });
   }, [revealRequest?.requestId]);
 
+  const followRef = useRef<HTMLDivElement>(null);
+  useFollowCamera(followRef, context);
+  // Opening a cluster brings what was inside into view.
+  const [justOpened, setJustOpened] = useState<string | null>(null);
+  useEffect(() => {
+    if (!justOpened) return;
+    setJustOpened(null);
+    const boxes = [justOpened, ...layout.clusters.get(justOpened)?.ids ?? []].flatMap((id) => layout.boxes.get(id) ?? []);
+    if (!boxes.length) return;
+    const left = Math.min(...boxes.map((box) => box.x)), top = Math.min(...boxes.map((box) => box.y));
+    const right = Math.max(...boxes.map((box) => box.x + box.width)), bottom = Math.max(...boxes.map((box) => box.y + box.height));
+    context.reveal({ x: left, y: top, width: right - left, height: Math.min(bottom - top + 48, context.size.height - 80) });
+  }, [justOpened, layout, context]);
   const { width, height } = context.size;
-  const inView = (box: PreviewBox) => box.x + box.width > -40 && box.x < width + 40 && box.y + box.height > -40 && box.y < height + 40;
+  // Cards just out of view are drawn too, so a pan between the map's renders never reveals a gap.
+  const slack = Math.max(160, Math.max(width, height) * 0.5);
+  const inView = (box: PreviewBox) => box.x + box.width > -slack && box.x < width + slack && box.y + box.height > -slack && box.y < height + slack;
   const edges: Array<{ id: string; path: string }> = [];
   for (const [id, box] of layout.boxes) {
     const parent = layout.parentOf.get(id);
@@ -103,11 +170,29 @@ export function MapPreviewLayer({ context, exploration, selectedId, revealReques
     edges.push({ id, path: `M${x1} ${y1}C${x1 + bend} ${y1} ${x2 - bend} ${y2} ${x2} ${y2}` });
   }
 
-  return <div className="map-previews" aria-label="Previews not in your workspace">
+  return <div className="map-previews" aria-label="Previews not in your workspace"><div ref={followRef} className="map-previews-follow">
     <svg className="map-preview-edges" width={width} height={height} aria-hidden="true">
       {edges.map((edge) => <path key={edge.id} d={edge.path} />)}
     </svg>
     {[...layout.boxes].filter(([, box]) => inView(box)).map(([id, box]) => {
+      const cluster = layout.clusters.get(id);
+      if (cluster) {
+        const open = zoomedIn || opened.has(id);
+        const holds = cluster.ids.some((member) => member === selectedId);
+        return <div key={id} className={`map-preview-card is-cluster${open ? " is-open" : ""}${holds ? " is-selected" : ""}`} data-graph-ui="true"
+          style={{ transform: `translate(${Math.round(box.x)}px, ${Math.round(box.y)}px)`, width: box.width, height: box.height }}>
+          <button type="button" className="map-preview-open" aria-expanded={open} disabled={zoomedIn}
+            title={zoomedIn ? "Zoom out to fold these again" : open ? "Fold these back into one" : cluster.ids.map((member) => exploration.items[member]?.label).filter(Boolean).join(", ")}
+            onClick={() => { if (!opened.has(id)) setJustOpened(id); setOpened((current) => { const next = new Set(current); if (next.has(id)) next.delete(id); else next.add(id); return next; }); }}>
+            <strong><span className="map-preview-cluster-count" aria-hidden="true">{cluster.ids.length}</span>{cluster.label}</strong>
+            <span>{open ? "Click to fold" : clusterSample(cluster, exploration)}</span>
+          </button>
+          {onKeepMany ? <button type="button" className="map-preview-action is-keep" aria-label={`Keep all ${cluster.ids.length} in ${cluster.label}`} title={`Keep all ${cluster.ids.length} in my map`}
+            onClick={() => onKeepMany(cluster.ids)}>{CHECK}</button> : null}
+          {onHideMany ? <button type="button" className="map-preview-action" aria-label={`Remove all ${cluster.ids.length} in ${cluster.label} from the map`} title="Remove these from the map. They stay in history."
+            onClick={() => onHideMany(cluster.ids)}>{CLOSE}</button> : null}
+        </div>;
+      }
       const item = exploration.items[id];
       const selected = selectedId === id;
       return <div key={id} className={`map-preview-card${selected ? " is-selected" : ""}`} data-graph-ui="true" data-preview-kind={item.source.kind}
@@ -119,7 +204,7 @@ export function MapPreviewLayer({ context, exploration, selectedId, revealReques
         <button type="button" className="map-preview-action" aria-label={`Remove ${item.label} from the map`} title="Remove from the map. It stays in history." onClick={() => onHide(id)}>{CLOSE}</button>
       </div>;
     })}
-  </div>;
+  </div></div>;
 }
 
 /** How many previews are out, and the two things to do with all of them. */

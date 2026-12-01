@@ -30,6 +30,7 @@ import { readAroundLayout, writeAroundLayout, type AroundLayout } from "../lib/a
 import { getCurrentDocumentText } from "../lib/documentSources";
 import { bestResultPerDocument, searchGraphSources } from "../lib/graphExploration";
 import AroundRings from "./AroundRings";
+import ExploreReaderResize from "./ExploreReaderResize";
 import { readExploreSource, writeExploreSource, type BrowseNode, type ExploreSource } from "../lib/exploreSources";
 import ExploreSourceMenu from "./ExploreSourceMenu";
 import ExplorePublic from "./ExplorePublic";
@@ -72,6 +73,8 @@ interface Props extends ConversationGraphViewProps {
   onKeepExplored?: (exploration: MapExploration, ids: string[], detached?: string[]) => Record<string, string>;
   /** Makes a document with this text, under `parentId` when given; returns its id. Used by Explore. */
   onCreateExploreDocument?: (args: { title: string; content: string; parentId?: string }) => string | null;
+  /** The ✦ AI button beside "Explore any topic…": opens Ask AI with what was typed. */
+  onOpenAskAI?: (query: string) => void;
   /** Paths (roadmaps drawn on the map): making, changing and drafting them. */
   paths?: MapPathActions;
   /** Turn this roadmap on (a new requestId asks again). */
@@ -87,7 +90,7 @@ const errorMessage = (error: unknown, fallback: string) => error instanceof Erro
 const hostname = (url: string) => { try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return url; } };
 const editable = (target: EventTarget | null) => target instanceof HTMLElement && (target.isContentEditable || Boolean(target.closest("input, textarea, select, [contenteditable]:not([contenteditable='false'])")));
 
-export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSidebar, sidebarOpen, urlMapAIOptions, onSavePublicTopic, publicMapAccount, onCreateMapNote, onSetMapConnection, onRemoveMapNote, onUndoMapEdit, onDismissMapEdit, mapEditMessage, canUndoMapEdit, onAddChildNote, onExpandTopicWithAI, onCancelTopicExpansion, expandingTopicId, topicExpansionProgress, topicExpansionError, onDismissTopicExpansionError, onAddTopicConnections, onSavePrivateAnswer, onKeepExplored, onCreateExploreDocument, paths: pathActions, pathRequest, onMoreFeatures, onShowAllRoadmaps, viewToggle, ...personalProps }: Props) {
+export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSidebar, sidebarOpen, urlMapAIOptions, onSavePublicTopic, publicMapAccount, onCreateMapNote, onSetMapConnection, onRemoveMapNote, onUndoMapEdit, onDismissMapEdit, mapEditMessage, canUndoMapEdit, onAddChildNote, onExpandTopicWithAI, onCancelTopicExpansion, expandingTopicId, topicExpansionProgress, topicExpansionError, onDismissTopicExpansionError, onAddTopicConnections, onSavePrivateAnswer, onKeepExplored, onCreateExploreDocument, onOpenAskAI, paths: pathActions, pathRequest, onMoreFeatures, onShowAllRoadmaps, viewToggle, ...personalProps }: Props) {
   const mapTools = useFeature("mapTools");
   const [sourcesFor, setSourcesFor] = useState<string | "add" | null>(null);
   const [addedTopicId, setAddedTopicId] = useState<string | null>(null);
@@ -630,7 +633,7 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
   void addActions;
 
   // Beside Explore: a Wikipedia article, Topic details, or a note you made from a topic.
-  const readerPane = sidePane?.kind === "wikipedia" ? <WikipediaPane title={sidePane.title} account={publicMapAccount} notes={passageNotes} onNotesChange={setPassageNotes}
+  const readerContent = sidePane?.kind === "wikipedia" ? <WikipediaPane title={sidePane.title} account={publicMapAccount} notes={passageNotes} onNotesChange={setPassageNotes}
             onNavigate={setReaderTitle} onClose={() => setSidePane(null)}
             onCreateDocument={(title, content) => Boolean(onCreateExploreDocument?.({ title, content }))}
             onExplore={(text) => { if (publicMapAccount?.canAsk) chooseExploreSource({ kind: "ai", topic: text.replace(/\s+/gu, " ").trim().slice(0, 200) }); }}
@@ -642,6 +645,8 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
                   onClose: () => setSidePane(null), onOpenDocument: (id) => setSidePane({ kind: "document", id }) })}
               </div> : <p className="topic-explorer-pane-message" role="status">Opening your note…</p>}
             </aside> : undefined;
+  // Wider or narrower by its divider, like a document beside the map.
+  const readerPane = readerContent ? <><ExploreReaderResize key="resize" />{readerContent}</> : undefined;
   return <section ref={sectionRef} className="knowledge-graph-workspace" aria-label="Knowledge maps"
     onDragOver={(event) => { if (!event.defaultPrevented && event.dataTransfer.types.includes("text/uri-list")) { event.preventDefault(); event.dataTransfer.dropEffect = "link"; } }}
     onDrop={(event) => { if (event.defaultPrevented) return; const url = droppedLink(event); if (!url) return; event.preventDefault(); setSearchRequest({ query: url, requestId: ++counter.current }); }}>
@@ -684,7 +689,8 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
           onAsk={(question) => { close(); askAI(question, anchorFor(query, matchedIds), { label: query }); }} />}
         renderMapOverlay={(context) => <>
           <MapPreviewLayer context={context} exploration={exploration} selectedId={selectedPreview} revealRequest={revealRequest} panelOpen={Boolean(previewItem || historyOpen || sourcesFor)}
-            onSelect={selectPreview} onKeep={(id) => keep([id])} onHide={(id) => updateExploration((current) => setOnMap(current, [id], false))} />
+            onSelect={selectPreview} onKeep={(id) => keep([id])} onHide={(id) => updateExploration((current) => setOnMap(current, [id], false))}
+            onKeepMany={(ids) => keep(ids)} onHideMany={(ids) => updateExploration((current) => setOnMap(current, ids, false))} />
           {onMapIds.length && !activePath ? <MapPreviewBar count={onMapIds.length} onKeepAll={() => keep(onMapIds)} onClear={() => updateExploration((current) => setOnMap(current, onMapIds, false))} /> : null}
           {activePath && !picking && pathLayout === "map" ? <MapPathLayer context={context} path={activePath} currentDocId={mapSelection} /> : null}
           {!activePath && !picking && pathActions && roadmapStarts.length ? <MapRoadmapFlags context={context} starts={roadmapStarts}
@@ -695,8 +701,8 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
         renderNodeMenuActions={renderMenuActions} connectingConversationId={connectingId}
         toolbarLeading={<>{sidebarToggle}{sidebarToggle ? viewToggle : null}{pathActions ? <MapModeSwitch mode={mapMode} onChange={chooseMapMode} /> : null}</>}
         exploreLeading={pathActions ? <MapModeSwitch mode={mapMode} onChange={chooseMapMode} /> : undefined}
-        exploreSearch={<ExploreTopicSearch canAsk={Boolean(publicActions.ask)} onPick={(topic, via) => setTopicWalk({ topic, via, requestId: ++counter.current })} />}
-        renderExploreOverlay={topicWalk ? (leading) => <AroundRings start={topicWalk} leading={leading} titleOf={(id) => conversations[id]?.title?.trim() || "Untitled"}
+        exploreSearch={<ExploreTopicSearch canAsk={Boolean(publicActions.ask)} onAskAI={onOpenAskAI} onPick={(topic, via) => setTopicWalk({ topic, via, requestId: ++counter.current })} />}
+        renderExploreOverlay={topicWalk ? (leading) => <AroundRings start={topicWalk} leading={leading} onAskAI={onOpenAskAI} titleOf={(id) => conversations[id]?.title?.trim() || "Untitled"}
           textOf={(id) => conversations[id] ? getCurrentDocumentText(conversations[id]).slice(0, 20000) : ""}
           notesAbout={notesAbout} actions={publicActions} reader={readerPane}
           onSelect={(id) => { setSidePane(null); setTopicWalk(null); focusDocument(id); }} onExit={() => setTopicWalk(null)} /> : undefined}
@@ -709,7 +715,7 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
           neighbours={neighbours} titleOf={(id) => conversations[id]?.title?.trim() || "Untitled"}
           textOf={(id) => conversations[id] ? getCurrentDocumentText(conversations[id]).slice(0, 20000) : ""}
           notesAbout={notesAbout}
-          leading={leading} actions={publicActions} reader={readerPane} onSelect={(id) => { setSidePane(null); select(id); }} />}
+          leading={leading} actions={publicActions} reader={readerPane} onAskAI={onOpenAskAI} onSelect={(id) => { setSidePane(null); select(id); }} />}
         renderPublicExplore={exploreSource.kind === "notes" ? undefined : (layout, leading) => <ExplorePublic source={exploreSource} layout={layout} leading={leading} sourceMenu={renderSourceMenu}
           onPlace={(place) => { publicPlace.current = place; }}
           actions={publicActions}
