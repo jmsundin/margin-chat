@@ -3,7 +3,7 @@ import { AROUND_PUBLIC_LIMIT, ringPoints, sameTopicName, topicQuery, wikipediaTi
 import type { BrowseNode } from "../lib/exploreSources";
 import type { PublicTopic } from "../lib/publicKnowledge";
 import { expandWikipediaTopic, findWikipediaTopic, resolveWikipediaTitles, wikipediaTitle } from "../lib/wikipedia";
-import { useSize } from "./exploreCamera";
+import { useCirclesCamera, useSize } from "./exploreCamera";
 import type { ExplorePublicActions } from "./ExplorePublic";
 import ExploreTopicSearch, { type TopicVia } from "./ExploreTopicSearch";
 import "./ExploreLibrary.css";
@@ -59,6 +59,14 @@ const ICON: Record<string, ReactNode> = {
 };
 const icon = (name: string) => <svg aria-hidden="true" viewBox="0 0 24 24">{ICON[name]}</svg>;
 
+const AROUND_ZOOM = { min: 0.35, max: 2.5 };
+const HOME = { x: 0, y: 0, k: 1 };
+/** A curved line from the middle out to a node: it leaves sideways and arrives sideways. */
+function edgePath(x1: number, y1: number, x2: number, y2: number) {
+  const bend = (x2 - x1) / 2;
+  return `M${x1} ${y1}C${x1 + bend} ${y1} ${x2 - bend} ${y2} ${x2} ${y2}`;
+}
+
 interface Step { topic: PublicTopic; via: TopicVia }
 interface Ringed { topic: PublicTopic; via: TopicVia }
 
@@ -68,7 +76,7 @@ interface Ringed { topic: PublicTopic; via: TopicVia }
  * sub-topics from AI (✦), marked apart. Tapping a topic walks there; the trail walks back.
  * Without a note (`center`), it starts at `start` and the first step back closes it.
  */
-export default function AroundRings({ center, start, neighbours = [], titleOf, textOf, notesAbout, leading, actions, reader, onSelect, onExit }: {
+export default function AroundRings({ center, start, neighbours = [], titleOf, textOf, notesAbout, leading, actions, reader, onSelect, onExit, onAskAI }: {
   center?: { id: string; title: string };
   /** A topic to start from, when exploring from search rather than around a note. */
   start?: { topic: PublicTopic; via: TopicVia; requestId: number };
@@ -85,15 +93,21 @@ export default function AroundRings({ center, start, neighbours = [], titleOf, t
   onSelect: (id: string) => void;
   /** Closes topic exploring that has no note to go back to. */
   onExit?: () => void;
+  /** The ✦ AI button beside "Explore any topic…". */
+  onAskAI?: (query: string) => void;
 }) {
   const rootRef = useRef<HTMLDivElement>(null);
-  const [ref, size] = useSize<HTMLDivElement>();
+  const [ref, size, element] = useSize<HTMLDivElement>();
+  // Pannable like Canvas: drag, or scroll with two fingers; pinch or Ctrl/⌘+scroll zooms.
+  const { camera, fly, handlers, dragged } = useCirclesCamera(element, AROUND_ZOOM, { wheelPans: true });
   /** Topics walked to, in order; the last one is in the middle. */
   const [trail, setTrail] = useState<Step[]>(() => start ? [{ topic: start.topic, via: start.via }] : []);
   useEffect(() => { setTrail(start ? [{ topic: start.topic, via: start.via }] : []); }, [center?.id, start?.requestId]);
   const step = trail.at(-1) ?? null;
   const topic = step?.topic ?? null;
   const key = topic ? `topic\n${topic.id}\n${step!.via}` : center ? `${center.id}\n${center.title}` : "";
+  // A new middle starts centered again.
+  useEffect(() => { fly(HOME, false); }, [key, fly]);
 
   // Wikipedia around the middle: the note's article, or the topic's.
   const [found, setFound] = useState<{ key: string; topics: PublicTopic[] } | { key: string; error: true } | null>(null);
@@ -187,7 +201,7 @@ export default function AroundRings({ center, start, neighbours = [], titleOf, t
     {keptNote ? <button type="button" data-tip="Open your note" aria-label="Open your note" onClick={() => actions.onOpenNote(keptNote)}>{icon("open")}</button>
       : <button type="button" data-tip="Keep as a note in your vault" aria-label="Keep as a note in your vault" onClick={() => {
         if (!article) { act(actions.onNewNote(nodeOf(here))); return; }
-        void actions.onKeep(nodeOf(article, articleName)).then((made) => { if ("id" in made) { setKept((current) => ({ ...current, [here.id]: made.id })); act("Kept in your notes."); } else act(made.error); });
+        void actions.onKeep(nodeOf(article, articleName)).then((made) => { if ("id" in made) { setKept((current) => ({ ...current, [here.id]: made.id })); } else act(made.error); });
       }}>{icon("keep")}</button>}
     <button type="button" data-tip="Write a new note about it" aria-label="Write a new note about it" onClick={() => act(actions.onNewNote(nodeOf(here, articleName)))}>{icon("note")}</button>
     {actions.ask ? <button type="button" data-tip="Read a write-up from AI" aria-label="Read a write-up from AI" onClick={() => actions.onDetails(nodeOf(here, articleName))}>{icon("details")}</button> : null}
@@ -195,6 +209,7 @@ export default function AroundRings({ center, start, neighbours = [], titleOf, t
   </div> : center ? <div className="explore-around-actions" role="toolbar" aria-label={`${center.title} actions`}>{aiButton}</div> : null;
 
   const narrow = size.width > 0 && size.width < 560;
+  const moved = Math.abs(camera.x) > 2 || Math.abs(camera.y) > 2 || Math.abs(camera.k - 1) > 0.01;
   const { width, height } = size;
   const cx = width / 2, cy = height / 2;
   const innerY = height * 0.25, innerX = Math.min(width * 0.25, innerY * 1.7);
@@ -215,7 +230,7 @@ export default function AroundRings({ center, start, neighbours = [], titleOf, t
     <div className="explore-public-main">
       <nav className="explore-library-crumbs explore-around-bar" aria-label="Where you are in Explore">
         {leading}
-        <ExploreTopicSearch canAsk={Boolean(actions.ask)} onPick={pickSearch} />
+        <ExploreTopicSearch canAsk={Boolean(actions.ask)} onPick={pickSearch} onAskAI={onAskAI} />
       </nav>
       <nav className="explore-around-trail" aria-label="Your path">
         {(center ? trail.length > 0 : trail.length > 1) ? <button type="button" className="explore-around-back" aria-label="Back" title="Back"
@@ -242,13 +257,14 @@ export default function AroundRings({ center, start, neighbours = [], titleOf, t
         {outer.map((item) => <button type="button" key={`${item.via}:${item.topic.id}`} className={`explore-around-list-public is-${item.via}`} onClick={() => walk(item)}>
           <strong>{badge(item.via)}{item.topic.label}</strong>{item.topic.description ? <small>{item.topic.description}</small> : null}</button>)}
         {status ? <p className="explore-around-note" role="status">{status}{failed ? <> <button type="button" className="explore-around-retry" onClick={() => setRetry(retry + 1)}>Try again</button></> : null}</p> : null}
-      </div> : <div className="explore-around" ref={ref}>
-        {width ? <>
+      </div> : <div className={`explore-around${moved ? " is-moved" : ""}`} ref={ref} {...handlers}
+        onClickCapture={(event) => { if (dragged.current) { event.stopPropagation(); event.preventDefault(); dragged.current = false; } }}>
+        {width ? <div className="explore-around-stage" style={{ transform: `translate(${camera.x}px, ${camera.y}px) scale(${camera.k})` }}>
           <svg className="explore-around-lines" width={width} height={height} aria-hidden="true">
             <ellipse cx={cx} cy={cy} rx={innerX} ry={innerY} className="explore-around-ring" />
             <ellipse cx={cx} cy={cy} rx={outerX} ry={outerY} className="explore-around-ring" />
-            {innerPoints.map((point, index) => <line key={inner[index].id} x1={cx} y1={cy} x2={point.x} y2={point.y} className={`explore-around-edge is-${inner[index].kind}`} />)}
-            {outerPoints.map((point, index) => <line key={`${outer[index].via}:${outer[index].topic.id}`} x1={cx} y1={cy} x2={point.x} y2={point.y} className={`explore-around-edge is-public is-${outer[index].via}`} />)}
+            {innerPoints.map((point, index) => <path key={inner[index].id} d={edgePath(cx, cy, point.x, point.y)} className={`explore-around-edge is-${inner[index].kind}`} />)}
+            {outerPoints.map((point, index) => <path key={`${outer[index].via}:${outer[index].topic.id}`} d={edgePath(cx, cy, point.x, point.y)} className={`explore-around-edge is-public is-${outer[index].via}`} />)}
           </svg>
           {inner.map((item, index) => <button type="button" key={item.id} className={`explore-around-node is-mine is-${item.kind}`} style={place(innerPoints[index])}
             title={`${titleOf(item.id)}: ${topic ? "your note about it" : item.kind === "linked" ? "linked to this note" : "close in meaning"}`} onClick={() => onSelect(item.id)}>
@@ -264,7 +280,9 @@ export default function AroundRings({ center, start, neighbours = [], titleOf, t
           </button>
           {!inner.length ? <p className="explore-around-note is-floating" style={{ left: cx, top: cy + innerY + 10 }}>{topic ? innerEmpty : "No notes link here yet. Link one with [[ in the note."}</p> : null}
           {status ? <p className="explore-around-note is-floating" style={{ left: cx, top: Math.max(20, cy - outerY - 4) }} role="status">{status}</p> : null}
-        </> : null}
+        </div> : null}
+        {moved ? <button type="button" className="explore-around-recenter" data-graph-ui="true" title="Back to the middle" aria-label="Back to the middle"
+          onPointerDown={(event) => event.stopPropagation()} onClick={() => fly(HOME)}>Center</button> : null}
       </div>}
     </div>
     {reader}

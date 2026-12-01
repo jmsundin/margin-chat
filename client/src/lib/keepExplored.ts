@@ -90,3 +90,63 @@ function savedConversationForParent(state: AppState, exploration: MapExploration
   const parent = exploration.items[itemId];
   return parent ? savedConversationFor(state, parent) : null;
 }
+
+/** The opening text a document kept from a public topic gets, and where to read more. */
+export interface TopicIntro { conversationId: string; label: string; content: string; wikipediaUrl?: string }
+
+function topicSourceLine(label: string, wikipediaUrl?: string) {
+  return wikipediaUrl ? `\n\nSource: [${label.replace(/[[\]]/g, "")} on Wikipedia](${wikipediaUrl})\n` : "\n";
+}
+
+/**
+ * A short line saying what each newly kept topic is, for the documents that are still empty, so a
+ * topic kept from Explore opens with context instead of a blank page.
+ */
+export function topicIntros(state: Pick<AppState, "conversations">, exploration: MapExploration, kept: Record<string, string>): TopicIntro[] {
+  const intros: TopicIntro[] = [];
+  const seen = new Set<string>();
+  for (const [itemId, conversationId] of Object.entries(kept)) {
+    const item = exploration.items[itemId];
+    const conversation = state.conversations[conversationId];
+    if (!item || item.source.kind !== "topic" || !conversation || seen.has(conversationId)) continue;
+    const note = conversation.notes?.[0];
+    if (!note || note.content.trim()) continue;
+    seen.add(conversationId);
+    const topic = item.source.topic;
+    const label = topic.label || item.label;
+    const about = (topic.description || item.detail || "").replace(/\s+/gu, " ").trim().replace(/\.$/u, "");
+    // The title already names it; the body says what it is, as Wikipedia or AI described it.
+    const line = about ? `${about.charAt(0).toLocaleUpperCase()}${about.slice(1)}.` : `${label}, kept from Explore.`;
+    intros.push({ conversationId, label, content: `${line}${topicSourceLine(label, topic.wikipediaUrl)}`, ...(topic.wikipediaUrl ? { wikipediaUrl: topic.wikipediaUrl } : {}) });
+  }
+  return intros;
+}
+
+/** The kept topic documents with their intro, where they are still empty. */
+export function fillTopicIntros(state: AppState, intros: TopicIntro[]): AppState {
+  let next = state;
+  for (const intro of intros) next = replaceTopicIntro(next, intro.conversationId, "", intro.content);
+  return next;
+}
+
+/** Replaces a topic document's text only while it is still `expected`, so nothing the person wrote is lost. */
+export function replaceTopicIntro(state: AppState, conversationId: string, expected: string, content: string): AppState {
+  const conversation = state.conversations[conversationId];
+  const note = conversation?.notes?.[0];
+  if (!note || note.content.trim() !== expected.trim() || note.content === content) return state;
+  return { ...state, conversations: { ...state.conversations, [conversationId]: { ...conversation, notes: [{ ...note, content }, ...conversation.notes!.slice(1)] } } };
+}
+
+/** Wikipedia's summary cut to its first paragraph (a few sentences), with the source line. */
+export function topicSummaryIntro(extract: string, intro: Pick<TopicIntro, "label" | "wikipediaUrl">): string | null {
+  const paragraph = extract.split(/\n+/u).map((part) => part.trim()).find(Boolean) ?? "";
+  if (paragraph.length < 20) return null;
+  let text = paragraph;
+  if (text.length > 600) {
+    const sentences = text.match(/[^.!?]+[.!?]+(\s|$)/gu) ?? [text];
+    text = "";
+    for (const sentence of sentences) { if (text && (text + sentence).length > 600) break; text += sentence; }
+    text = text.trim() || paragraph.slice(0, 600).trim() + "…";
+  }
+  return `${text}${topicSourceLine(intro.label, intro.wikipediaUrl)}`;
+}

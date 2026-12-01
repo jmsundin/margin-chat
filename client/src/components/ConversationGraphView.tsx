@@ -440,6 +440,11 @@ export interface MapOverlayContext {
   size: { width: number; height: number };
   /** Pans, without zooming, so a box on screen is in view. */
   reveal(box: { x: number; y: number; width: number; height: number }): void;
+  /** The camera these boxes were measured with. The live camera runs ahead of it while a hand pans. */
+  viewport?: GraphViewport;
+  /** Follows the live camera between renders, so overlays can move in step with the map. */
+  subscribeCamera?: (listener: (viewport: GraphViewport) => void) => () => void;
+  liveCamera?: () => GraphViewport;
 }
 
 /** Split pane controls that the docked document shows in its own header. */
@@ -2674,8 +2679,9 @@ export default function ConversationGraphView({
         const current = viewportStateRef.current;
         if (Math.abs(dx) > 1 || Math.abs(dy) > 1) applyViewport({ ...current, x: current.x + dx, y: current.y + dy });
       },
+      viewport, subscribeCamera, liveCamera: readLiveCamera,
     };
-  }, [renderMapOverlay, panelView, viewportSize, viewport, showTerritories, hiddenConversationIds, nodeVisualBounds, placementByConversationId, worldBounds, applyViewport, dotNodes]);
+  }, [renderMapOverlay, panelView, viewportSize, viewport, showTerritories, hiddenConversationIds, nodeVisualBounds, placementByConversationId, worldBounds, applyViewport, dotNodes, subscribeCamera, readLiveCamera]);
 
   // A new Show on Map frames what it lit.
   const framedSpotlightRef = useRef<number | null>(null);
@@ -3285,7 +3291,7 @@ export default function ConversationGraphView({
     if (panelView) return;
     if (event.pointerType !== "touch") suppressTouchClickRef.current = false;
     const target = event.target as Element;
-    if (event.pointerType !== "touch" || showThemeOverview || target.closest("[data-graph-reader-scroll]") || (target.closest("[data-graph-ui]") && !target.closest(".graph-territory, .canvas-group-box-name"))) return;
+    if (event.pointerType !== "touch" || showThemeOverview || target.closest("[data-graph-reader-scroll]") || (target.closest("[data-graph-ui]") && !target.closest(".graph-territory, .canvas-group-box-name, .map-preview-card"))) return;
     const touches = touchPointersRef.current;
     if (!touches.size) suppressTouchClickRef.current = false;
     if (touches.size >= 2) {
@@ -3342,9 +3348,9 @@ export default function ConversationGraphView({
       return;
     }
 
-    // Group headings, Canvas group names and clickable SVG edges belong to the pannable canvas;
-    // only overlays and controls should keep ordinary wheel events for themselves.
-    const isMapSurface = graphUiRoot?.closest(".graph-territory, .canvas-group-box-name, .conversation-graph-edges");
+    // Group headings, Canvas group names, clickable SVG edges and public preview cards belong to the
+    // pannable canvas; only overlays and controls should keep ordinary wheel events for themselves.
+    const isMapSurface = graphUiRoot?.closest(".graph-territory, .canvas-group-box-name, .conversation-graph-edges, .map-preview-card");
     if (graphUiRoot && !isMapSurface && !event.ctrlKey && !event.metaKey) {
       return;
     }

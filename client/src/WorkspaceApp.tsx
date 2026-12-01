@@ -144,11 +144,11 @@ import { getDocumentBlockAuthorship, normalizeAIExecution, normalizeAIInstructio
 import { prepareAIContext } from "./lib/aiContext";
 import ConnectorOverlay from "./components/ConnectorOverlay";
 import { buildConnectorOcclusions, buildDocumentConnector, intersectConnectorRects, type ConnectorRect, type DocumentConnectorEndpoint } from "./lib/documentConnectors";
-import { keepExploredItems } from "./lib/keepExplored";
+import { fillTopicIntros, keepExploredItems, replaceTopicIntro, topicIntros, topicSummaryIntro } from "./lib/keepExplored";
 import type { MapExploration } from "./lib/mapExploration";
 import { connectPublicTopics, findSavedPublicTopic, savePublicTopic, wikipediaConnectionKind } from "./lib/publicTopicWorkspace";
 import { wikidataStatement, type PublicExpansion } from "./lib/publicKnowledge";
-import { wikipediaArticleUrl } from "./lib/wikipedia";
+import { getWikipediaSummary, wikipediaArticleUrl } from "./lib/wikipedia";
 import type { PrivateAnswer } from "./lib/publicMapApi";
 import type { PublicTopic } from "./lib/publicKnowledge";
 import { addMapChildNote, createMapNote, getRemovableMapNote, removeMapNote, restoreMapNote, setPersonalMapConnection } from "./lib/graphWorkspaceEdits";
@@ -884,6 +884,8 @@ function WorkspaceAppContent({
   const documentAreaRef = useRef<HTMLDivElement | null>(null);
   const mapUndoRef = useRef<((current: AppState) => AppState) | null>(null);
   const [mapEditMessage, setMapEditMessage] = useState("");
+  /** A short notice after Explore adds a topic to the vault. */
+  const [vaultAddedNotice, setVaultAddedNotice] = useState<string | null>(null);
   const topicExpansion = useTopicExpansion({ state, setState, userId: user.id, onAuthExpired,
     onBillingRefresh: () => { void onRefreshBilling(); },
     onReady: (conversationId) => {
@@ -5414,13 +5416,23 @@ function WorkspaceAppContent({
         if (!identities.has(itemId)) identities.set(itemId, { id: createId("note-conversation"), noteId: createId("note") });
         return identities.get(itemId)!;
       } };
-    const { kept } = keepExploredItems(state, exploration, ids, options);
+    const { kept, state: keptState } = keepExploredItems(state, exploration, ids, options);
     const keptIds = Object.keys(kept);
     if (!keptIds.length) return kept;
-    setState((current) => keepExploredItems(current, exploration, ids, options).state);
+    // A kept topic starts with a line saying what it is, so the new document isn't empty.
+    const intros = topicIntros(keptState, exploration, kept);
+    setState((current) => fillTopicIntros(keepExploredItems(current, exploration, ids, options).state, intros));
     mapUndoRef.current = null;
-    setMapEditMessage(keptIds.length === 1 ? `${exploration.items[keptIds[0]]?.label ?? "The preview"} is now a note in your map.` : `${keptIds.length} previews are now notes in your map.`);
-    if (keptIds.length === 1) setGraphFocusRequest({ conversationId: kept[keptIds[0]], requestId: ++graphFocusRequestCounterRef.current, preserveMapMode: true });
+    // Keeping stays on the map: a short notice, no split pane with the new document.
+    setVaultAddedNotice(keptIds.length === 1 ? `“${exploration.items[keptIds[0]]?.label ?? "The topic"}” was added to your vault.` : `${keptIds.length} topics were added to your vault.`);
+    // Wikipedia's own summary, when it has one, replaces the one-line intro a moment later (unless it was edited).
+    for (const intro of intros) {
+      if (!intro.wikipediaUrl) continue;
+      void getWikipediaSummary(intro.wikipediaUrl).then((summary) => {
+        const text = summary ? topicSummaryIntro(summary.extract, intro) : null;
+        if (text) setState((current) => replaceTopicIntro(current, intro.conversationId, intro.content, text));
+      }, () => undefined);
+    }
     return kept;
   }
 
@@ -7235,7 +7247,9 @@ function WorkspaceAppContent({
     return <DocumentPanel key={embedded ? `roadmap-sheet:${conversation.id}` : conversation.id} conversation={conversation}
       compact={isCompactDocument(conversation)} bareHeader={bareHeader}
       onMinimize={!embedded && view === "chat" && !dockHeader && !maximized && !bareHeader ? () => handleMinimizeDocument(conversation.id) : undefined}
-      onClose={embedded ? undefined : view === "chat" && !dockHeader && !maximized && !bareHeader && !hasDocumentTab(conversation.id) ? () => handleCloseDocument(conversation.id) : dock ? dock.onClose : undefined}
+      // Every open document has a × right of its ⋯ menu; a main or side document closes like its tab's ×.
+      onClose={embedded ? undefined : view === "chat" && !dockHeader && !maximized && !bareHeader
+        ? () => hasDocumentTab(conversation.id) ? handleCloseTab(conversation.id) : handleCloseDocument(conversation.id) : dock ? dock.onClose : undefined}
       headerLeading={dock?.leading}
       // On the quiet page the path leaves the header and sits as one line at the top of the page you're on.
       parentBreadcrumbs={embedded || (ownScreen && view === "chat") ? undefined : view === "graph" && dock ? renderPanelBreadcrumbs(conversation, dock)
@@ -7690,6 +7704,7 @@ function WorkspaceAppContent({
           />
           <NotificationToast message={vault.recoveryNotice} onDismiss={vault.dismissRecoveryNotice} duration={120000} />
           <NotificationToast message={revealNotice} kind="error" onDismiss={() => setRevealNotice(null)} />
+          <NotificationToast message={vaultAddedNotice} kind="success" duration={3500} onDismiss={() => setVaultAddedNotice(null)} />
           <NotificationToast
             message={chatImportReminder ? "Have chats in ChatGPT? Bring them into Margin Chat to keep working on them here." : null}
             duration={30000}
@@ -7942,6 +7957,7 @@ function WorkspaceAppContent({
                     onSavePrivateAnswer={handleSavePrivateAnswer}
                     onKeepExplored={handleKeepExplored}
                     onCreateExploreDocument={handleCreateExploreDocument}
+                    onOpenAskAI={(query) => { setSearchQuery(query); handleOpenSearch(); }}
                     onCreateMapNote={handleCreateMapNote}
                     onSetMapConnection={handleSetMapConnection}
                     onSetRelation={handleSetMapRelation}

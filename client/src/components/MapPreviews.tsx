@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import type { MapOverlayContext } from "./ConversationGraphView";
 import { exploredChildren, layoutPreviews, parentKey, webAddress, isFullWebAddress, type ExploredItem, type MapExploration, type PreviewBox } from "../lib/mapExploration";
 import type { PublicTopic } from "../lib/publicKnowledge";
@@ -36,6 +36,26 @@ export function visibleParent(exploration: MapExploration, item: ExploredItem): 
 
 const CHECK = <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5" /></svg>;
 const CLOSE = <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" /></svg>;
+
+/**
+ * Keeps a layer drawn in screen pixels in step with the live camera. The map moves its own stage on
+ * every frame of a pan, but tells React only now and then; between those renders this moves (and,
+ * mid-zoom, scales) the layer by how far the camera has gone since it was drawn, so it never lags.
+ */
+export function useFollowCamera(ref: RefObject<HTMLElement | SVGElement | null>, context: MapOverlayContext) {
+  const { viewport: base, subscribeCamera, liveCamera } = context;
+  useLayoutEffect(() => {
+    const element = ref.current;
+    if (!element || !base || !subscribeCamera) return;
+    const place = (live: { x: number; y: number; scale: number }) => {
+      const ratio = live.scale / base.scale;
+      const dx = live.x - base.x * ratio, dy = live.y - base.y * ratio;
+      element.style.transform = Math.abs(ratio - 1) < 1e-6 ? `translate3d(${live.x - base.x}px, ${live.y - base.y}px, 0)` : `translate(${dx}px, ${dy}px) scale(${ratio})`;
+    };
+    if (liveCamera) place(liveCamera());
+    return subscribeCamera(place);
+  }, [ref, base, subscribeCamera, liveCamera]);
+}
 
 /**
  * Dashed cards beside the map for what was explored but not kept. They sit in
@@ -91,8 +111,12 @@ export function MapPreviewLayer({ context, exploration, selectedId, revealReques
     map.reveal({ x: left, y: top, width: right - left + inset.right, height: bottom - top + inset.bottom + 48 });
   }, [revealRequest?.requestId]);
 
+  const followRef = useRef<HTMLDivElement>(null);
+  useFollowCamera(followRef, context);
   const { width, height } = context.size;
-  const inView = (box: PreviewBox) => box.x + box.width > -40 && box.x < width + 40 && box.y + box.height > -40 && box.y < height + 40;
+  // Cards just out of view are drawn too, so a pan between the map's renders never reveals a gap.
+  const slack = Math.max(160, Math.max(width, height) * 0.5);
+  const inView = (box: PreviewBox) => box.x + box.width > -slack && box.x < width + slack && box.y + box.height > -slack && box.y < height + slack;
   const edges: Array<{ id: string; path: string }> = [];
   for (const [id, box] of layout.boxes) {
     const parent = layout.parentOf.get(id);
@@ -103,7 +127,7 @@ export function MapPreviewLayer({ context, exploration, selectedId, revealReques
     edges.push({ id, path: `M${x1} ${y1}C${x1 + bend} ${y1} ${x2 - bend} ${y2} ${x2} ${y2}` });
   }
 
-  return <div className="map-previews" aria-label="Previews not in your workspace">
+  return <div className="map-previews" aria-label="Previews not in your workspace"><div ref={followRef} className="map-previews-follow">
     <svg className="map-preview-edges" width={width} height={height} aria-hidden="true">
       {edges.map((edge) => <path key={edge.id} d={edge.path} />)}
     </svg>
@@ -119,7 +143,7 @@ export function MapPreviewLayer({ context, exploration, selectedId, revealReques
         <button type="button" className="map-preview-action" aria-label={`Remove ${item.label} from the map`} title="Remove from the map. It stays in history." onClick={() => onHide(id)}>{CLOSE}</button>
       </div>;
     })}
-  </div>;
+  </div></div>;
 }
 
 /** How many previews are out, and the two things to do with all of them. */

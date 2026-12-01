@@ -4,7 +4,7 @@ import {
   layoutPreviews, MAX_EXPLORED_ITEMS, MAX_EXPLORED_PAGES, mergeExplorations, pageItemId, pageItems, parseExploration, PREVIEW_CARD, setOnMap, settleExplored, topicItem, webAddress,
   type ExploredBatch, type MapExploration,
 } from "../client/src/lib/mapExploration";
-import { keepExploredItems, keepOrder, savedConversationFor } from "../client/src/lib/keepExplored";
+import { fillTopicIntros, keepExploredItems, keepOrder, replaceTopicIntro, savedConversationFor, topicIntros, topicSummaryIntro } from "../client/src/lib/keepExplored";
 import { fitExploration } from "../client/src/lib/useMapExploration";
 import { looksLikeQuestion, visibleParent } from "../client/src/components/MapPreviews";
 import { createEmptyState } from "../client/src/initialState";
@@ -217,6 +217,25 @@ describe("keeping previews", () => {
     expect(typescript.relations).toContainEqual(expect.objectContaining({ type: "elaborates", targetConversationId: "doc-1" }));
     expect(savedConversationFor(state, items[1])).toBe(javascript.id);
     expect(keepExploredItems(state, exploration, ["topic:Q2005"], options).state).toBe(state);
+  });
+
+  test("a kept topic opens with a short description, then Wikipedia's summary unless it was edited", () => {
+    const items = expansionItems(expansion, { parent: { kind: "document", id: "doc-1" }, batchId: "b1", exploredAt: at });
+    const exploration = addExplored(emptyExploration(), batch(), items);
+    const { state, kept } = keepExploredItems(workspace(), exploration, ["topic:Q2005"], options);
+    const intros = topicIntros(state, exploration, kept);
+    expect(intros).toHaveLength(1);
+    const id = kept["topic:Q2005"];
+    const filled = fillTopicIntros(state, intros);
+    const body = filled.conversations[id].notes![0].content;
+    expect(body).toBe("JavaScript description.\n\nSource: [JavaScript on Wikipedia](https://en.wikipedia.org/wiki/JavaScript)\n");
+    // Kept again, a document with text gets no new intro.
+    expect(topicIntros(filled, exploration, kept)).toEqual([]);
+    const summary = topicSummaryIntro("JavaScript is a programming language.\nSecond paragraph.", intros[0])!;
+    expect(summary.startsWith("JavaScript is a programming language.\n\nSource:")).toBe(true);
+    expect(replaceTopicIntro(filled, id, intros[0].content, summary).conversations[id].notes![0].content).toBe(summary);
+    const edited = replaceTopicIntro(filled, id, intros[0].content, "My own words");
+    expect(replaceTopicIntro(edited, id, intros[0].content, summary)).toBe(edited);
   });
 
   test("keeping a preview keeps the previews that connect it, parents first, and can skip the document", () => {

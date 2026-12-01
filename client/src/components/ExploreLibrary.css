@@ -115,7 +115,13 @@
 /* Wikipedia and AI topics */
 .explore-library.is-public { flex-direction: row; }
 .explore-public-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.explore-library.is-public > .topic-explorer-pane { order: 2; border-right: 0; border-left: 1px solid var(--line); }
+.explore-library.is-public > .topic-explorer-pane { order: 2; border-right: 0; border-left: 1px solid var(--line); resize: none;
+  width: var(--explore-reader-width, clamp(300px, 34vw, 520px)); max-width: calc(100% - 240px); }
+/* The divider beside the reader, like the one beside a document on the map. */
+.explore-reader-resize { order: 1; flex: 0 0 8px; position: relative; z-index: 3; margin-right: -4px; margin-left: -4px; cursor: col-resize; touch-action: none; }
+.explore-reader-resize::after { content: ""; position: absolute; left: 3px; top: calc(50% - 22px); width: 2px; height: 44px; border-radius: 2px; background: var(--line-strong); }
+.explore-reader-resize:hover::after, .explore-reader-resize.is-dragging::after, .explore-reader-resize:focus-visible::after { background: var(--accent, #5c84cc); }
+.explore-reader-resize:focus-visible { outline: none; }
 .explore-public-lede { margin: 0 14px 6px; max-width: 70ch; color: var(--muted); font-size: 13px; }
 .explore-public-header { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px 16px; margin: 0 14px 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel-bg); }
 .explore-public-header > div:first-child { flex: 1 1 320px; min-width: 0; }
@@ -140,7 +146,8 @@
 .explore-cluster.is-loading circle:first-child { fill-opacity: 0.45; }
 .explore-cluster .explore-cluster-mine { fill: var(--sage); fill-opacity: 1; stroke: var(--bg); stroke-width: 1.5; stroke-dasharray: none; }
 @media (max-width: 760px) {
-  .explore-library.is-public.has-reader > .topic-explorer-pane { position: absolute; inset: 0; width: auto; z-index: 2; }
+  .explore-library.is-public.has-reader > .topic-explorer-pane { position: absolute; inset: 0; width: auto; max-width: none; z-index: 2; }
+  .explore-reader-resize { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { .explore-public-spinner { animation: none; } }
 
@@ -191,10 +198,15 @@
 .explore-around-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-left: 8px; }
 .explore-around-legend i.is-mine { background: color-mix(in srgb, var(--sage) 30%, transparent); border: 1.5px solid var(--sage); }
 .explore-around-legend i.is-public { border: 1.5px dashed var(--around-public); }
-.explore-around { position: relative; flex: 1; min-height: 0; overflow: hidden; }
-.explore-around-lines { position: absolute; inset: 0; pointer-events: none; }
+.explore-around { position: relative; flex: 1; min-height: 0; overflow: hidden; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+.explore-around:active { cursor: grabbing; }
+.explore-around-stage { position: absolute; inset: 0; transform-origin: 0 0; will-change: transform; }
+.explore-around-lines { position: absolute; inset: 0; pointer-events: none; overflow: visible; }
+.explore-around-recenter { position: absolute; right: 14px; bottom: 14px; padding: 5px 12px; border: 1px solid var(--line-strong); border-radius: 999px;
+  background: var(--panel-strong, var(--panel-bg)); color: var(--ink); font: inherit; font-size: 12.5px; cursor: pointer; box-shadow: var(--status-shadow, 0 4px 14px #0002); }
+.explore-around-recenter:hover { border-color: var(--sage); }
 .explore-around-ring { fill: none; stroke: var(--line); stroke-dasharray: 2 7; }
-.explore-around-edge { stroke: var(--line-strong); stroke-width: 1.4; }
+.explore-around-edge { fill: none; stroke: var(--line-strong); stroke-width: 1.4; }
 .explore-around-edge.is-similar { stroke-dasharray: 2 4; }
 .explore-around-edge.is-public { stroke: var(--around-public); stroke-dasharray: 4 5; opacity: 0.45; }
 .explore-around-node { position: absolute; transform: translate(-50%, -8px); width: 140px; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 0 4px 4px;
@@ -275,6 +287,13 @@
 /* "Explore any topic…": the shared search, in every map layout. */
 .explore-topic-search { position: relative; flex: 1 1 220px; min-width: 0; max-width: 420px; }
 .explore-topic-search input { box-sizing: border-box; width: 100%; height: 34px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: 9px; background: var(--panel-bg); color: var(--ink); font: inherit; font-size: 14px; }
+.explore-topic-search.has-ai { display: flex; align-items: center; gap: 6px; max-width: 480px; }
+.explore-topic-search.has-ai input { flex: 1 1 auto; min-width: 0; }
+.explore-topic-search > .explore-topic-ai { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 5px; height: 34px; padding: 0 11px; border: 1px solid color-mix(in srgb, var(--around-ai) 55%, var(--line-strong));
+  border-radius: 9px; background: var(--panel-bg); color: var(--around-ai); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.explore-topic-search > .explore-topic-ai svg { width: 15px; height: 15px; fill: currentColor; }
+.explore-topic-search > .explore-topic-ai:hover { background: color-mix(in srgb, var(--around-ai) 14%, var(--panel-bg)); }
+.explore-topic-ai:focus-visible { outline: 2px solid var(--around-ai); outline-offset: 2px; }
 .explore-topic-search input:focus { outline: none; border-color: var(--around-public); box-shadow: 0 0 0 3px color-mix(in srgb, var(--around-public) 20%, transparent); }
 .explore-topic-results { position: absolute; top: calc(100% + 4px); left: 0; right: 0; min-width: 260px; z-index: 40; display: flex; flex-direction: column; gap: 4px; padding: 4px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--panel-strong, var(--panel-bg)); box-shadow: 0 10px 28px #0003; max-height: min(420px, 62vh); overflow-y: auto; }
 .explore-topic-results section { display: flex; flex-direction: column; border-radius: 8px; padding: 2px; }
@@ -287,4 +306,4 @@
 .explore-topic-results strong { font-size: 14px; font-weight: 600; }
 .explore-topic-results small { font-size: 12px; color: var(--muted); }
 .explore-topic-results p { margin: 6px 10px 8px; color: var(--muted); font-size: 13px; }
-@media (hover: none) { .explore-around-actions button { width: 40px; height: 40px; } .explore-topic-search input { height: 38px; font-size: 16px; } }
+@media (hover: none) { .explore-around-actions button { width: 40px; height: 40px; } .explore-topic-search input, .explore-topic-ai { height: 38px; font-size: 16px; } }
