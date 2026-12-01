@@ -111,7 +111,7 @@ export const HELP_GUIDES: HelpGuide[] = [
     title: "Keyboard shortcuts",
     summary: "The keys that move you around the workspace. On Windows and Linux, use Ctrl where a Mac uses ⌘.",
     steps: [
-      { title: "Search", body: "**⌘K** searches the vault by words and by meaning. **⌘O** opens the quick switcher." },
+      { title: "Search", body: "**⌘K** searches the vault by words and by meaning. **⌘O** opens the quick switcher. **⌘F** finds words in the open document." },
       { title: "Map", body: "**⌘G** switches between the document and the map around it." },
       { title: "Sidebar", body: "**⌘B** shows or hides the sidebar." },
       { title: "Walk between documents", body: "**Ctrl+Alt+↑** opens the parent, **Ctrl+Alt+↓** the first child, and **Ctrl+Alt+←** or **→** the neighbours beside it." },

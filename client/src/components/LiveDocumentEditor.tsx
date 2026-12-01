@@ -39,6 +39,9 @@ import { LanguageLearningBar } from "./LanguageLookup";
 import { LanguageReader } from "./LanguageReader";
 import { defaultLanguagePair, rememberLanguagePair } from "../lib/languageLearning";
 import { watchLongPress, type LongPressPoint } from "../lib/longPress";
+import { registerFindTarget } from "../lib/documentFind";
+import { currentFindMatch, liveFindField, setFindQuery, stepFind, type LiveFindState } from "../lib/liveDocumentFind";
+import DocumentFindBar from "./DocumentFindBar";
 import "./LiveDocumentEditor.css";
 const DocumentDrawing = lazy(() => import("./DocumentDrawing"));
 const DrawingDialog = lazy(() => import("./DocumentDrawing").then((module) => ({ default: module.DrawingDialog })));
@@ -538,6 +541,13 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
   const [diagramError, setDiagramError] = useState<string | null>(null);
   const [equation, setEquation] = useState<{ blockId: string; at: number; docLength: number } | null>(null);
   const [announcement, setAnnouncement] = useState("");
+  // Find in document (⌘F): the bar's query and count; the matches themselves live in the editor's state.
+  const [find, setFind] = useState<{ query: string; current: number; total: number; focusKey: number } | null>(null);
+  const findRef = useRef(find);
+  findRef.current = find;
+  /** Where the caret was when find opened: typing a query finds from there, not from the top. */
+  const findFrom = useRef(0);
+  const syncFind = useRef((state: LiveFindState) => setFind((current) => current && { ...current, current: state.current, total: state.matches.length }));
   const pendingFocus = useRef<{ id: string; offset: number; to?: number } | null>(null);
   const suppressSpace = useRef(false);
   const literalSpace = useRef(false);
@@ -1326,6 +1336,11 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
         liveField.init(() => ({ layout, anchors: [], locked: new Set(), mode, focused: false, after: new Set(), meta: new Map(), placeholder: null, conversationId: props.conversationId })),
         blockDecorationField(widgets),
         authorshipField,
+        liveFindField,
+        EditorView.updateListener.of((update) => {
+          const find = update.state.field(liveFindField);
+          if (find !== update.startState.field(liveFindField)) syncFind.current(find);
+        }),
         compartments.history.of(props.onHistory ? [] : history()),
         compartments.editable.of(editableExtensions(mode)),
         compartments.attributes.of(attributeExtensions()),
@@ -1493,6 +1508,60 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
     // The editor is created once per document; later prop changes are synchronized below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.conversationId]);
+
+  /** Brings the current match into view, clear of the floating header and the find bar. */
+  function revealFindMatch(view: EditorView) {
+    const match = currentFindMatch(view.state);
+    if (match) view.dispatch({ effects: EditorView.scrollIntoView(match.from, { y: "nearest", yMargin: 96 }) });
+  }
+  /** ⌘F: opens the bar, or goes back to it, starting with the selected words when there are some. */
+  function openFind() {
+    const view = viewRef.current;
+    if (!view || languagePair) return false;
+    const selection = view.state.selection.main;
+    // Words selected in the page start the search; pressing ⌘F again from the bar keeps what you typed there.
+    const selected = selection.empty || !view.hasFocus ? "" : view.state.sliceDoc(selection.from, selection.to);
+    const query = selected.trim() && selected.length <= 200 && !selected.includes("\n") ? selected : findRef.current?.query ?? "";
+    findFrom.current = selection.from;
+    setFind((current) => ({ query, current: -1, total: 0, focusKey: (current?.focusKey ?? 0) + 1 }));
+    view.dispatch({ effects: setFindQuery.of({ query, from: selection.from }) });
+    revealFindMatch(view);
+    return true;
+  }
+  const openFindRef = useRef(openFind);
+  openFindRef.current = openFind;
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!root) return undefined;
+    return registerFindTarget({ element: root, open: () => openFindRef.current() });
+  }, []);
+  // Each document opens with find closed.
+  useEffect(() => { setFind(null); }, [props.conversationId]);
+  function changeFindQuery(query: string) {
+    setFind((current) => current && { ...current, query });
+    const view = viewRef.current;
+    if (!view) return;
+    view.dispatch({ effects: setFindQuery.of({ query, from: findFrom.current }) });
+    revealFindMatch(view);
+  }
+  function stepFindMatch(direction: 1 | -1) {
+    const view = viewRef.current;
+    if (!view) return;
+    view.dispatch({ effects: stepFind.of(direction) });
+    revealFindMatch(view);
+  }
+  /** Esc: the highlights go and the caret waits at the match you stopped on, ready to type there. */
+  function closeFind() {
+    setFind(null);
+    const view = viewRef.current;
+    if (!view) return;
+    const match = currentFindMatch(view.state);
+    view.dispatch({ effects: setFindQuery.of(null) });
+    if (match && view.state.facet(EditorView.editable)) {
+      view.dispatch({ selection: EditorSelection.cursor(match.from), scrollIntoView: false });
+      view.focus();
+    }
+  }
 
   // Saved blocks (AI output, undo, moves, other tabs) come into the editor without disturbing the caret.
   const decorationKey = JSON.stringify(props.decorations ?? {});
@@ -1800,6 +1869,8 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
       const focus = props.onHistory(event.shiftKey ? "redo" : "undo");
       if (focus) { pendingHistoryFocus.current = focus; setHistoryRevision((revision) => revision + 1); setAnnouncement(event.shiftKey ? "Edit redone." : "Edit undone."); }
     }}>
+    {find && !languagePair ? <DocumentFindBar query={find.query} current={find.current} total={find.total} focusKey={find.focusKey}
+      onQuery={changeFindQuery} onStep={stepFindMatch} onClose={closeFind} /> : null}
     {/* The quiet page keeps Live Preview, Source and Reading in the document's ⋯ menu (and ⌘E), so its row shows only when it holds something. */}
     {/* A document with its own mode button picks Read and Language there; Write keeps Live Preview and Source here. */}
     {(ownModes ? !props.toolbarStart && (props.compactModes || mode === "reading") : props.compactModes && !props.toolbarStart && !languagePair) ? null : <div className={`live-document-modes${props.compactModes ? " is-compact" : ""}`} role="toolbar" aria-label="Document view">

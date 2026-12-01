@@ -278,6 +278,10 @@ function openQuickSwitcher(window) {
   void window?.webContents.executeJavaScript(`window.dispatchEvent(new CustomEvent("margin:quick-switcher"))`);
 }
 
+function findInDocument(window) {
+  void window?.webContents.executeJavaScript(`window.dispatchEvent(new CustomEvent("margin:find-in-document"))`);
+}
+
 function buildAppMenu() {
   const isMac = process.platform === "darwin";
   const vaultItems = NATIVE_VAULT ? [
@@ -292,7 +296,14 @@ function buildAppMenu() {
       { type: "separator" },
       ...vaultItems, isMac ? { role: "close" } : { role: "quit" },
     ] },
-    { role: "editMenu" },
+    // Electron's own Edit menu has no Find, so ⌘F reached nothing; this one opens find in the open document.
+    { label: "Edit", submenu: [
+      { role: "undo" }, { role: "redo" }, { type: "separator" },
+      { role: "cut" }, { role: "copy" }, { role: "paste" },
+      ...(isMac ? [{ role: "pasteAndMatchStyle" }, { role: "delete" }, { role: "selectAll" }] : [{ role: "delete" }, { type: "separator" }, { role: "selectAll" }]),
+      { type: "separator" },
+      { label: "Find in Document…", accelerator: "CmdOrCtrl+F", click: (_item, window) => findInDocument(window) },
+    ] },
     {
       label: "View",
       submenu: [
