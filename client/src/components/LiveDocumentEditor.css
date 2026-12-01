@@ -116,3 +116,16 @@
 .live-document-examples { margin: 18px 0 0; padding: 0 8px 0 40px; list-style: none; color: var(--muted); opacity: .7; font-size: .86rem; line-height: 1.7; pointer-events: none; user-select: none; }
 .live-document-examples li::before { content: "Try: "; opacity: .8; }
 @media (pointer: coarse), (max-width: 700px) { .live-document-examples { padding-left: 8px; } }
+
+/* Find in document (⌘F): a small bar that stays at the top right while the page scrolls under it. */
+.document-find { height: 0; position: sticky; top: 8px; z-index: 30; }
+.document-find-box { align-items: center; background: var(--panel-strong); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow, 0 8px 24px rgba(0, 0, 0, .2)); display: flex; gap: 2px; max-width: calc(100% - 16px); padding: 4px 4px 4px 10px; position: absolute; right: 8px; top: 0; }
+.document-find-input { background: transparent; border: 0; color: var(--ink); font: inherit; font-size: .9rem; min-width: 0; outline: none; padding: 4px 0; width: 180px; }
+.document-find-input::placeholder { color: var(--muted); }
+.document-find-count { color: var(--muted); font-size: .78rem; font-variant-numeric: tabular-nums; margin: 0 4px; white-space: nowrap; }
+.document-find-count.is-empty { color: var(--danger, #c0392b); }
+.document-find-button { align-items: center; background: transparent; border: 0; border-radius: 6px; color: var(--ink); cursor: pointer; display: inline-flex; font-size: 1.05rem; height: 26px; justify-content: center; line-height: 1; padding: 0; width: 26px; }
+.document-find-button:hover:not(:disabled), .document-find-button:focus-visible { background: color-mix(in srgb, var(--ink) 8%, transparent); }
+.document-find-button:disabled { cursor: default; opacity: .35; }
+.live-document-host .cm-find-match { background: color-mix(in srgb, #f4c95d 45%, transparent); border-radius: 2px; }
+.live-document-host .cm-find-match.is-current { background: color-mix(in srgb, #f59e0b 75%, transparent); box-shadow: 0 0 0 1px color-mix(in srgb, #f59e0b 90%, transparent); color: #1d1d1b; }
