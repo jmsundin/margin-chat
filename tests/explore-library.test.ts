@@ -117,7 +117,8 @@ describe("layRooms", () => {
     const order = [...rooms.rects].sort((a, b) => a.y - b.y).map((rect) => rect.index);
     expect(order).toEqual([1, 2, 0]);
     expect(rooms.rects[1].height).toBeGreaterThan(rooms.rects[0].height);
-    expect(rooms.rects[0].height).toBeGreaterThanOrEqual(76);
+    // The smallest room still has height for a row of note cards (78 for the name + 80 per row).
+    expect(rooms.rects[0].height).toBeGreaterThanOrEqual(158);
     const last = rooms.rects[0];
     expect(rooms.height).toBe(last.y + last.height);
     expect(rooms.height).toBeGreaterThan(300);

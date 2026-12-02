@@ -205,7 +205,8 @@ export function layRooms(values: number[], width: number, height: number, gap = 
   const rects: TileRect[] = [];
   let y = 0;
   for (const item of order) {
-    const tall = Math.round(76 + 84 * Math.sqrt(Math.max(0, item.value) / max));
+    // At least one row of note cards fits in every room (a 2-note room showed only its name).
+    const tall = Math.round(160 + 80 * Math.sqrt(Math.max(0, item.value) / max));
     rects.push({ index: item.index, x: 0, y, width, height: tall });
     y += tall + gap;
   }
