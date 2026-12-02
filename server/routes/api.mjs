@@ -37,6 +37,8 @@ import { createTopicExpansionService } from "../topicExpansion/index.mjs";
 import { handleTopicExpansionRequest } from "./topicExpansion.mjs";
 import { createPublicMapService } from "../publicMap/index.mjs";
 import { handlePublicMapRequest, handleWebSearchRequest } from "./publicMap.mjs";
+import { createPublicGraphService } from "../publicGraph/index.mjs";
+import { handlePublicGraphRequest, PUBLIC_GRAPH_ROUTES } from "./publicGraph.mjs";
 import { createWebSearchService } from "../webSearch/index.mjs";
 import { createDictationService, MAX_DICTATION_AUDIO_BYTES } from "../dictation/index.mjs";
 import { canUseOwnerOnlyFeature, OWNER_ONLY_ROUTES } from "../features/ownerOnly.mjs";
@@ -140,6 +142,7 @@ const EXTENSION_WORKSPACE_ROUTES = new Set([
   "chat", "chatRun", "chatTitle", "documentUpload", "documentOriginal", "documentDelete",
   "urlMap", "repoMap", "repoExplain", "topicExpansion", "jevStatus", "jevWorkspace", "jevSearch", "webImage",
   ...PUBLIC_MAP_ROUTES,
+  ...PUBLIC_GRAPH_ROUTES,
   "billingDashboard", "apiKeysRead",
 ]);
 
@@ -159,6 +162,7 @@ export function createApiHandler({
   repoExplainService,
   topicExpansionService,
   publicMapService,
+  publicGraphService,
   webSearchService,
   webImageReader = fetchPublicImage,
   topicEmbeddingService,
@@ -198,6 +202,7 @@ export function createApiHandler({
   const documentHistory = createDocumentHistoryService({ database });
   const vaultPassages = passageService ?? createVaultPassageService({ database, env, vault: vaultService });
   const publicMap = publicMapService ?? createPublicMapService({ database, executeChatReply });
+  const publicGraph = publicGraphService ?? createPublicGraphService({ database, executeChatReply });
   const webSearch = webSearchService ?? createWebSearchService({ env, billingService });
   const dictation = dictationService ?? createDictationService({ env, billingService });
   const desktopDownloads = desktopDownloadService ?? createDesktopDownloadService({ database, env });
@@ -465,6 +470,12 @@ export function createApiHandler({
         const topics = await trialTopics.read();
         if (!topics) throw new HttpError(404, "No trial topics yet.");
         sendJson(response, 200, topics, { "Cache-Control": "public, max-age=600, s-maxage=3600" });
+        return;
+      }
+
+      // The shared public topic graph answers signed-out visitors too (/try).
+      if (PUBLIC_GRAPH_ROUTES.includes(route?.id)) {
+        await handlePublicGraphRequest({ route, request, response, url, user: authContext.user, address: clientAddress(request), publicGraph, workspaceCredential });
         return;
       }
 

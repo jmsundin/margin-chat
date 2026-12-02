@@ -59,6 +59,7 @@ import * as mcpTokens from "./mcpTokenRepository.mjs";
 import * as provenance from "./provenanceRepository.mjs";
 import * as chatRuns from "./chatRunRepository.mjs";
 import * as publicMap from "./publicMapRepository.mjs";
+import * as publicGraph from "./publicGraphRepository.mjs";
 import * as topics from "./topicRepository.mjs";
 import * as library from "./libraryRepository.mjs";
 import * as flashcards from "./flashcardRepository.mjs";
@@ -461,6 +462,16 @@ export function createAppDatabase(env, { schemaMode: requestedMode } = {}) {
     createPublicAnswer: (args) => withClient((client) => publicMap.createPublicAnswer(client, args)),
     listPublicAnswers: (args) => withClient((client) => publicMap.listPublicAnswers(client, args)),
     deletePublicAnswer: (args) => withClient((client) => publicMap.deletePublicAnswer(client, args)),
+    upsertPublicGraphNode: (args) => withClient((client) => publicGraph.upsertPublicGraphNode(client, args)),
+    readPublicGraphNode: (args) => withClient((client) => publicGraph.readPublicGraphNode(client, args)),
+    hasPublicGraphExpansion: (args) => withClient((client) => publicGraph.hasPublicGraphExpansion(client, args)),
+    savePublicGraphExpansion: (args) => withClient((client) => publicGraph.savePublicGraphExpansion(client, args)),
+    searchPublicGraphNodes: (args) => withClient((client) => publicGraph.searchPublicGraphNodes(client, args)),
+    listRecentPublicGraphExpansions: (args) => withClient((client) => publicGraph.listRecentPublicGraphExpansions(client, args)),
+    setPublicGraphNodeHidden: (args) => withClient((client) => publicGraph.setPublicGraphNodeHidden(client, args)),
+    recordPublicGraphTrail: (args) => withClient((client) => publicGraph.recordPublicGraphTrail(client, args)),
+    readPublicGraphTrail: (args) => withClient((client) => publicGraph.readPublicGraphTrail(client, args)),
+    clearPublicGraphTrail: (args) => withClient((client) => publicGraph.clearPublicGraphTrail(client, args)),
     listStaleTopicSources: (args) => withClient((client) => topics.listStaleTopicSources(client, args)),
     saveTopicEmbeddings: (args) => withClient((client) => topics.saveTopicEmbeddings(client, args)),
     readTopicEmbeddings: (args) => withClient((client) => topics.readTopicEmbeddings(client, args)),
