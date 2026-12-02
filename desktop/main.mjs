@@ -9,7 +9,7 @@ import { createShellUpdater, DEFAULT_FEED } from "./shellUpdater.mjs";
 import { createVaultWatchers, registerVaultBridge } from "./vaultBridge.mjs";
 import { createVaultFolders } from "./vaultFolders.mjs";
 import { createVaultSyncManager } from "./vaultSync.mjs";
-import { startLocalBackend } from "./localMode.mjs";
+import { isSharedPublicGraphPath, startLocalBackend } from "./localMode.mjs";
 import { CAPABILITIES_PATH, MODE_PATHS, readAppMode, saveAppMode } from "./appMode.mjs";
 import { CHECK_UPDATES_PATH, checkForUpdatesNow } from "./updateCheck.mjs";
 
@@ -90,15 +90,17 @@ async function forwardToBackend(request, url) {
   for (const name of DROPPED_REQUEST_HEADERS) headers.delete(name);
   const hasBody = request.method !== "GET" && request.method !== "HEAD";
 
-  // Local mode: the app's own server, which knows nobody without the token and needs no cookie.
-  if (localBackend) for (const [name, value] of Object.entries(localBackend.headers)) headers.set(name, value);
+  // Local mode, except the shared public graph: the app's own server, which knows nobody without the token.
+  const local = localBackend && !isSharedPublicGraphPath(url.pathname) ? localBackend : null;
+  if (local) for (const [name, value] of Object.entries(localBackend.headers)) headers.set(name, value);
   // net.fetch uses the default session's cookie jar, so the HttpOnly auth cookie
   // lives under the backend's domain and never reaches the renderer.
-  const response = await net.fetch(new URL(url.pathname + url.search, localBackend?.origin ?? API_ORIGIN), {
+  const response = await net.fetch(new URL(url.pathname + url.search, local?.origin ?? API_ORIGIN), {
     method: request.method,
     headers,
     body: hasBody ? request.body : undefined,
     duplex: hasBody ? "half" : undefined,
+    // The shared public graph from local mode goes to marginchat.com anonymously.
     credentials: localBackend ? "omit" : "include",
   });
   const responseHeaders = new Headers(response.headers);

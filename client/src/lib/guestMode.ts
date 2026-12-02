@@ -6,7 +6,9 @@ import { onDeviceStatus, onDeviceUnavailableMessage, streamOnDevice, type Langua
  * The free trial at /try: the real workspace with no account. Documents stay in
  * this browser, and AI runs on Chrome's built-in model on the visitor's computer.
  * Every API call is answered here, so nothing reaches the server: no account,
- * no cloud storage and no paid model can be used from a guest page.
+ * no cloud storage and no paid model can be used from a guest page. The one exception
+ * is the shared public topic graph, which anyone can read and grow without an account:
+ * those calls go to the server with no cookie, so they stay anonymous.
  */
 export const GUEST_PATH = "/try";
 export const GUEST_USER_ID = "guest";
@@ -26,6 +28,11 @@ export function createGuestUser(): AuthenticatedUser {
       hasAccess: false, hasCustomer: false, priceId: null, plan: null, trialCallsLimit: 0, trialCallsRemaining: 0, trialCallsUsed: 0,
     },
   };
+}
+
+/** The shared public graph's calls a visitor without an account may make. Their own trail stays in this browser. */
+export function isSharedPublicGraphPath(path: string) {
+  return path.startsWith("/api/public-graph/") && !/^\/api\/public-graph\/(?:trail|topics\/[^/]+\/hide)(?:\/|$)/u.test(path);
 }
 
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -103,6 +110,7 @@ export function createGuestTransport({ api }: { api?: LanguageModelApi | null } 
       // A reply runs in this tab, so there is never a saved one to pick up, and Stop needs nothing more.
       if (path.startsWith("/api/chat/runs/")) return method === "DELETE" ? json(200, { stopped: true }) : json(404, { error: "No saved reply." });
       if (path === "/api/billing/plans") return json(200, { plans: [] });
+      if (isSharedPublicGraphPath(path)) return globalThis.fetch(url.pathname + url.search, { ...init, credentials: "omit" });
       return needsAccount();
     },
   };

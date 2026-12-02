@@ -8,6 +8,14 @@ import path from "node:path";
 export const LOCAL_TOKEN_HEADER = "x-margin-local-token";
 
 /**
+ * The shared public topic graph lives on marginchat.com for everyone, so local mode sends its calls there,
+ * with no cookie and no local token. A person's own trail through it stays on this computer.
+ */
+export function isSharedPublicGraphPath(pathname) {
+  return pathname.startsWith("/api/public-graph/") && !/^\/api\/public-graph\/(?:trail|topics\/[^/]+\/hide)(?:\/|$)/u.test(pathname);
+}
+
+/**
  * The key that locks API keys saved in the local database. It is made once, then kept in a file that the
  * system keychain encrypts (Electron safeStorage), so a copy of the app's data folder alone can't unlock them.
  */

@@ -425,7 +425,7 @@ function PublicGraphTrailSheet({ trail, signedIn, onOpen, onClose, onCleared }: 
       <h2>Your trail</h2>
       <button type="button" aria-label="Close your trail" title="Close" onClick={onClose}>×</button>
     </header>
-    <p className="public-graph-trail-note">Only you can see this. {signedIn ? "It's kept with your account." : "It's kept in this browser."}</p>
+    <p className="public-graph-trail-note">Only you can see this. {signedIn ? "It's kept with your account." : "It's kept on this device."}</p>
     {error ? <p role="alert">{error}</p> : steps === null ? <p role="status">Loading your trail…</p> : !shown.length ? <p>Nothing yet. Topics you open, expand or add to your vault show up here.</p> : null}
     <div className="public-graph-trail-list">
       {groups.map((group) => <div key={group.day}>

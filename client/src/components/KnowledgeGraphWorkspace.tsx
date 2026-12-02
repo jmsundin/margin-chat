@@ -36,6 +36,8 @@ import ExploreSourceMenu from "./ExploreSourceMenu";
 import ExplorePublic from "./ExplorePublic";
 import PublicGraph, { MapSpaceSwitch, readMapSpace, writeMapSpace, type PublicGraphOpenRequest } from "./PublicGraph";
 import { accountPublicGraphTrail, localPublicGraphTrail, publicGraphNoteContent } from "../lib/publicGraphApi";
+import { useDesktopMode } from "../lib/desktopMode";
+import { GUEST_USER_ID } from "../lib/guestMode";
 import WikipediaPane from "./WikipediaPane";
 import TopicDetailsPane, { topicDetailsQuestion } from "./TopicDetailsPane";
 import { isPassageNote, type PassageNote } from "../lib/wikipediaReader";
@@ -118,8 +120,11 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
   // The Public space: one shared graph of public topics, kept apart from your own map.
   const [publicSpace, setPublicSpace] = useState(readMapSpace);
   const [publicRequest, setPublicRequest] = useState<PublicGraphOpenRequest | null>(null);
-  // Your own trail through it: kept with your account, or in this browser when signed out.
-  const publicTrail = useMemo(() => publicMapAccount?.userId ? accountPublicGraphTrail() : localPublicGraphTrail(), [publicMapAccount?.userId]);
+  // Your own trail through it: kept with your account, or on this device on /try and in the desktop app's local mode,
+  // which reach the shared graph without an account.
+  const desktopMode = useDesktopMode();
+  const publicAccountId = publicMapAccount?.userId && publicMapAccount.userId !== GUEST_USER_ID && desktopMode !== "local" ? publicMapAccount.userId : null;
+  const publicTrail = useMemo(() => publicAccountId ? accountPublicGraphTrail() : localPublicGraphTrail(), [publicAccountId]);
   function chooseSpace(space: "notes" | "public") {
     setPublicSpace(space === "public"); writeMapSpace(space);
     if (space === "public") { setExploring(false); setTopicWalk(null); setSidePane(null); }
@@ -663,7 +668,7 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
     {topicExpansionError ? <div className="map-workspace-notice is-error" role="alert"><span>{topicExpansionError.message}</span>{conversations[topicExpansionError.conversationId] ? <button type="button" disabled={Boolean(expandingTopicId)} onClick={() => onExpandTopicWithAI?.(topicExpansionError.conversationId)}>Retry AI expansion</button> : null}<button type="button" onClick={onDismissTopicExpansionError}>Dismiss</button></div> : null}
     <div className={`knowledge-map-panel${exploring || publicSpace ? " is-exploring" : ""}`} ref={panelRef}>
       {publicSpace && !exploring ? <PublicGraph leading={<>{sidebarToggle}{sidebarToggle ? viewToggle : null}{spaceSwitch}</>} request={publicRequest}
-        reader={readerPane} canExpandWithAI={Boolean(publicMapAccount?.canAsk)} signedIn={Boolean(publicMapAccount?.userId)}
+        reader={readerPane} canExpandWithAI={Boolean(publicAccountId && publicMapAccount?.canAsk)} signedIn={Boolean(publicAccountId)}
         noteFor={(label) => noteFor(label)}
         onAddToVault={(node) => {
           const id = onCreateExploreDocument?.({ title: node.label.slice(0, 200), content: publicGraphNoteContent(node) });
