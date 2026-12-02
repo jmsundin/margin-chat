@@ -243,11 +243,11 @@ export function MapPathBar({ path, trail, conversations, currentDocId, actions, 
     {step && !inCourse && !stepHidden ? <MapPathStepStrip path={path} step={step} conversations={conversations} actions={actions}
       onStep={onStep} onOpenStep={onOpenStep} onGoIn={onGoIn} onMessage={onMessage} onHide={onHideStep} /> : null}
     {message ? <p className="map-path-message" role="status">{message}<button type="button" aria-label="Dismiss" onClick={() => onMessage(null)}>×</button></p> : null}
-    {inCourse ? null : <div className="map-path-bar" role="toolbar" aria-label={`Path: ${path.name}`}>
+    {inCourse ? null : <div className="map-path-bar" role="toolbar" aria-label={`Roadmap: ${path.name}`}>
       <span className="map-path-name">
         <PathIcon />
         {trail.map((item) => <button key={item.id} type="button" className="is-crumb" onClick={() => onGoTo(item.id)}>{item.name} ›</button>)}
-        <button type="button" onClick={onOpenNote} title="Open the path's own note">{path.name}</button>
+        <button type="button" onClick={onOpenNote} title="Open the roadmap's own page">{path.name}</button>
       </span>
       <span className="map-path-meter" aria-hidden="true"><span style={{ width: `${percent}%` }} /></span>
       <span className="map-path-count">{path.finished}/{path.total}</span>
@@ -258,7 +258,7 @@ export function MapPathBar({ path, trail, conversations, currentDocId, actions, 
         </button>
         <button type="button" aria-label="Next step" disabled={!path.steps.length || index === path.steps.length - 1} onClick={() => onStep(path.steps[index < 0 ? 0 : index + 1]?.docId)}>›</button>
       </span>
-      <button type="button" className="map-path-close" aria-label="Turn the path off" title="Turn the path off" onClick={onClose}>×</button>
+      <button type="button" className="map-path-close" aria-label="Turn the roadmap off" title="Turn the roadmap off" onClick={onClose}>×</button>
     </div>}
   </div>;
 }
@@ -287,7 +287,7 @@ export function MapPathStepStrip({ path, step, conversations, actions, docked = 
   const stepActions = <div className="map-path-actions">
     {docked ? null : <button type="button" onClick={() => onOpenStep(step.docId)}>Open</button>}
     <button type="button" disabled={writing} onClick={() => run(actions.onStepAI(path.id, step.docId, "explain", lessonContext(path, step)))}>{writing ? "AI is writing…" : "✦ Explain"}</button>
-    {stepIsPath ? <button type="button" onClick={() => onGoIn(step.docId)}>Go into its path ›</button>
+    {stepIsPath ? <button type="button" onClick={() => onGoIn(step.docId)}>Go into its roadmap ›</button>
       : <button type="button" onClick={() => { const reason = actions.onStepAI(path.id, step.docId, "deeper"); run(reason ?? "AI is breaking this step into a path of its own. When it's done, Go into its path."); }}>↘ Dive deeper</button>}
   </div>;
   return <section className={`map-path-step${docked ? " is-docked" : ""}`} aria-label={`Step ${step.number}: ${step.title}`} data-graph-ui="true">

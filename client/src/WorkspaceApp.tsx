@@ -67,7 +67,7 @@ import DocumentLinkPicker from "./components/DocumentLinkPicker";
 import { SpaceMenuContext, SpaceStartPanel, SpaceSwitcher, SpaceTiles, type SpaceMenuActions } from "./components/Spaces";
 import DocumentTabs from "./components/DocumentTabs";
 import { DocumentCompass, DocumentKeepReading, DocumentMapButton, DocumentNavigationSwitcher, DocumentTopicOutline, type NeighborRelation } from "./components/DocumentNavigator";
-import { PAGE_SHEET, SHEET_NARROW_MAP, fitDocumentSheet, getDefaultDocumentSheet, getDocumentSheetEdge, getDocumentSheetMapBox, loadLastDocumentSheet, saveLastDocumentSheet, settleDocumentSheet, type DocumentSheet, type DocumentSheetEdge } from "./lib/documentSheet";
+import { PAGE_SHEET, SHEET_NARROW_MAP, fitDocumentSheet, getDefaultDocumentSheet, getDocumentSheetStops, getDocumentSheetEdge, getDocumentSheetMapBox, loadLastDocumentSheet, saveLastDocumentSheet, settleDocumentSheet, type DocumentSheet, type DocumentSheetEdge } from "./lib/documentSheet";
 import { getDocumentNeighbors, loadDocumentNavigationStyle, saveDocumentNavigationStyle, type DocumentNavigationStyle } from "./lib/documentNeighbors";
 import { loadDocumentHeaderOpen, saveDocumentHeaderOpen } from "./lib/documentHeader";
 import { useFloatingHeaderClearance } from "./lib/floatingHeader";
@@ -6040,6 +6040,19 @@ function WorkspaceAppContent({
   }
 
   /** Put away, the document comes back beside the map at the width the split was last left at. */
+  /** A phone sheet resting at its peek comes up to the half stop, without moving the map. */
+  function raisePeekedSheet() {
+    if (sheetEdge !== "top" || shownSheet.mode !== "docked") return;
+    const width = sheetArea?.width ?? window.innerWidth;
+    const height = sheetArea?.height ?? window.innerHeight;
+    const [half, peek] = getDocumentSheetStops("top", width, height);
+    if (shownSheet.size < peek - 4) return;
+    const next: DocumentSheet = { mode: "docked", size: half };
+    sheetRestRef.current = next;
+    setSheet(next);
+    saveLastDocumentSheet(next);
+  }
+
   function handleExpandSheet() {
     const width = sheetArea?.width ?? window.innerWidth;
     const height = sheetArea?.height ?? window.innerHeight;
@@ -7194,6 +7207,17 @@ function WorkspaceAppContent({
     </>;
   }
 
+  /** The roadmap a document is a lesson of, with its lessons in order, so Keep reading goes on to the next lesson. */
+  function lessonOf(conversation: Conversation) {
+    if (!features.roadmaps) return null;
+    const pathId = (roadmapSteps.get(conversation.id) ?? []).find((step) => step.pathId !== conversation.id)?.pathId;
+    const roadmap = pathId ? state.conversations[pathId] : undefined;
+    if (!roadmap) return null;
+    const steps = buildMapPath(roadmap, state.conversations).steps
+      .filter((step) => !step.drafting).map((step) => state.conversations[step.docId]).filter((document): document is Conversation => Boolean(document));
+    return { roadmap, steps };
+  }
+
   /** Tabs keep creation order, so they don't jump when panes are reordered; linked documents follow. */
   function getChildTabDocuments(parent: Conversation) {
     const children = documentChildrenByParent.get(parent.id) ?? [];
@@ -7314,7 +7338,7 @@ function WorkspaceAppContent({
       </p> : view === "chat" && !embedded && !inMargin ? renderFeatureHint(conversation) : undefined}
       // A note in the margin sits on the page it would point back to, so it has no "Keep reading".
       bodyFooter={!embedded && !inMargin && !ownScreen && view === "chat" && conversation.id === activeConversation.id && documentNeighbors
-        ? <DocumentKeepReading neighbors={{ ...documentNeighbors, children: getChildTabDocuments(conversation) }} onOpen={handleOpenNeighbor} /> : null}
+        ? <DocumentKeepReading neighbors={{ ...documentNeighbors, children: getChildTabDocuments(conversation) }} lesson={lessonOf(conversation)} onOpen={handleOpenNeighbor} /> : null}
       // Full screen is in the document's ⋯ menu; the header shows only the way back out.
       fullScreenToggle={!embedded && view === "chat" && !dockHeader && maximized ? renderFullScreenButton(conversation) : undefined}
       documentMenu={dockHeader || bareHeader ? null : view === "graph" ? renderMapDocumentMenu(conversation, dock) : renderDocumentMenu(conversation)}
@@ -8003,6 +8027,8 @@ function WorkspaceAppContent({
                       handleSelectConversation(conversationId, {
                         nextViewMode: "chat",
                       });
+                      // On a phone with the sheet pulled down to its peek, opening a note (a lesson in Learn) is to read it.
+                      if (showMapModal) raisePeekedSheet();
                     }}
                     onZoomIntoConversation={(conversationId) => {
                       if (!showMapModal) setMapReturnId(conversationId);
