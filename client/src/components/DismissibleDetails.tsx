@@ -1,5 +1,29 @@
-import { useRef, useState, type ComponentPropsWithoutRef } from "react";
+import { useLayoutEffect, useRef, useState, type ComponentPropsWithoutRef } from "react";
 import { useOutsideDismiss } from "../lib/useOutsideDismiss";
+
+/** How close an open menu may come to the edge of the screen. */
+const EDGE = 8;
+
+/**
+ * Slides a menu's panel sideways just enough to stay on screen. Menus open from their button, so one near
+ * the right edge of a phone would otherwise run off it. Only panels the page lays out on their own (absolute
+ * or fixed) are moved.
+ */
+export function keepPanelOnScreen(details: HTMLDetailsElement, viewportWidth = window.innerWidth) {
+  for (const panel of Array.from(details.children)) {
+    if (!(panel instanceof HTMLElement) || panel.tagName === "SUMMARY") continue;
+    panel.style.translate = "";
+    if (!details.open) continue;
+    const position = window.getComputedStyle(panel).position;
+    if (position !== "absolute" && position !== "fixed") continue;
+    const box = panel.getBoundingClientRect();
+    if (!box.width) continue;
+    const overRight = box.right - (viewportWidth - EDGE);
+    const overLeft = EDGE - box.left;
+    const shift = overRight > 0 ? -Math.min(overRight, Math.max(0, box.left - EDGE)) : overLeft > 0 ? overLeft : 0;
+    if (shift) panel.style.translate = `${Math.round(shift)}px 0`;
+  }
+}
 
 /** Native details behavior for menus, with outside dismissal while open. */
 export default function DismissibleDetails({ onToggle, onKeyDown, ...props }: ComponentPropsWithoutRef<"details">) {
@@ -9,6 +33,16 @@ export default function DismissibleDetails({ onToggle, onKeyDown, ...props }: Co
     if (ref.current) ref.current.open = false;
     setOpen(false);
   }, ref);
+
+  useLayoutEffect(() => {
+    const details = ref.current;
+    if (!details) return;
+    keepPanelOnScreen(details);
+    if (!open) return;
+    const refit = () => keepPanelOnScreen(details);
+    window.addEventListener("resize", refit);
+    return () => window.removeEventListener("resize", refit);
+  }, [open]);
 
   return <details {...props} ref={ref}
     onToggle={(event) => { setOpen(event.currentTarget.open); onToggle?.(event); }}

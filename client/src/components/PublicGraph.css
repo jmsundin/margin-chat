@@ -6,21 +6,12 @@
   position: relative; display: flex; flex: 1 1 0%; min-height: 0; min-width: 0; overflow: hidden;
   background: var(--graph-canvas-bg, var(--bg)); color: var(--ink);
 }
-.public-graph button { font: inherit; color: inherit; cursor: pointer; }
+.public-graph :where(button) { font: inherit; color: inherit; cursor: pointer; }
 .public-graph svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .public-graph button:focus-visible, .public-graph input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .public-graph-main { position: relative; display: flex; flex-direction: column; flex: 1 1 0%; min-width: 0; min-height: 0; }
 
 .public-graph-header { flex: 0 0 auto; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--line); background: var(--panel-bg); position: relative; z-index: 6; }
-.public-graph-search { position: relative; flex: 1 1 220px; min-width: 0; }
-.public-graph-search input { box-sizing: border-box; width: 100%; height: 38px; padding: 0 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--ink); font: inherit; font-size: .9rem; }
-.public-graph-results { position: absolute; top: calc(100% + 6px); left: 0; right: 0; z-index: var(--z-popover, 50); max-height: min(420px, 60vh); overflow: auto; padding: 6px; border: 1px solid var(--line-strong, var(--line)); border-radius: 12px; background: var(--panel-strong, var(--panel-bg)); box-shadow: 0 12px 32px #0004; }
-.public-graph-results h3 { margin: 8px 8px 4px; font-size: .7rem; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
-.public-graph-results button { display: flex; align-items: flex-start; gap: 10px; width: 100%; min-height: 44px; padding: 8px; border: 0; border-radius: 8px; background: none; text-align: left; }
-.public-graph-results button:hover { background: var(--accent-soft); }
-.public-graph-results button > span:last-child { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.public-graph-results small { color: var(--muted); font-size: .78rem; }
-.public-graph-results p { margin: 8px; color: var(--muted); font-size: .85rem; }
 
 .public-graph-path { flex: 0 0 auto; display: flex; flex-wrap: wrap; gap: 4px; padding: 6px 14px; font-size: .8rem; color: var(--muted); position: relative; z-index: 5; }
 .public-graph-path > span { display: inline-flex; gap: 4px; align-items: center; }
@@ -86,10 +77,8 @@
 .public-graph.has-reader > .public-graph-main { flex-basis: 0%; }
 @media (max-width: 640px) {
   .public-graph { flex-direction: column; }
-  /* One row on a phone: the switch and a short search box, so the graph keeps the height. */
-  .public-graph-header { flex-wrap: nowrap; padding: 6px 10px; gap: 6px; }
-  .public-graph-search { flex: 1 1 0; }
-  .public-graph-header .map-space-switch button { padding-inline: 10px; }
+  /* As in Explore: the switches on one row, the search on its own full-width row under them. */
+  .public-graph-header > .public-graph-search { flex: 1 1 100%; max-width: none; }
   .public-graph-node { width: 104px; }
   .public-graph-label { font-size: .78rem; }
 }
@@ -97,3 +86,7 @@
   .public-graph-world { transition: none; }
   .public-graph-node.is-busy .public-graph-dot, .public-graph-spinner { animation: none; }
 }
+
+/* The search borrows Explore's look (ExploreLibrary.css); topics already in the shared graph get their own badge. */
+.public-graph-search .explore-topic-badge.is-shared { color: var(--accent); font-size: 9px; }
+.public-graph-search .explore-topic-results p { margin: 6px 10px; color: var(--muted); font-size: 13px; }

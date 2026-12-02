@@ -20,4 +20,20 @@
   .workspace-view.is-docked .map-course-switch { display: flex; }
   .workspace-view.is-docked .map-course { top: 0; }
 }
-.map-course-switch { padding: 8px 0 12px; }
+/* A roadmap drawn on the map (Explore with a roadmap open) keeps the same row on a phone, above its bar. */
+.map-path-leading { display: none; }
+.workspace-view.is-docked.is-narrow .map-path-leading { position: absolute; top: 0; left: 0; right: 0; z-index: 9; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; padding: 8px 15px; background: var(--graph-canvas-bg, var(--bg)); }
+.workspace-view.is-docked.is-narrow .map-path-leading ~ .map-path-dock { top: 64px; }
+@media (max-width: 900px) {
+  .workspace-view.is-docked .map-path-leading { position: absolute; top: 0; left: 0; right: 0; z-index: 9; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; padding: 8px 15px; background: var(--graph-canvas-bg, var(--bg)); }
+  .workspace-view.is-docked .map-path-leading ~ .map-path-dock { top: 64px; }
+}
+.map-course-switch { padding: 8px 15px 12px; gap: 8px; flex-wrap: wrap; align-items: center; }
+/* Public lines up with Explore on a phone: the same row in the same place, and no extra sidebar button
+   (the app header already has one). */
+.workspace-view.is-docked.is-narrow .public-graph-header { padding: 8px 15px; }
+.workspace-view.is-docked.is-narrow .public-graph-header > .knowledge-map-switcher { display: none; }
+@media (max-width: 900px) {
+  .workspace-view.is-docked .public-graph-header { padding: 8px 15px; }
+  .workspace-view.is-docked .public-graph-header > .knowledge-map-switcher { display: none; }
+}
