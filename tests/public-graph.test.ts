@@ -292,4 +292,21 @@ describe("the graph one visitor has open", () => {
     expect(lib.onScreen(scene, ids[3])).toBe(false);
     expect(Object.keys(lib.layoutScene(scene))).toEqual([ids[0]]);
   });
+
+  test("keeps a signed-out visitor's trail in this browser, newest first, and clears it", async () => {
+    const { localPublicGraphTrail } = await import("../client/src/lib/publicGraphApi");
+    const store = new Map<string, string>();
+    const storage = { getItem: (key: string) => store.get(key) ?? null, setItem: (key: string, value: string) => { store.set(key, value); }, removeItem: (key: string) => { store.delete(key); } };
+    const trail = localPublicGraphTrail(storage);
+    await trail.record({ node: node(ids[0], "Longevity"), action: "open", source: null });
+    await trail.record({ node: node(ids[0], "Longevity"), action: "expand", source: "wikipedia" });
+    const steps = await trail.read();
+    expect(steps.map((step) => step.action)).toEqual(["expand", "open"]);
+    expect(typeof steps[0].visitedAt).toBe("string");
+    // A damaged entry is skipped, not fatal.
+    store.set("margin-chat:public-graph-trail", JSON.stringify([{ nope: 1 }, ...steps]));
+    expect(await trail.read()).toHaveLength(2);
+    await trail.clear();
+    expect(await trail.read()).toEqual([]);
+  });
 });

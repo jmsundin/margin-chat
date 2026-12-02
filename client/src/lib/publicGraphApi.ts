@@ -127,3 +127,58 @@ export function publicGraphNoteContent(node: PublicGraphNode): string {
   const source = url ? `Source: [${node.label} on ${node.source === "wikipedia" ? "Wikipedia" : "Wikidata"}](${url})` : "Source: a topic AI suggested in the public graph";
   return [node.description.trim(), source].filter(Boolean).join("\n\n") + "\n";
 }
+
+export interface PublicGraphTrailStep {
+  node: PublicGraphNode;
+  action: "open" | "expand" | "save";
+  source: PublicGraphSource | null;
+  visitedAt: string;
+}
+
+const isTrailStep = (value: unknown): value is PublicGraphTrailStep => record(value) && isPublicGraphNode(value.node)
+  && ["open", "expand", "save"].includes(value.action as string) && (value.source === null || isSource(value.source)) && typeof value.visitedAt === "string";
+
+/** Where a person's own trail through the public graph is kept: their account, or this browser when signed out. */
+export interface PublicGraphTrail {
+  read(signal?: AbortSignal): Promise<PublicGraphTrailStep[]>;
+  record(step: Omit<PublicGraphTrailStep, "visitedAt">): Promise<void>;
+  clear(): Promise<void>;
+}
+
+const LOCAL_TRAIL_KEY = "margin-chat:public-graph-trail";
+const LOCAL_TRAIL_LIMIT = 500;
+
+export function localPublicGraphTrail(storage: Pick<Storage, "getItem" | "setItem" | "removeItem"> | null = typeof window === "undefined" ? null : window.localStorage): PublicGraphTrail {
+  const load = (): PublicGraphTrailStep[] => {
+    try { const value: unknown = JSON.parse(storage?.getItem(LOCAL_TRAIL_KEY) ?? "[]"); return Array.isArray(value) ? value.filter(isTrailStep) : []; }
+    catch { return []; }
+  };
+  return {
+    async read() { return load(); },
+    async record(step) {
+      const next = [{ ...step, visitedAt: new Date().toISOString() }, ...load()].slice(0, LOCAL_TRAIL_LIMIT);
+      try { storage?.setItem(LOCAL_TRAIL_KEY, JSON.stringify(next)); } catch { /* A full browser store keeps the older trail. */ }
+    },
+    async clear() { try { storage?.removeItem(LOCAL_TRAIL_KEY); } catch { /* Nothing to clear. */ } },
+  };
+}
+
+export function accountPublicGraphTrail(): PublicGraphTrail {
+  return {
+    async read(signal) {
+      const response = await apiFetch("/api/public-graph/trail", { credentials: "same-origin", signal });
+      const body = await readJson(response, (value): value is { steps: PublicGraphTrailStep[] } => record(value) && Array.isArray(value.steps) && value.steps.every(isTrailStep),
+        "Your trail could not be loaded. Try again.");
+      return body.steps;
+    },
+    async record(step) {
+      const response = await apiFetch("/api/public-graph/trail", { method: "POST", credentials: "same-origin", headers: jsonHeaders,
+        body: JSON.stringify({ nodeId: step.node.id, action: step.action, source: step.source ?? null }) });
+      if (!response.ok) throw await failure(response, "That step could not be saved to your trail.");
+    },
+    async clear() {
+      const response = await apiFetch("/api/public-graph/trail", { method: "DELETE", credentials: "same-origin" });
+      if (!response.ok) throw await failure(response, "Your trail could not be cleared. Try again.");
+    },
+  };
+}

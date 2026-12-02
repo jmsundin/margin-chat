@@ -92,3 +92,29 @@
   .public-graph-world { transition: none; }
   .public-graph-node.is-busy .public-graph-dot, .public-graph-spinner { animation: none; }
 }
+
+/* Your trail: a private list of where you went. */
+.public-graph-trail-button { position: absolute; left: 14px; bottom: 16px; z-index: 5; display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 14px; border: 1px solid var(--line); border-radius: 22px; background: var(--panel-bg); font-size: .85rem; }
+.public-graph-trail-button svg { width: 16px; height: 16px; }
+.public-graph:has(.public-graph-trail-button) .public-graph-status { bottom: 72px; }
+.public-graph-trail { position: absolute; left: 12px; bottom: 70px; z-index: 7; display: flex; flex-direction: column; gap: 10px; width: min(380px, calc(100% - 24px)); max-height: min(560px, calc(100% - 140px)); box-sizing: border-box; padding: 14px 16px; border: 1px solid var(--line-strong, var(--line)); border-radius: 16px; background: var(--panel-strong, var(--panel-bg)); box-shadow: 0 14px 36px #0005; }
+.public-graph-trail header { display: flex; align-items: center; gap: 8px; }
+.public-graph-trail h2 { flex: 1; margin: 0; font-size: 1rem; }
+.public-graph-trail header button { width: 44px; height: 44px; margin: -10px -10px -10px 0; border: 0; background: none; font-size: 1.3rem; color: var(--muted); }
+.public-graph-trail p { margin: 0; font-size: .82rem; color: var(--muted); line-height: 1.45; }
+.public-graph-trail-list { overflow: auto; min-height: 0; display: flex; flex-direction: column; gap: 10px; margin: 0 -8px; }
+.public-graph-trail-list h3 { margin: 0 8px 4px; font-size: .7rem; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.public-graph-trail-list button { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 10px; align-items: center; width: 100%; min-height: 44px; padding: 6px 8px; border: 0; border-radius: 8px; background: none; text-align: left; }
+.public-graph-trail-list button:hover { background: var(--accent-soft); }
+.public-graph-trail-list .public-graph-dot { width: 10px; height: 10px; grid-row: span 2; }
+.public-graph-trail-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.public-graph-trail-list small { color: var(--muted); font-size: .75rem; }
+.public-graph-trail footer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: .82rem; }
+.public-graph-trail footer button { min-height: 40px; padding: 4px 12px; border: 1px solid var(--line); border-radius: 8px; background: none; color: var(--muted); }
+.public-graph-trail footer .is-danger { color: var(--danger, #c33); border-color: color-mix(in srgb, var(--danger, #c33) 50%, var(--line)); }
+@media (max-width: 640px) {
+  .public-graph-trail { left: 0; right: 0; bottom: 0; width: 100%; max-height: 75%; border-radius: 16px 16px 0 0; }
+}
+
+/* The trail sheet covers the corner where notices sit; keep it the only thing there while open. */
+.public-graph:has(.public-graph-trail) .public-graph-status { display: none; }

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import {
   expandPublicGraphTopic, openPublicGraphTopic, readPublicGraphTopic, recentPublicGraphTopics, searchPublicGraph,
-  type PublicGraphNode, type PublicGraphSearchResult, type PublicGraphSource, type PublicGraphTopic,
+  type PublicGraphNode, type PublicGraphSearchResult, type PublicGraphSource, type PublicGraphTopic, type PublicGraphTrail, type PublicGraphTrailStep,
 } from "../lib/publicGraphApi";
 import { closeChildren, emptyScene, isOpen, layoutScene, onScreen, openChildren, pathTo, sceneEdges, startScene, treeChildren, type PublicTopicScene } from "../lib/publicTopicGraph";
 import "./PublicGraph.css";
@@ -33,7 +33,7 @@ type Camera = { x: number; y: number; k: number };
  * of actions: add it to your vault, expand it from Wikipedia, Wikidata or AI into the topics
  * around it, or read it. Nothing here is drawn on your own map.
  */
-export default function PublicGraph({ leading, request, reader, canExpandWithAI, signedIn, noteFor, onAddToVault, onOpenNote, onRead, onStep }: {
+export default function PublicGraph({ leading, request, reader, canExpandWithAI, signedIn, noteFor, onAddToVault, onOpenNote, onRead, trail }: {
   leading?: ReactNode;
   request?: PublicGraphOpenRequest | null;
   /** A pane beside the graph, such as a Wikipedia article. */
@@ -44,8 +44,8 @@ export default function PublicGraph({ leading, request, reader, canExpandWithAI,
   onAddToVault(node: PublicGraphNode): { id: string } | { error: string };
   onOpenNote(id: string): void;
   onRead(title: string): void;
-  /** Each step through the graph, for the person's private trail. */
-  onStep?(step: PublicGraphStep): void;
+  /** Where this person's own trail through the graph is kept: their account, or this browser. */
+  trail?: PublicGraphTrail;
 }) {
   const [scene, setScene] = useState<PublicTopicScene>(emptyScene);
   const [details, setDetails] = useState<Record<string, PublicGraphTopic>>({});
@@ -61,8 +61,20 @@ export default function PublicGraph({ leading, request, reader, canExpandWithAI,
   const controller = useRef<AbortController | null>(null);
   const positions = useMemo(() => layoutScene(scene), [scene]);
   const edges = useMemo(() => sceneEdges(scene), [scene]);
-  const stepRef = useRef(onStep);
-  stepRef.current = onStep;
+  const [trailOpen, setTrailOpen] = useState(false);
+  const [trailCount, setTrailCount] = useState(0);
+  const trailRef = useRef(trail);
+  trailRef.current = trail;
+  // Steps are saved quietly; a failed save never interrupts exploring.
+  const stepRef = useRef((step: PublicGraphStep) => {
+    setTrailCount((count) => count + 1);
+    void trailRef.current?.record({ node: step.node, action: step.action, source: step.source ?? null }).catch(() => undefined);
+  });
+  useEffect(() => {
+    const abort = new AbortController();
+    trail?.read(abort.signal).then((steps) => setTrailCount(steps.length), () => undefined);
+    return () => abort.abort();
+  }, [trail]);
 
   const remember = useCallback((topic: PublicGraphTopic) => setDetails((current) => ({ ...current, [topic.node.id]: topic })), []);
 
@@ -311,6 +323,15 @@ export default function PublicGraph({ leading, request, reader, canExpandWithAI,
           {notice.noteId ? <button type="button" onClick={() => onOpenNote(notice.noteId!)}>Open</button> : null}
           <button type="button" aria-label="Dismiss" title="Dismiss" onClick={() => setNotice(null)}>×</button></div> : null}
       </div> : null}
+      {trail ? <button type="button" className="public-graph-trail-button" aria-expanded={trailOpen} onClick={() => setTrailOpen((open) => !open)}>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="18" r="2" /><circle cx="19" cy="6" r="2" /><path d="M7 17c6-1 4-9 10-10" /></svg>
+        Your trail{trailCount ? ` · ${Math.min(trailCount, 999)}` : ""}
+      </button> : null}
+      {trail && trailOpen ? <PublicGraphTrailSheet trail={trail} signedIn={signedIn} onClose={() => setTrailOpen(false)} onCleared={() => setTrailCount(0)}
+        onOpen={(node) => {
+          setTrailOpen(false);
+          if (onScreen(scene, node.id)) select(node.id); else openRequest({ id: node.id });
+        }} /> : null}
       {scene.rootId ? <button type="button" className="public-graph-center" aria-label="Center the graph" title="Center the graph"
         onClick={() => centerOn(selectedPoint ?? { x: 0, y: 0 }, 1)}>
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3" /><path d="M12 2v4M12 18v4M2 12h4M18 12h4" /></svg>
@@ -367,4 +388,61 @@ function PublicGraphSearch({ onPick }: { onPick(wanted: { id?: string; wikidataI
       {results && !results.shared.length && !results.wikipedia.length ? <p>No public topics match.</p> : null}
     </div> : null}
   </form>;
+}
+
+const ACTION_WORDS: Record<PublicGraphTrailStep["action"], string> = { open: "opened", expand: "expanded", save: "added to vault" };
+
+function dayName(iso: string) {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "Earlier";
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const day = new Date(date); day.setHours(0, 0, 0, 0);
+  const days = Math.round((today.getTime() - day.getTime()) / 86_400_000);
+  return days === 0 ? "Today" : days === 1 ? "Yesterday" : date.toLocaleDateString(undefined, { month: "short", day: "numeric", year: date.getFullYear() === today.getFullYear() ? undefined : "numeric" });
+}
+
+/** Your own path through the public graph, newest first, private to you. Tap a step to go back to it. */
+function PublicGraphTrailSheet({ trail, signedIn, onOpen, onClose, onCleared }: {
+  trail: PublicGraphTrail; signedIn: boolean; onOpen(node: PublicGraphNode): void; onClose(): void; onCleared(): void;
+}) {
+  const [steps, setSteps] = useState<PublicGraphTrailStep[] | null>(null);
+  const [error, setError] = useState("");
+  const [confirming, setConfirming] = useState(false);
+  useEffect(() => {
+    const abort = new AbortController();
+    trail.read(abort.signal).then(setSteps, (failure) => { if (!abort.signal.aborted) setError(failure instanceof Error ? failure.message : "Your trail could not be loaded."); });
+    return () => abort.abort();
+  }, [trail]);
+  // Repeated opens of the same topic in a row read as one step.
+  const shown = (steps ?? []).filter((step, index, list) => !(index > 0 && list[index - 1].node.id === step.node.id && list[index - 1].action === step.action && step.action === "open"));
+  const groups: { day: string; steps: PublicGraphTrailStep[] }[] = [];
+  for (const step of shown) {
+    const day = dayName(step.visitedAt);
+    if (groups.at(-1)?.day === day) groups.at(-1)!.steps.push(step); else groups.push({ day, steps: [step] });
+  }
+  return <section className="public-graph-trail" aria-label="Your trail" onKeyDown={(event) => { if (event.key === "Escape") onClose(); }}>
+    <header>
+      <h2>Your trail</h2>
+      <button type="button" aria-label="Close your trail" title="Close" onClick={onClose}>×</button>
+    </header>
+    <p className="public-graph-trail-note">Only you can see this. {signedIn ? "It's kept with your account." : "It's kept in this browser."}</p>
+    {error ? <p role="alert">{error}</p> : steps === null ? <p role="status">Loading your trail…</p> : !shown.length ? <p>Nothing yet. Topics you open, expand or add to your vault show up here.</p> : null}
+    <div className="public-graph-trail-list">
+      {groups.map((group) => <div key={group.day}>
+        <h3>{group.day}</h3>
+        {group.steps.map((step, index) => <button type="button" key={`${step.visitedAt}-${index}`} onClick={() => onOpen(step.node)}>
+          <span className={`public-graph-dot is-${step.node.source}`} aria-hidden="true" />
+          <span className="public-graph-trail-label">{step.node.label}</span>
+          <small>{new Date(step.visitedAt).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })} · {ACTION_WORDS[step.action]}{step.action === "expand" && step.source ? ` from ${SOURCE_NAMES[step.source]}` : ""}</small>
+        </button>)}
+      </div>)}
+    </div>
+    {shown.length ? <footer>
+      {confirming ? <>
+        <span>Clear your whole trail?</span>
+        <button type="button" className="is-danger" onClick={() => { void trail.clear().then(() => { setSteps([]); setConfirming(false); onCleared(); }, (failure) => setError(failure instanceof Error ? failure.message : "Your trail could not be cleared.")); }}>Clear</button>
+        <button type="button" onClick={() => setConfirming(false)}>Keep it</button>
+      </> : <button type="button" onClick={() => setConfirming(true)}>Clear my trail…</button>}
+    </footer> : null}
+  </section>;
 }

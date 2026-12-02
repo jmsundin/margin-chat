@@ -35,7 +35,7 @@ import { readExploreSource, writeExploreSource, type BrowseNode, type ExploreSou
 import ExploreSourceMenu from "./ExploreSourceMenu";
 import ExplorePublic from "./ExplorePublic";
 import PublicGraph, { MapSpaceSwitch, readMapSpace, writeMapSpace, type PublicGraphOpenRequest } from "./PublicGraph";
-import { publicGraphNoteContent } from "../lib/publicGraphApi";
+import { accountPublicGraphTrail, localPublicGraphTrail, publicGraphNoteContent } from "../lib/publicGraphApi";
 import WikipediaPane from "./WikipediaPane";
 import TopicDetailsPane, { topicDetailsQuestion } from "./TopicDetailsPane";
 import { isPassageNote, type PassageNote } from "../lib/wikipediaReader";
@@ -118,6 +118,8 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
   // The Public space: one shared graph of public topics, kept apart from your own map.
   const [publicSpace, setPublicSpace] = useState(readMapSpace);
   const [publicRequest, setPublicRequest] = useState<PublicGraphOpenRequest | null>(null);
+  // Your own trail through it: kept with your account, or in this browser when signed out.
+  const publicTrail = useMemo(() => publicMapAccount?.userId ? accountPublicGraphTrail() : localPublicGraphTrail(), [publicMapAccount?.userId]);
   function chooseSpace(space: "notes" | "public") {
     setPublicSpace(space === "public"); writeMapSpace(space);
     if (space === "public") { setExploring(false); setTopicWalk(null); setSidePane(null); }
@@ -667,6 +669,7 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
           const id = onCreateExploreDocument?.({ title: node.label.slice(0, 200), content: publicGraphNoteContent(node) });
           return id ? { id } : { error: "That note could not be made. Try again." };
         }}
+        trail={publicTrail}
         onOpenNote={(id) => personalProps.onOpenConversation(id)} onRead={setReaderTitle} /> : null}
       {exploring ? <TopicExplorer workspaceKey={personalProps.workspaceKey ?? "workspace"} account={publicMapAccount} savedTopics={savedTopics} mapTitles={mapTitles}
         startTitle={exploringFrom}
