@@ -267,3 +267,29 @@ describe("public graph API", () => {
     expect(crossSite.status).toBe(403);
   });
 });
+
+describe("the graph one visitor has open", () => {
+  const node = (id: string, label: string, extra: Record<string, unknown> = {}) => ({ id, wikidataId: null, label, description: "", source: "wikipedia" as const, createdAt: "", ...extra });
+  const edge = (id: string, label: string, via: "wikipedia" | "wikidata" | "ai") => ({ ...node(id, label), via, relation: "" });
+  const ids = Array.from({ length: 9 }, (_, i) => `00000000-0000-4000-8000-00000000000${i}`);
+  test("opens expansions around a topic, cross-links repeats, and closes only what hung from it", async () => {
+    const lib = await import("../client/src/lib/publicTopicGraph");
+    const root = { node: node(ids[0], "Longevity"), children: [edge(ids[1], "Rapamycin", "wikipedia"), edge(ids[2], "Autophagy", "wikipedia")], parents: [], expanded: ["wikipedia" as const] };
+    let scene = lib.openChildren(lib.startScene(root), root, "wikipedia");
+    expect(lib.treeChildren(scene, ids[0])).toEqual([ids[1], ids[2]]);
+    const rapamycin = { node: node(ids[1], "Rapamycin"), children: [edge(ids[2], "Autophagy", "ai"), edge(ids[3], "mTOR", "ai")], parents: [], expanded: ["ai" as const] };
+    scene = lib.openChildren(scene, rapamycin, "ai");
+    // Autophagy is already on screen under Longevity: a cross link, not a copy.
+    expect(lib.treeChildren(scene, ids[1])).toEqual([ids[3]]);
+    expect(lib.sceneEdges(scene).find((item) => item.to === ids[2] && item.from === ids[1])?.cross).toBe(true);
+    expect(lib.pathTo(scene, ids[3])).toEqual([ids[0], ids[1], ids[3]]);
+    const positions = lib.layoutScene(scene);
+    expect(positions[ids[0]]).toEqual({ x: 0, y: 0 });
+    expect(Object.keys(positions).sort()).toEqual([ids[0], ids[1], ids[2], ids[3]].sort());
+    // Closing Longevity's Wikipedia topics removes Rapamycin and what hung from it.
+    scene = lib.closeChildren(scene, ids[0], "wikipedia");
+    expect(lib.onScreen(scene, ids[1])).toBe(false);
+    expect(lib.onScreen(scene, ids[3])).toBe(false);
+    expect(Object.keys(lib.layoutScene(scene))).toEqual([ids[0]]);
+  });
+});

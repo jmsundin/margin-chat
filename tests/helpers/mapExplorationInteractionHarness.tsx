@@ -60,6 +60,10 @@ globalThis.fetch = (async (input, init) => {
     return Response.json({ state: accountMap, revision: 3, updatedAt: "2026-10-01T00:00:00.000Z" });
   }
   if (url.pathname === "/api/public-map/answers") return Response.json({ answers: [] });
+  // The shared public graph: a topic picked from the map search opens there, not on your map.
+  const publicNode = { id: "00000000-0000-4000-8000-000000000001", wikidataId: "Q990001", label: "Systems thinking", description: "About Systems thinking.", source: "wikipedia", createdAt: "2026-12-02T00:00:00.000Z" };
+  if (url.pathname === "/api/public-graph/recent") return Response.json({ topics: [] });
+  if (url.pathname === "/api/public-graph/topics" && init?.method === "POST") return Response.json({ node: publicNode, children: [], parents: [], expanded: [] });
   if (url.pathname === "/api/graph/url") return stream({ type: "progress", message: "Reading example.org…" }, { type: "done", graph: page });
   if (url.pathname === "/api/graph/ask") return stream({ type: "progress", message: "Thinking…" }, { type: "done", answer: {
     question: body.question, answer: "Feedback loops feed an output back in as an input.", related: [{ id: "Q990003", label: "Cybernetics", description: "Study of control.", relation: "studied by" }] } });
@@ -144,39 +148,21 @@ try {
   assert.equal(cards().length, 0, "Imported history does not appear on the map by itself");
   await click(element('[aria-label="Close history"]'));
 
-  // Words that match nothing in the map find Wikipedia articles to preview.
+  // Words that match nothing in the map find Wikipedia articles; picking one opens it in the
+  // Public space, where public topics live, and adds nothing to your own map.
   await type("Systems");
   await until(() => all(".map-look-further-option").some((item) => item.textContent.includes("Systems thinking")), "Wikipedia matches appear in the search results");
   assert(element('[aria-label="Look further for Systems"]').textContent.includes("Not in your map yet"));
   await click(all(".map-look-further-option").find((item) => item.textContent.includes("Systems thinking")));
-  await until(() => cards().includes("Feedback") && cards().includes("Cybernetics"), "The topic and its Wikipedia connections appear as previews");
-  assert.deepEqual(cards().sort(), ["Cybernetics", "Feedback", "Systems thinking"]);
-  assert(element('[aria-label="Preview of Systems thinking"]'), "The picked topic opens its preview panel");
-  assert(element('[aria-label="Previews on the map"]').textContent.includes("3 previews"));
-  assert.equal(Object.values(current.conversations).filter((item) => item.publicTopic).length, 0, "Previews add nothing to the workspace");
-
-  // Keeping one preview keeps the preview it hangs off, connected; the rest stay previews.
-  await click(element('[aria-label="Keep Feedback in my map"]'));
-  await wait();
-  const systems = current.conversations["public-topic-Q990001"], feedback = current.conversations["public-topic-Q990002"];
-  assert(systems && feedback, "Keeping Feedback keeps Systems thinking with it");
-  assert.equal(current.conversations["public-topic-Q990003"], undefined);
-  // The opening sentence's first link is the broader topic, so Systems thinking is part of Feedback.
-  assert(systems.relations?.some((relation) => relation.type === "part-of" && relation.targetConversationId === feedback.id && relation.note === "Wikipedia · broader topic"),
-    `The kept topic is connected the way Wikipedia connects it: ${JSON.stringify([systems.relations, feedback.relations])}`);
-  assert.deepEqual(cards(), ["Cybernetics"], "Kept previews leave the map; the others stay");
-
-  // Removing a preview from the map keeps it in history.
-  await click(element('[aria-label="Remove Cybernetics from the map"]'));
-  assert.deepEqual(cards(), []);
-  assert.equal(query('[aria-label="Previews on the map"]'), null);
-  await click(element('[aria-label="Explored history, 2 items"]'));
-  assert(element('[aria-label="Show Cybernetics on the map"]'), "A removed preview waits in history");
-  assert.equal(query('[aria-label="Keep Systems thinking in my map"]'), null, "Kept items leave history");
-  assert.equal(query('[aria-label="Keep Feedback in my map"]'), null, "Kept items leave history");
-  await click(element('[aria-label="Show Cybernetics on the map"]'));
-  assert.deepEqual(cards(), ["Cybernetics"]);
-  await click(element('[aria-label="Close history"]'));
+  await until(() => query('[aria-label="Public topics"]') && all(".public-graph-node").some((item) => item.textContent.includes("Systems thinking")), "The topic opens in the Public space");
+  assert.equal(requests.find((request) => request.path === "/api/public-graph/topics")?.body.wikidataId, "Q990001");
+  assert.equal(query('[aria-label="Previews on the map"]'), null, "No previews bar");
+  assert.equal(Object.values(current.conversations).filter((item) => item.publicTopic).length, 0, "Opening a public topic adds nothing to the workspace");
+  await click(button("My notes"));
+  assert.equal(query('[aria-label="Public topics"]'), null, "My notes is the map again");
+  assert.deepEqual(cards(), [], "Public topics never appear on your map");
+  await type("");
+  await act(async () => { element('[aria-label="Search this map"]').blur(); });
 
   // A pasted link goes into the search, which offers to map the page.
   await act(async () => {
@@ -189,14 +175,14 @@ try {
   assert(button("Save as a source noteA linked note with room for your notes.Free"));
   await click(all(".map-look-further-option").find((item) => item.textContent.startsWith("Map this page")));
   await until(() => cards().includes("Urban trees"), "The mapped page's topics appear as previews");
-  assert.deepEqual(cards().sort(), ["Cybernetics", "Healthy soil", "Shade", "Transpiration", "Urban trees"]);
+  assert.deepEqual(cards().sort(), ["Healthy soil", "Shade", "Transpiration", "Urban trees"]);
   assert.equal(requests.find((request) => request.path === "/api/graph/url")?.body.url, "https://example.org/trees");
   assert(element('[aria-label="Preview of Urban trees"]').textContent.includes("Supporting passage"));
   await click(button("Keep in my map"));
   await wait();
   assert(current.conversations[`url-topic-${page.rootId}`], "A kept page topic becomes a source note");
   // The rest stay previews, now beside the new note wherever the map puts it.
-  assert(element('[aria-label="Previews on the map"]').textContent.startsWith("4 previews"));
+  assert.equal(cards().length, 3);
 
   // Enter on a question asks AI; the answer and the topics it names are previews beside the matching document.
   await type("how do feedback loops work");
@@ -204,14 +190,15 @@ try {
   await until(() => cards().includes("how do feedback loops work"), "The AI answer appears as a preview");
   const ask = requests.find((request) => request.path === "/api/graph/ask")!;
   assert.equal(ask.body.question, "how do feedback loops work");
-  assert(element('[aria-label="Preview of how do feedback loops work"]').textContent.includes("Keeping it connects it to Feedback."), "A question that names a document is answered beside it");
-  await click(button("Keep without connecting"));
+  assert(element('[aria-label="Preview of how do feedback loops work"]'), "The answer opens its preview panel");
+  // No document is about feedback loops now, so it is kept on its own.
+  await click(button("Keep in my map"));
   await wait();
   const answer = Object.values(current.conversations).find((item) => item.title === "how do feedback loops work")!;
   assert(answer, "The kept answer becomes a note");
-  assert.equal(answer.parentId, null, "Keep without connecting leaves it on its own");
+  assert.equal(answer.parentId, null, "An answer beside no document is kept on its own");
   assert(answer.notes![0].content.includes("Feedback loops feed an output back in"));
-  assert(element('[aria-label="Previews on the map"]').textContent.startsWith("4 previews"), "The topic the answer names stays a preview where it was");
+  assert.equal(cards().length, 3, "The topic the answer names is not drawn on your map");
 
   // History is saved to the account beside the old public map, which stays intact.
   await until(() => saves.length, "History is saved to the account");
@@ -220,7 +207,8 @@ try {
   assert.deepEqual(saved.viewport, accountMap.viewport);
   assert(saved.explored.items["topic:Q990003"], "The account copy holds what was explored");
   assert(saved.explored.importedPublicMap, "The import happens once");
-  assert(requests.filter((request) => request.path.startsWith("/api/")).every((request) => request.userId === "explorer"));
+  // The shared public graph is the same for everyone, so it is read without naming the vault.
+  assert(requests.filter((request) => request.path.startsWith("/api/") && !request.path.startsWith("/api/public-graph/")).every((request) => request.userId === "explorer"));
 
   // Clearing history needs a second click and removes every preview.
   await click(element('[aria-label^="Explored history,"]'));

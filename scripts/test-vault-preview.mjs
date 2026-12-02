@@ -30,6 +30,8 @@ import { PGlite } from "@electric-sql/pglite";
 import { vector } from "@electric-sql/pglite-pgvector";
 import { loadMigrations, migrateDatabase } from "../server/db/migrations.mjs";
 import * as languageCourseRepository from "../server/db/languageCourseRepository.mjs";
+import * as publicGraphRepository from "../server/db/publicGraphRepository.mjs";
+import { createPublicGraphService } from "../server/publicGraph/index.mjs";
 import { buildLibraryVault, fixtureEmbedding } from "../tests/helpers/libraryVault.mjs";
 import { parseGeneratedCategories, parseGeneratedDocumentCategories, parseGeneratedMapLevels } from "../server/chat/title.mjs";
 import germanStories from "../packages/workspace-contracts/miniStories/de.mjs";
@@ -299,6 +301,30 @@ async function coursesClient(userId) {
 for (const name of Object.keys(languageCourseRepository)) {
   database[name] = async (args) => languageCourseRepository[name](await coursesClient(args?.userId), args);
 }
+for (const name of Object.keys(publicGraphRepository)) {
+  database[name] = async (args) => publicGraphRepository[name](await coursesClient(args?.userId), args);
+}
+// The shared public graph reads a small made-up Wikipedia instead of the network.
+const fixtureWorld = {
+  Longevity: ["Rapamycin", "Autophagy", "Senolytic", "Caloric restriction", "Epigenetic clock", "NAD+"],
+  Rapamycin: ["MTOR", "Everolimus", "Immunosuppression", "Easter Island"],
+  Autophagy: ["Lysosome", "MTOR", "Fasting"],
+};
+const fixtureId = (label) => `Q${[...label].reduce((sum, char) => (sum * 31 + char.charCodeAt(0)) % 9_000_000, 7) + 1000}`;
+const fixtureTopic = (label) => ({ wikidataId: fixtureId(label), label, description: `Made-up article about ${label}` });
+const allFixtureLabels = [...new Set([...Object.keys(fixtureWorld), ...Object.values(fixtureWorld).flat()])];
+const fixtureSources = {
+  async searchWikipedia(query) { return allFixtureLabels.filter((label) => label.toLowerCase().includes(query.toLowerCase())).slice(0, 8).map(fixtureTopic); },
+  async describeTopic(id) { const label = allFixtureLabels.find((item) => fixtureId(item) === id); return label ? { ...fixtureTopic(label), hasArticle: true } : null; },
+  async resolveTitles(titles) { return titles.map((title) => allFixtureLabels.includes(title) ? { asked: title, ...fixtureTopic(title) } : null); },
+  async wikipediaChildren(topic) { return (fixtureWorld[topic.label] ?? []).map((label) => ({ ...fixtureTopic(label), relation: "" })); },
+  async wikidataChildren(topic) { return [{ ...fixtureTopic("Fasting"), relation: "related to" }, { ...fixtureTopic("Lysosome"), relation: "has part" }].filter((item) => item.label !== topic.label); },
+};
+const publicGraphService = createPublicGraphService({ database, sources: fixtureSources,
+  executeChatReply: async ({ payload }) => {
+    const topic = JSON.parse(payload.messages.at(-1).content).topic.label;
+    return { reply: JSON.stringify({ topics: ["Mechanisms", "Open questions", "Human trials", "History", "Risks"].map((part) => ({ label: `${topic} ${part.toLowerCase()}`, relation: part.toLowerCase(), description: `${part} of ${topic}.` })).concat([{ label: "Autophagy", relation: "related to", description: "Cells recycle parts." }]) }) };
+  } });
 // PREVIEW_STORAGE_DELAY_MS models cloud storage latency per read (Vercel Blob is ~50-150 ms).
 // PREVIEW_COLD=1 starts each request on a fresh vault service, like a cold serverless instance.
 const storageDelayMs = Number(process.env.PREVIEW_STORAGE_DELAY_MS) || 0;
@@ -403,6 +429,7 @@ const languageLookupService = createLanguageLookupService({
 });
 const handler = createApiHandler({
   languageLookupService,
+  publicGraphService,
   authService, database, documentService, vaultService: currentVaultService, semanticService,
   apiKeyService: { getDecryptedKeys: async () => ({}), getSummaries: async () => noKeys },
   captureService: { list: async () => ({ captures: [], nextCursor: null }) },
