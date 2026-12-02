@@ -134,6 +134,17 @@ export async function searchPublicGraphNodes(client, { query, limit = 8 }) {
   return result.rows.map((row) => mapNode(row));
 }
 
+/** Which of these Wikidata IDs belong to topics an admin hid, so search doesn't offer them again. */
+export async function listHiddenPublicGraphWikidataIds(client, { wikidataIds }) {
+  const ids = [...new Set(wikidataIds.filter((id) => typeof id === "string" && id))].slice(0, 50);
+  if (!ids.length) return [];
+  const result = await client.query(
+    "select wikidata_id from marginchat_public_graph_nodes where hidden = true and wikidata_id = any($1::text[])",
+    [ids],
+  );
+  return result.rows.map((row) => row.wikidata_id);
+}
+
 /** Topics someone expanded lately, newest first, for the empty Public screen. */
 export async function listRecentPublicGraphExpansions(client, { limit = 12 }) {
   const result = await client.query(

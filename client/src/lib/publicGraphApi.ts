@@ -114,6 +114,12 @@ export async function expandPublicGraphTopic(id: string, source: PublicGraphSour
   return topic;
 }
 
+/** Admin only: hides a topic from everyone's search, recent topics and expansions. */
+export async function hidePublicGraphTopic(id: string): Promise<void> {
+  const response = await apiFetch(`/api/public-graph/topics/${encodeURIComponent(id)}/hide`, { method: "POST", credentials: "same-origin", headers: jsonHeaders, body: JSON.stringify({ hidden: true }) });
+  if (!response.ok) throw await failure(response, "That topic could not be hidden. Try again.");
+}
+
 /** A link to read the topic where it came from. */
 export function publicGraphTopicUrl(node: PublicGraphNode): string | null {
   if (node.source === "wikipedia") return `https://en.wikipedia.org/wiki/${encodeURIComponent(node.label.replace(/ /gu, "_"))}`;

@@ -149,6 +149,13 @@ describe("shared public topic graph", () => {
     await expect(service.readNode({ id: target.id, user: null })).rejects.toMatchObject({ statusCode: 404 });
     expect((await service.readNode({ id: target.id, user: admin })).node.hidden).toBe(true);
     expect((await service.search({ query: "Autoph", address: "a" })).shared).toEqual([]);
+    // Hidden Rapamycin isn't offered again as a Wikipedia match, and can't be opened by its ID.
+    const rapamycin = expanded.children.find((child: any) => child.label === "Rapamycin");
+    expect((await service.search({ query: "Rapa", address: "a" })).wikipedia).toHaveLength(0);
+    await service.setHidden({ id: rapamycin.id, payload: { hidden: true }, user: admin });
+    const afterHide = await service.search({ query: "Rapa", address: "a" });
+    expect([afterHide.shared, afterHide.wikipedia]).toEqual([[], []]);
+    await expect(service.openTopic({ payload: { wikidataId: "Q2" }, address: "a" })).rejects.toMatchObject({ statusCode: 404 });
   }, 30_000);
 
   test("keeps each person's trail private and lists recent expansions", async () => {
@@ -291,6 +298,18 @@ describe("the graph one visitor has open", () => {
     expect(lib.onScreen(scene, ids[1])).toBe(false);
     expect(lib.onScreen(scene, ids[3])).toBe(false);
     expect(Object.keys(lib.layoutScene(scene))).toEqual([ids[0]]);
+  });
+
+  test("a hidden topic leaves the screen with what hung from it", async () => {
+    const lib = await import("../client/src/lib/publicTopicGraph");
+    const root = { node: node(ids[0], "Longevity"), children: [edge(ids[1], "Rapamycin", "wikipedia"), edge(ids[2], "Autophagy", "wikipedia")], parents: [], expanded: ["wikipedia" as const] };
+    let scene = lib.openChildren(lib.startScene(root), root, "wikipedia");
+    scene = lib.openChildren(scene, { node: node(ids[1], "Rapamycin"), children: [edge(ids[3], "mTOR", "ai")], parents: [], expanded: ["ai" as const] }, "ai");
+    scene = lib.dropTopic(scene, ids[1]);
+    expect(lib.treeChildren(scene, ids[0])).toEqual([ids[2]]);
+    expect(lib.onScreen(scene, ids[3])).toBe(false);
+    expect(lib.sceneEdges(scene).map((item) => item.to)).toEqual([ids[2]]);
+    expect(lib.dropTopic(scene, ids[0]).rootId).toBeNull();
   });
 
   test("keeps a signed-out visitor's trail in this browser, newest first, and clears it", async () => {

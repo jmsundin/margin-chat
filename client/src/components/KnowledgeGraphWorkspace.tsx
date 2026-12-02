@@ -47,6 +47,8 @@ import { resolveWikipediaTitles, wikipediaArticleUrl } from "../lib/wikipedia";
 import "./KnowledgeGraphWorkspace.css";
 
 interface Props extends ConversationGraphViewProps {
+  /** The Public space came on screen: on an upright phone the document sheet makes room for the graph. */
+  onShowPublicSpace?: () => void;
   /** Opens Settings → Features; offered at the end of the map's ⋯ menu. */
   onMoreFeatures?: () => void;
   onToggleSidebar?: () => void;
@@ -94,7 +96,7 @@ const errorMessage = (error: unknown, fallback: string) => error instanceof Erro
 const hostname = (url: string) => { try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return url; } };
 const editable = (target: EventTarget | null) => target instanceof HTMLElement && (target.isContentEditable || Boolean(target.closest("input, textarea, select, [contenteditable]:not([contenteditable='false'])")));
 
-export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSidebar, sidebarOpen, urlMapAIOptions, onSavePublicTopic, publicMapAccount, onCreateMapNote, onSetMapConnection, onRemoveMapNote, onUndoMapEdit, onDismissMapEdit, mapEditMessage, canUndoMapEdit, onAddChildNote, onExpandTopicWithAI, onCancelTopicExpansion, expandingTopicId, topicExpansionProgress, topicExpansionError, onDismissTopicExpansionError, onAddTopicConnections, onSavePrivateAnswer, onKeepExplored, onCreateExploreDocument, onOpenAskAI, paths: pathActions, pathRequest, onMoreFeatures, onShowAllRoadmaps, viewToggle, ...personalProps }: Props) {
+export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSidebar, sidebarOpen, urlMapAIOptions, onSavePublicTopic, publicMapAccount, onCreateMapNote, onSetMapConnection, onRemoveMapNote, onUndoMapEdit, onDismissMapEdit, mapEditMessage, canUndoMapEdit, onAddChildNote, onExpandTopicWithAI, onCancelTopicExpansion, expandingTopicId, topicExpansionProgress, topicExpansionError, onDismissTopicExpansionError, onAddTopicConnections, onSavePrivateAnswer, onKeepExplored, onCreateExploreDocument, onOpenAskAI, paths: pathActions, pathRequest, onMoreFeatures, onShowAllRoadmaps, viewToggle, onShowPublicSpace, ...personalProps }: Props) {
   const mapTools = useFeature("mapTools");
   const [sourcesFor, setSourcesFor] = useState<string | "add" | null>(null);
   const [addedTopicId, setAddedTopicId] = useState<string | null>(null);
@@ -125,6 +127,9 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
   const desktopMode = useDesktopMode();
   const publicAccountId = publicMapAccount?.userId && publicMapAccount.userId !== GUEST_USER_ID && desktopMode !== "local" ? publicMapAccount.userId : null;
   const publicTrail = useMemo(() => publicAccountId ? accountPublicGraphTrail() : localPublicGraphTrail(), [publicAccountId]);
+  const showPublicRef = useRef(onShowPublicSpace);
+  showPublicRef.current = onShowPublicSpace;
+  useEffect(() => { if (isVisible && publicSpace) showPublicRef.current?.(); }, [isVisible, publicSpace]);
   function chooseSpace(space: "notes" | "public") {
     setPublicSpace(space === "public"); writeMapSpace(space);
     if (space === "public") { setExploring(false); setTopicWalk(null); setSidePane(null); }
@@ -668,7 +673,7 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
     {topicExpansionError ? <div className="map-workspace-notice is-error" role="alert"><span>{topicExpansionError.message}</span>{conversations[topicExpansionError.conversationId] ? <button type="button" disabled={Boolean(expandingTopicId)} onClick={() => onExpandTopicWithAI?.(topicExpansionError.conversationId)}>Retry AI expansion</button> : null}<button type="button" onClick={onDismissTopicExpansionError}>Dismiss</button></div> : null}
     <div className={`knowledge-map-panel${exploring || publicSpace ? " is-exploring" : ""}`} ref={panelRef}>
       {publicSpace && !exploring ? <PublicGraph leading={<>{sidebarToggle}{sidebarToggle ? viewToggle : null}{spaceSwitch}</>} request={publicRequest}
-        reader={readerPane} canExpandWithAI={Boolean(publicAccountId && publicMapAccount?.canAsk)} signedIn={Boolean(publicAccountId)}
+        reader={readerPane} canExpandWithAI={Boolean(publicAccountId && publicMapAccount?.canAsk)} signedIn={Boolean(publicAccountId)} canHide={Boolean(publicAccountId && publicMapAccount?.isAdmin)}
         noteFor={(label) => noteFor(label)}
         onAddToVault={(node) => {
           const id = onCreateExploreDocument?.({ title: node.label.slice(0, 200), content: publicGraphNoteContent(node) });

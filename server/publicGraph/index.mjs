@@ -112,9 +112,11 @@ export function createPublicGraphService({
       sources.searchWikipedia(text).catch(() => []),
     ]);
     const sharedIds = new Set(shared.map((node) => node.wikidataId).filter(Boolean));
+    // A topic an admin hid stays out of search, even as a Wikipedia match.
+    const hidden = new Set(wikipedia.length ? await database.listHiddenPublicGraphWikidataIds({ wikidataIds: wikipedia.map((item) => item.wikidataId) }) : []);
     return {
       shared: shared.map(nodeView),
-      wikipedia: wikipedia.filter((item) => !sharedIds.has(item.wikidataId)),
+      wikipedia: wikipedia.filter((item) => !sharedIds.has(item.wikidataId) && !hidden.has(item.wikidataId)),
     };
   }
 
@@ -134,6 +136,7 @@ export function createPublicGraphService({
       topicKey: `wd:${wikidataId}`, wikidataId, label: topic.label, description: topic.description,
       source: topic.hasArticle ? "wikipedia" : "wikidata",
     });
+    if (node.hidden) throw new HttpError(404, "That topic was hidden from the public graph.");
     return readNode({ id: node.id });
   }
 

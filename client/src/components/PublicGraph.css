@@ -68,6 +68,7 @@
 .public-graph-notice.is-error { border-color: color-mix(in srgb, var(--danger, #c33) 50%, var(--line)); }
 .public-graph-notice button { margin-left: auto; min-height: 36px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--button-surface, transparent); }
 .public-graph-notice button + button { margin-left: 0; }
+.public-graph-notice .is-danger { color: var(--danger, #c33); border-color: color-mix(in srgb, var(--danger, #c33) 50%, var(--line)); }
 .public-graph-spinner { flex: 0 0 auto; width: 14px; height: 14px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: public-graph-spin .8s linear infinite; }
 @keyframes public-graph-spin { to { transform: rotate(360deg); } }
 
@@ -85,6 +86,10 @@
 .public-graph.has-reader > .public-graph-main { flex-basis: 0%; }
 @media (max-width: 640px) {
   .public-graph { flex-direction: column; }
+  /* One row on a phone: the switch and a short search box, so the graph keeps the height. */
+  .public-graph-header { flex-wrap: nowrap; padding: 6px 10px; gap: 6px; }
+  .public-graph-search { flex: 1 1 0; }
+  .public-graph-header .map-space-switch button { padding-inline: 10px; }
   .public-graph-node { width: 104px; }
   .public-graph-label { font-size: .78rem; }
 }

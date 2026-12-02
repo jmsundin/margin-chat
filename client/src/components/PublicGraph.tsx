@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import {
-  expandPublicGraphTopic, openPublicGraphTopic, readPublicGraphTopic, recentPublicGraphTopics, searchPublicGraph,
+  expandPublicGraphTopic, hidePublicGraphTopic, openPublicGraphTopic, readPublicGraphTopic, recentPublicGraphTopics, searchPublicGraph,
   type PublicGraphNode, type PublicGraphSearchResult, type PublicGraphSource, type PublicGraphTopic, type PublicGraphTrail, type PublicGraphTrailStep,
 } from "../lib/publicGraphApi";
-import { closeChildren, emptyScene, isOpen, layoutScene, onScreen, openChildren, pathTo, sceneEdges, startScene, treeChildren, type PublicTopicScene } from "../lib/publicTopicGraph";
+import { closeChildren, dropTopic, emptyScene, isOpen, layoutScene, onScreen, openChildren, pathTo, sceneEdges, startScene, treeChildren, type PublicTopicScene } from "../lib/publicTopicGraph";
 import "./PublicGraph.css";
 
 const ROOT_KEY = "margin-chat:public-graph-root";
@@ -25,6 +25,9 @@ export function MapSpaceSwitch({ space, onChange }: { space: "notes" | "public";
 }
 export type PublicGraphStep = { node: PublicGraphNode; action: "open" | "expand" | "save"; source?: PublicGraphSource };
 
+/** A phone keeps the Public header to one row, so the search box is short. */
+const narrowScreen = () => typeof window !== "undefined" && Boolean(window.matchMedia?.("(max-width: 640px)").matches);
+
 const SOURCE_NAMES: Record<PublicGraphSource, string> = { wikipedia: "Wikipedia", wikidata: "Wikidata", ai: "AI" };
 type Camera = { x: number; y: number; k: number };
 
@@ -33,13 +36,15 @@ type Camera = { x: number; y: number; k: number };
  * of actions: add it to your vault, expand it from Wikipedia, Wikidata or AI into the topics
  * around it, or read it. Nothing here is drawn on your own map.
  */
-export default function PublicGraph({ leading, request, reader, canExpandWithAI, signedIn, noteFor, onAddToVault, onOpenNote, onRead, trail }: {
+export default function PublicGraph({ leading, request, reader, canExpandWithAI, signedIn, canHide = false, noteFor, onAddToVault, onOpenNote, onRead, trail }: {
   leading?: ReactNode;
   request?: PublicGraphOpenRequest | null;
   /** A pane beside the graph, such as a Wikipedia article. */
   reader?: ReactNode;
   canExpandWithAI: boolean;
   signedIn: boolean;
+  /** An admin can hide a bad topic from everyone. */
+  canHide?: boolean;
   noteFor(label: string): string | null;
   onAddToVault(node: PublicGraphNode): { id: string } | { error: string };
   onOpenNote(id: string): void;
@@ -53,7 +58,7 @@ export default function PublicGraph({ leading, request, reader, canExpandWithAI,
   /** The row of actions over the selected topic; it folds away once a topic has grown, so its children show. */
   const [actionsOpen, setActionsOpen] = useState(false);
   const [busy, setBusy] = useState<{ id: string; source?: PublicGraphSource; message: string } | null>(null);
-  const [notice, setNotice] = useState<{ text: string; error?: boolean; noteId?: string } | null>(null);
+  const [notice, setNotice] = useState<{ text: string; error?: boolean; noteId?: string; hideId?: string } | null>(null);
   const [recent, setRecent] = useState<PublicGraphNode[] | null>(null);
   const [camera, setCamera] = useState<Camera>({ x: 0, y: 0, k: 1 });
   const [dragging, setDragging] = useState(false);
@@ -171,6 +176,20 @@ export default function PublicGraph({ leading, request, reader, canExpandWithAI,
       stepRef.current?.({ node: topic.node, action: "expand", source });
       if (!topic.children.some((child) => child.via === source)) setNotice({ text: `${SOURCE_NAMES[source]} has no topics around ${topic.node.label}.` });
     }, source);
+  }
+
+  async function hideTopic(id: string) {
+    const label = scene.nodes[id]?.label ?? "That topic";
+    try {
+      await hidePublicGraphTopic(id);
+      setScene((current) => dropTopic(current, id));
+      setDetails((current) => { const next = { ...current }; delete next[id]; return next; });
+      setRecent((current) => current?.filter((node) => node.id !== id) ?? current);
+      setSelected((current) => current === id ? null : current);
+      setNotice({ text: `${label} is hidden for everyone.` });
+    } catch (error) {
+      setNotice({ text: error instanceof Error ? error.message : "That topic could not be hidden. Try again.", error: true });
+    }
   }
 
   function addToVault(node: PublicGraphNode) {
@@ -313,6 +332,9 @@ export default function PublicGraph({ leading, request, reader, canExpandWithAI,
             {selectedNode.source === "wikipedia" ? <button type="button" aria-label="Read on Wikipedia" title="Read on Wikipedia" onClick={() => onRead(selectedNode.label)}>
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h7a2 2 0 012 2v13a2 2 0 00-2-2H3zM21 5h-7a2 2 0 00-2 2v13a2 2 0 012-2h7z" /></svg>
             </button> : null}
+            {canHide ? <button type="button" className="is-hide" aria-label="Hide for everyone…" title="Hide for everyone…" onClick={() => setNotice({ text: `Hide ${selectedNode.label} for everyone? It stops showing in search, recent topics and expansions.`, hideId: selectedNode.id })}>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6z" /><circle cx="12" cy="12" r="2.5" /><path d="M4 20L20 4" /></svg>
+            </button> : null}
           </div></div> : null}
         </div>
       </div> : <PublicGraphStart recent={recent} busy={Boolean(busy)} onOpen={(id) => openRequest({ id })} />}
@@ -321,6 +343,7 @@ export default function PublicGraph({ leading, request, reader, canExpandWithAI,
           <button type="button" onClick={() => controller.current?.abort()}>Cancel</button></div> : null}
         {notice ? <div className={`public-graph-notice${notice.error ? " is-error" : ""}`} role={notice.error ? "alert" : "status"}>{notice.text}
           {notice.noteId ? <button type="button" onClick={() => onOpenNote(notice.noteId!)}>Open</button> : null}
+          {notice.hideId ? <button type="button" className="is-danger" onClick={() => void hideTopic(notice.hideId!)}>Hide</button> : null}
           <button type="button" aria-label="Dismiss" title="Dismiss" onClick={() => setNotice(null)}>×</button></div> : null}
       </div> : null}
       {trail ? <button type="button" className="public-graph-trail-button" aria-expanded={trailOpen} onClick={() => setTrailOpen((open) => !open)}>
@@ -376,7 +399,7 @@ function PublicGraphSearch({ onPick }: { onPick(wanted: { id?: string; wikidataI
   const pick = (wanted: { id?: string; wikidataId?: string }) => { onPick(wanted); setOpen(false); setQuery(""); setResults(null); };
   const first = results?.shared[0] ? { id: results.shared[0].id } : results?.wikipedia[0] ? { wikidataId: results.wikipedia[0].wikidataId } : null;
   return <form className="public-graph-search" role="search" onSubmit={(event) => { event.preventDefault(); if (first) pick(first); }}>
-    <input type="search" value={query} placeholder="Explore any public topic…" aria-label="Explore any public topic" maxLength={120}
+    <input type="search" value={query} placeholder={narrowScreen() ? "Explore topics…" : "Explore any public topic…"} aria-label="Explore any public topic" maxLength={120}
       onChange={(event) => { setQuery(event.target.value); setOpen(true); }} onFocus={() => setOpen(true)}
       onKeyDown={(event) => { if (event.key === "Escape") { setOpen(false); event.currentTarget.blur(); } }} />
     {open && (results || error) ? <div className="public-graph-results">

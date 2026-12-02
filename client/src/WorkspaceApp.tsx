@@ -6053,6 +6053,18 @@ function WorkspaceAppContent({
     saveLastDocumentSheet(next);
   }
 
+  /** The public graph needs room: on an upright phone the document goes down to its peek, until a note is opened again. */
+  function lowerSheetForPublicGraph() {
+    if (sheetEdge !== "top" || shownSheet.mode !== "docked") return;
+    const width = sheetArea?.width ?? window.innerWidth;
+    const height = sheetArea?.height ?? window.innerHeight;
+    const peek = getDocumentSheetStops("top", width, height)[1];
+    if (shownSheet.size >= peek - 4) return;
+    const next: DocumentSheet = { mode: "docked", size: peek };
+    sheetRestRef.current = next;
+    setSheet(next);
+  }
+
   function handleExpandSheet() {
     const width = sheetArea?.width ?? window.innerWidth;
     const height = sheetArea?.height ?? window.innerHeight;
@@ -7984,6 +7996,7 @@ function WorkspaceAppContent({
                       aiOptions: { serviceId: state.defaultServiceId, modelId: state.defaultModelId, ai: activeConversation.ai },
                       onBillingRefresh: () => { void onRefreshBilling(); }, onAuthExpired }}
                     onSavePublicTopic={handleSavePublicTopic}
+                    onShowPublicSpace={showMapModal ? lowerSheetForPublicGraph : undefined}
                     onAddTopicConnections={handleAddTopicConnections}
                     onSavePrivateAnswer={handleSavePrivateAnswer}
                     onKeepExplored={handleKeepExplored}

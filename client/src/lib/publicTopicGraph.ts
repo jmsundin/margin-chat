@@ -58,6 +58,16 @@ export function closeChildren(scene: PublicTopicScene, parentId: string, source:
   return next;
 }
 
+/** Takes a topic off screen everywhere, with what hung from it; the root takes the whole graph with it. */
+export function dropTopic(scene: PublicTopicScene, id: string): PublicTopicScene {
+  if (id === scene.rootId) return emptyScene();
+  const next = { ...scene, open: { ...scene.open }, parentOf: { ...scene.parentOf }, relationOf: { ...scene.relationOf }, viaOf: { ...scene.viaOf }, nodes: { ...scene.nodes } };
+  removeSubtree(next, id);
+  for (const [parent, expansions] of Object.entries(next.open)) next.open[parent] = expansions.map((item) => ({ ...item, childIds: item.childIds.filter((child) => child !== id) }));
+  delete next.nodes[id];
+  return next;
+}
+
 function removeSubtree(scene: PublicTopicScene, id: string) {
   for (const expansion of scene.open[id] ?? []) {
     for (const child of expansion.childIds) if (scene.parentOf[child] === id) removeSubtree(scene, child);

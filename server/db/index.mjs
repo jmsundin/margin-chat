@@ -467,6 +467,7 @@ export function createAppDatabase(env, { schemaMode: requestedMode } = {}) {
     hasPublicGraphExpansion: (args) => withClient((client) => publicGraph.hasPublicGraphExpansion(client, args)),
     savePublicGraphExpansion: (args) => withClient((client) => publicGraph.savePublicGraphExpansion(client, args)),
     searchPublicGraphNodes: (args) => withClient((client) => publicGraph.searchPublicGraphNodes(client, args)),
+    listHiddenPublicGraphWikidataIds: (args) => withClient((client) => publicGraph.listHiddenPublicGraphWikidataIds(client, args)),
     listRecentPublicGraphExpansions: (args) => withClient((client) => publicGraph.listRecentPublicGraphExpansions(client, args)),
     setPublicGraphNodeHidden: (args) => withClient((client) => publicGraph.setPublicGraphNodeHidden(client, args)),
     recordPublicGraphTrail: (args) => withClient((client) => publicGraph.recordPublicGraphTrail(client, args)),
