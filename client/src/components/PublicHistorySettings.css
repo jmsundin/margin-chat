@@ -1,0 +1,20 @@
+/* Settings → History: public topics you explored, listed like a browser's history. */
+.settings-public-history { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.settings-public-history-note, .settings-public-history-empty { margin: 0; color: var(--muted); font-size: .88rem; line-height: 1.5; }
+.settings-public-history-search { box-sizing: border-box; width: 100%; max-width: 420px; height: 38px; padding: 0 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--ink); font: inherit; font-size: .9rem; }
+.settings-public-history-day h3 { margin: 4px 0 6px; font-size: .72rem; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.settings-public-history-day ul { margin: 0; padding: 0; list-style: none; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.settings-public-history-day li + li { border-top: 1px solid var(--line); }
+.settings-public-history-day button { display: grid; grid-template-columns: 4.5rem minmax(0, 1fr) auto; align-items: baseline; gap: 12px; width: 100%; min-height: 44px; padding: 8px 12px; border: 0; background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.settings-public-history-day button:hover:not(:disabled) { background: var(--accent-soft); }
+.settings-public-history-day button:disabled { cursor: default; }
+.settings-public-history-day time { color: var(--muted); font-size: .8rem; font-variant-numeric: tabular-nums; }
+.settings-public-history-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.settings-public-history-day small { color: var(--muted); font-size: .78rem; white-space: nowrap; }
+.settings-public-history-footer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: .85rem; }
+.settings-public-history-footer button { min-height: 40px; padding: 4px 12px; border: 1px solid var(--line); border-radius: 8px; background: none; color: var(--ink); font: inherit; cursor: pointer; }
+.settings-public-history-footer .is-danger { color: var(--danger, #c33); border-color: color-mix(in srgb, var(--danger, #c33) 50%, var(--line)); }
+@media (max-width: 640px) {
+  .settings-public-history-day button { grid-template-columns: 3.8rem minmax(0, 1fr); }
+  .settings-public-history-day small { grid-column: 2; white-space: normal; }
+}

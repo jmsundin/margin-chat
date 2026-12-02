@@ -941,7 +941,7 @@ function WorkspaceAppContent({
   const [documentLinkNotice, setDocumentLinkNotice] = useState<{ message: string; conversationId?: string; blockId?: string } | null>(null);
   const [uploadNotice, setUploadNotice] = useState<{ message: string; kind: "info" | "success" | "error" } | null>(null);
   const [jevEnabled, setJevEnabled] = useJevPreference(storageUserId);
-  const [profileModalOpen, setProfileModalOpen] = useState(() => ["account", "billing", "api-keys", "agents", "appearance", "voice", "storage", "updates"].includes(new URLSearchParams(window.location.search).get("settings") ?? ""));
+  const [profileModalOpen, setProfileModalOpen] = useState(() => ["account", "billing", "api-keys", "agents", "appearance", "voice", "storage", "history", "updates"].includes(new URLSearchParams(window.location.search).get("settings") ?? ""));
   const [historyImportOpen, setHistoryImportOpen] = useState(false);
   /** Help: the guides panel beside the workspace. */
   const [helpOpen, setHelpOpen] = useState(false);
@@ -959,7 +959,7 @@ function WorkspaceAppContent({
   }, [vault.ready, inExtension, storageUserId]);
   const [profileInitialTab, setProfileInitialTab] = useState<SettingsSection | null>(() => {
     const tab = new URLSearchParams(window.location.search).get("settings");
-    return tab === "account" || tab === "billing" || tab === "api-keys" || tab === "agents" || tab === "appearance" || tab === "voice" || tab === "storage" || tab === "updates" ? tab : null;
+    return tab === "account" || tab === "billing" || tab === "api-keys" || tab === "agents" || tab === "appearance" || tab === "voice" || tab === "storage" || tab === "history" || tab === "updates" ? tab : null;
   });
   const previousPendingChats = useRef(pendingConversationIds);
   /** Roadmap Explain and Dive deeper asks waiting for AI to finish writing in their step's document. */
@@ -6053,6 +6053,15 @@ function WorkspaceAppContent({
     saveLastDocumentSheet(next);
   }
 
+  /** A topic picked in Settings → History opens in the Public graph, with the map brought out to show it. */
+  const [publicTopicRequest, setPublicTopicRequest] = useState<{ id: string; requestId: number } | null>(null);
+  function handleOpenPublicTopic(node: { id: string }) {
+    setProfileSaveError(null);
+    setProfileModalOpen(false);
+    if (mainViewMode === "chat" && shownSheet.mode === "page") handleToggleDocumentMap();
+    setPublicTopicRequest((current) => ({ id: node.id, requestId: (current?.requestId ?? 0) + 1 }));
+  }
+
   /** The public graph needs room: on an upright phone the document goes down to its peek, until a note is opened again. */
   function lowerSheetForPublicGraph() {
     if (sheetEdge !== "top" || shownSheet.mode !== "docked") return;
@@ -7997,6 +8006,7 @@ function WorkspaceAppContent({
                       onBillingRefresh: () => { void onRefreshBilling(); }, onAuthExpired }}
                     onSavePublicTopic={handleSavePublicTopic}
                     onShowPublicSpace={showMapModal ? lowerSheetForPublicGraph : undefined}
+                    publicTopicRequest={publicTopicRequest}
                     onAddTopicConnections={handleAddTopicConnections}
                     onSavePrivateAnswer={handleSavePrivateAnswer}
                     onKeepExplored={handleKeepExplored}
@@ -8604,6 +8614,7 @@ function WorkspaceAppContent({
             onSetJevEnabled={setJevEnabled}
             vaultIndex={vault.storageMode === "server" ? vaultIndex : undefined}
             guest={guest}
+            onOpenPublicTopic={handleOpenPublicTopic}
           />
           </main>
         </div>

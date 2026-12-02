@@ -35,9 +35,8 @@ import { readExploreSource, writeExploreSource, type BrowseNode, type ExploreSou
 import ExploreSourceMenu from "./ExploreSourceMenu";
 import ExplorePublic from "./ExplorePublic";
 import PublicGraph, { MapSpaceSwitch, readMapSpace, writeMapSpace, type PublicGraphOpenRequest } from "./PublicGraph";
-import { accountPublicGraphTrail, localPublicGraphTrail, publicGraphNoteContent } from "../lib/publicGraphApi";
-import { useDesktopMode } from "../lib/desktopMode";
-import { GUEST_USER_ID } from "../lib/guestMode";
+import { publicGraphNoteContent } from "../lib/publicGraphApi";
+import { usePublicGraphTrail } from "../lib/usePublicGraphTrail";
 import WikipediaPane from "./WikipediaPane";
 import TopicDetailsPane, { topicDetailsQuestion } from "./TopicDetailsPane";
 import { isPassageNote, type PassageNote } from "../lib/wikipediaReader";
@@ -49,6 +48,8 @@ import "./KnowledgeGraphWorkspace.css";
 interface Props extends ConversationGraphViewProps {
   /** The Public space came on screen: on an upright phone the document sheet makes room for the graph. */
   onShowPublicSpace?: () => void;
+  /** Open this topic in the Public graph, such as one picked in Settings → History. */
+  publicTopicRequest?: { id: string; requestId: number } | null;
   /** Opens Settings → Features; offered at the end of the map's ⋯ menu. */
   onMoreFeatures?: () => void;
   onToggleSidebar?: () => void;
@@ -96,7 +97,7 @@ const errorMessage = (error: unknown, fallback: string) => error instanceof Erro
 const hostname = (url: string) => { try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return url; } };
 const editable = (target: EventTarget | null) => target instanceof HTMLElement && (target.isContentEditable || Boolean(target.closest("input, textarea, select, [contenteditable]:not([contenteditable='false'])")));
 
-export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSidebar, sidebarOpen, urlMapAIOptions, onSavePublicTopic, publicMapAccount, onCreateMapNote, onSetMapConnection, onRemoveMapNote, onUndoMapEdit, onDismissMapEdit, mapEditMessage, canUndoMapEdit, onAddChildNote, onExpandTopicWithAI, onCancelTopicExpansion, expandingTopicId, topicExpansionProgress, topicExpansionError, onDismissTopicExpansionError, onAddTopicConnections, onSavePrivateAnswer, onKeepExplored, onCreateExploreDocument, onOpenAskAI, paths: pathActions, pathRequest, onMoreFeatures, onShowAllRoadmaps, viewToggle, onShowPublicSpace, ...personalProps }: Props) {
+export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSidebar, sidebarOpen, urlMapAIOptions, onSavePublicTopic, publicMapAccount, onCreateMapNote, onSetMapConnection, onRemoveMapNote, onUndoMapEdit, onDismissMapEdit, mapEditMessage, canUndoMapEdit, onAddChildNote, onExpandTopicWithAI, onCancelTopicExpansion, expandingTopicId, topicExpansionProgress, topicExpansionError, onDismissTopicExpansionError, onAddTopicConnections, onSavePrivateAnswer, onKeepExplored, onCreateExploreDocument, onOpenAskAI, paths: pathActions, pathRequest, onMoreFeatures, onShowAllRoadmaps, viewToggle, onShowPublicSpace, publicTopicRequest, ...personalProps }: Props) {
   const mapTools = useFeature("mapTools");
   const [sourcesFor, setSourcesFor] = useState<string | "add" | null>(null);
   const [addedTopicId, setAddedTopicId] = useState<string | null>(null);
@@ -122,11 +123,13 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
   // The Public space: one shared graph of public topics, kept apart from your own map.
   const [publicSpace, setPublicSpace] = useState(readMapSpace);
   const [publicRequest, setPublicRequest] = useState<PublicGraphOpenRequest | null>(null);
-  // Your own trail through it: kept with your account, or on this device on /try and in the desktop app's local mode,
-  // which reach the shared graph without an account.
-  const desktopMode = useDesktopMode();
-  const publicAccountId = publicMapAccount?.userId && publicMapAccount.userId !== GUEST_USER_ID && desktopMode !== "local" ? publicMapAccount.userId : null;
-  const publicTrail = useMemo(() => publicAccountId ? accountPublicGraphTrail() : localPublicGraphTrail(), [publicAccountId]);
+  // Your history in it (Settings → History): kept with your account, or on this device on /try and in local mode.
+  const { trail: publicTrail, accountId: publicAccountId } = usePublicGraphTrail(publicMapAccount?.userId);
+  useEffect(() => {
+    if (!publicTopicRequest) return;
+    openPublic({ id: publicTopicRequest.id });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [publicTopicRequest]);
   const showPublicRef = useRef(onShowPublicSpace);
   showPublicRef.current = onShowPublicSpace;
   useEffect(() => { if (isVisible && publicSpace) showPublicRef.current?.(); }, [isVisible, publicSpace]);
