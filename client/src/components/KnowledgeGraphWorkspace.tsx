@@ -137,11 +137,14 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
     setPublicSpace(space === "public"); writeMapSpace(space);
     if (space === "public") { setExploring(false); setTopicWalk(null); setSidePane(null); }
   }
-  function openPublic(wanted: { wikidataId?: string; id?: string; query?: string }) {
+  function openPublic(wanted: { wikidataId?: string; id?: string; query?: string; expand?: "ai" }) {
     chooseSpace("public");
     setPublicRequest({ ...wanted, requestId: ++counter.current });
   }
-  const openPublicTopic = (topic: { id: string; label: string }) => /^Q[1-9]\d*$/u.test(topic.id) ? openPublic({ wikidataId: topic.id }) : openPublic({ query: topic.label });
+  const openPublicTopic = (topic: { id: string; label: string }, via?: "wikipedia" | "ai") => {
+    const expand = via === "ai" ? "ai" as const : undefined;
+    if (/^Q[1-9]\d*$/u.test(topic.id)) openPublic({ wikidataId: topic.id, expand }); else openPublic({ query: topic.label, expand });
+  };
   const busyRef = useRef<typeof busy>(null);
   const sectionRef = useRef<HTMLElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -590,6 +593,8 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
     </button>
   </div> : null;
   const spaceSwitch = <MapSpaceSwitch space={publicSpace ? "public" : "notes"} onChange={chooseSpace} />;
+  // Learn keeps Explore's row on a phone: My notes | Public, then Learn | Explore, in the same place.
+  const learnLeading = <>{spaceSwitch}<MapModeSwitch mode={mapMode} onChange={chooseMapMode} /></>;
   const addActions = <>
     <button type="button" className="knowledge-map-explore-button" title="Explore any topic in a scratch map that stays out of your workspace"
       onClick={() => { setExploringFrom(undefined); setExploring(true); setSelectedPreview(null); setHistoryOpen(false); setSourcesFor(null); setConnectingId(null); }}>
@@ -675,7 +680,7 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
     {expandingTopicId ? <div className="map-workspace-notice" role="status" aria-live="polite"><span>{topicExpansionProgress || "Building an AI subgraph…"} · {conversations[expandingTopicId]?.title}</span><button type="button" onClick={onCancelTopicExpansion}>Cancel expansion</button></div> : null}
     {topicExpansionError ? <div className="map-workspace-notice is-error" role="alert"><span>{topicExpansionError.message}</span>{conversations[topicExpansionError.conversationId] ? <button type="button" disabled={Boolean(expandingTopicId)} onClick={() => onExpandTopicWithAI?.(topicExpansionError.conversationId)}>Retry AI expansion</button> : null}<button type="button" onClick={onDismissTopicExpansionError}>Dismiss</button></div> : null}
     <div className={`knowledge-map-panel${exploring || publicSpace ? " is-exploring" : ""}`} ref={panelRef}>
-      {publicSpace && !exploring ? <PublicGraph leading={<>{sidebarToggle}{sidebarToggle ? viewToggle : null}{spaceSwitch}</>} request={publicRequest}
+      {publicSpace && !exploring ? <PublicGraph leading={<>{sidebarToggle}{sidebarToggle ? viewToggle : null}{spaceSwitch}</>} onAskAI={onOpenAskAI} request={publicRequest}
         reader={readerPane} canExpandWithAI={Boolean(publicAccountId && publicMapAccount?.canAsk)} signedIn={Boolean(publicAccountId)} canHide={Boolean(publicAccountId && publicMapAccount?.isAdmin)}
         noteFor={(label) => noteFor(label)}
         onAddToVault={(node) => {
@@ -717,7 +722,7 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
         renderNodeMenuActions={renderMenuActions} connectingConversationId={connectingId}
         toolbarLeading={<>{sidebarToggle}{sidebarToggle ? viewToggle : null}{spaceSwitch}{pathActions ? <MapModeSwitch mode={mapMode} onChange={chooseMapMode} /> : null}</>}
         exploreLeading={<>{spaceSwitch}{pathActions ? <MapModeSwitch mode={mapMode} onChange={chooseMapMode} /> : null}</>}
-        exploreSearch={<ExploreTopicSearch canAsk={Boolean(publicActions.ask)} onAskAI={onOpenAskAI} onPick={(topic) => openPublicTopic(topic)} />}
+        exploreSearch={<ExploreTopicSearch canAsk={Boolean(publicActions.ask)} onAskAI={onOpenAskAI} onPick={(topic, via) => openPublicTopic(topic, via)} />}
         renderExploreOverlay={topicWalk ? (leading) => <AroundRings start={topicWalk} leading={leading} onAskAI={onOpenAskAI} titleOf={(id) => conversations[id]?.title?.trim() || "Untitled"}
           textOf={(id) => conversations[id] ? getCurrentDocumentText(conversations[id]).slice(0, 20000) : ""}
           notesAbout={notesAbout} actions={publicActions} reader={readerPane}
@@ -748,14 +753,14 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
         if ("error" in made) { setPathMessage(made.error); return; }
         setPicking(null); setActivePath(made.id);
       }} /> : null}
-      {!exploring && !picking && !activePath && learnEmpty && pathActions ? <MapCourseEmpty switcher={<MapModeSwitch mode={mapMode} onChange={chooseMapMode} />} onNew={() => { setLearnEmpty(false); startPicking(); }}
+      {!publicSpace && !exploring && !picking && !activePath && learnEmpty && pathActions ? <MapCourseEmpty switcher={learnLeading} onNew={() => { setLearnEmpty(false); startPicking(); }}
         onDraft={(goal) => {
           const made = pathActions.onDraftPath(goal);
           if ("error" in made) return made.error;
           setLearnEmpty(false); setActivePath(made.id); return null;
         }} /> : null}
-      {!exploring && !picking && activePath && pathActions ? <>
-        {pathLayout === "list" ? <MapRoadmapCourse switcher={<MapModeSwitch mode={mapMode} onChange={chooseMapMode} />} path={coursePath ?? activePath} conversations={conversations} currentDocId={mapSelection}
+      {!publicSpace && !exploring && !picking && activePath && pathActions ? <>
+        {pathLayout === "list" ? <MapRoadmapCourse switcher={learnLeading} path={coursePath ?? activePath} conversations={conversations} currentDocId={mapSelection}
           drafting={activePathDrafting ? { label: draftingLabel(pathActions.progress[activePath.id], coursePath ?? activePath), onStop: () => pathActions.onStopDraft(activePath.id) } : null}
           stepStrip={(() => {
             const step = activePath.steps.find((item) => item.docId === mapSelection && !item.drafting);
@@ -780,6 +785,7 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
           onGoIn={(id) => setActivePath(id, [...pathTrail, activePath.id])}
           onGoTo={(id) => { const index = pathTrail.indexOf(id); setActivePath(id, index >= 0 ? pathTrail.slice(0, index) : []); }}
           onClose={() => setActivePath(null)} /> : null}
+        {pathLayout === "map" ? <div className="map-path-leading" data-graph-ui="true">{learnLeading}</div> : null}
         <MapPathBar path={activePath} conversations={conversations} currentDocId={mapSelection} actions={pathActions} message={pathMessage} inCourse={pathLayout === "list"}
           stepHidden={stepHiddenFor === mapSelection} onHideStep={() => setStepHiddenFor(mapSelection)}
           trail={pathTrail.flatMap((id) => pathSummaries.filter((item) => item.id === id))}

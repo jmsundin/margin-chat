@@ -4,13 +4,14 @@ import {
   type PublicGraphNode, type PublicGraphSearchResult, type PublicGraphSource, type PublicGraphTopic, type PublicGraphTrail,
 } from "../lib/publicGraphApi";
 import { closeChildren, dropTopic, emptyScene, isOpen, layoutScene, onScreen, openChildren, pathTo, sceneEdges, startScene, treeChildren, type PublicTopicScene } from "../lib/publicTopicGraph";
+import "./ExploreLibrary.css";
 import "./PublicGraph.css";
 
 const ROOT_KEY = "margin-chat:public-graph-root";
 const readRoot = () => { try { return window.localStorage.getItem(ROOT_KEY); } catch { return null; } };
 const writeRoot = (id: string) => { try { window.localStorage.setItem(ROOT_KEY, id); } catch { /* Only a convenience. */ } };
 
-export interface PublicGraphOpenRequest { wikidataId?: string; id?: string; query?: string; requestId: number }
+export interface PublicGraphOpenRequest { wikidataId?: string; id?: string; query?: string; expand?: PublicGraphSource; requestId: number }
 
 const SPACE_KEY = "margin-chat:map-space";
 export function readMapSpace(): boolean { try { return window.localStorage.getItem(SPACE_KEY) === "public"; } catch { return false; } }
@@ -25,9 +26,6 @@ export function MapSpaceSwitch({ space, onChange }: { space: "notes" | "public";
 }
 export type PublicGraphStep = { node: PublicGraphNode; action: "open" | "expand" | "save"; source?: PublicGraphSource };
 
-/** A phone keeps the Public header to one row, so the search box is short. */
-const narrowScreen = () => typeof window !== "undefined" && Boolean(window.matchMedia?.("(max-width: 640px)").matches);
-
 const SOURCE_NAMES: Record<PublicGraphSource, string> = { wikipedia: "Wikipedia", wikidata: "Wikidata", ai: "AI" };
 type Camera = { x: number; y: number; k: number };
 
@@ -36,8 +34,10 @@ type Camera = { x: number; y: number; k: number };
  * of actions: add it to your vault, expand it from Wikipedia, Wikidata or AI into the topics
  * around it, or read it. Nothing here is drawn on your own map.
  */
-export default function PublicGraph({ leading, request, reader, canExpandWithAI, signedIn, canHide = false, noteFor, onAddToVault, onOpenNote, onRead, trail }: {
+export default function PublicGraph({ leading, onAskAI, request, reader, canExpandWithAI, signedIn, canHide = false, noteFor, onAddToVault, onOpenNote, onRead, trail }: {
   leading?: ReactNode;
+  /** The ✦ AI button beside the search: opens Ask AI with what was typed, as in Explore. */
+  onAskAI?: (query: string) => void;
   request?: PublicGraphOpenRequest | null;
   /** A pane beside the graph, such as a Wikipedia article. */
   reader?: ReactNode;
@@ -102,17 +102,20 @@ export default function PublicGraph({ leading, request, reader, canExpandWithAI,
     stepRef.current?.({ node: topic.node, action: "open" });
   }, [remember]);
 
-  const openRequest = useCallback((wanted: { wikidataId?: string; id?: string; query?: string }) => {
+  /** A topic to expand once it is on screen, such as "Explore … with AI" from the search. */
+  const [pendingExpand, setPendingExpand] = useState<{ id: string; source: PublicGraphSource } | null>(null);
+  const openRequest = useCallback((wanted: { wikidataId?: string; id?: string; query?: string; expand?: PublicGraphSource }) => {
     void run(wanted.id ?? wanted.wikidataId ?? "", wanted.query ? `Finding “${wanted.query}”…` : "Opening the topic…", async (signal) => {
       if (wanted.query && !wanted.id && !wanted.wikidataId) {
         // Words from elsewhere (a map search, an AI topic): open the best public match.
         const found = await searchPublicGraph(wanted.query.slice(0, 120), signal);
         const best = found.shared[0] ? { id: found.shared[0].id } : found.wikipedia[0] ? { wikidataId: found.wikipedia[0].wikidataId } : null;
         if (!best) throw new Error(`No public topic matches “${wanted.query}”.`);
-        wanted = best;
+        wanted = { ...best, expand: wanted.expand };
       }
       const topic = wanted.id ? await readPublicGraphTopic(wanted.id, signal) : await openPublicGraphTopic(wanted.wikidataId!, signal);
       startFrom(topic);
+      if (wanted.expand) setPendingExpand({ id: topic.node.id, source: wanted.expand });
     });
   }, [run, startFrom]);
 
@@ -148,6 +151,13 @@ export default function PublicGraph({ leading, request, reader, canExpandWithAI,
     const abort = new AbortController();
     readPublicGraphTopic(id, abort.signal).then(remember, () => undefined);
   }
+
+  useEffect(() => {
+    if (!pendingExpand || busy || scene.rootId !== pendingExpand.id || !details[pendingExpand.id]) return;
+    setPendingExpand(null);
+    if (!isOpen(scene, pendingExpand.id, pendingExpand.source)) toggleSource(pendingExpand.id, pendingExpand.source);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingExpand, busy, scene, details]);
 
   function toggleSource(id: string, source: PublicGraphSource) {
     if (isOpen(scene, id, source)) { setScene((current) => closeChildren(current, id, source)); return; }
@@ -269,7 +279,7 @@ export default function PublicGraph({ leading, request, reader, canExpandWithAI,
     <div className="public-graph-main">
       <header className="public-graph-header">
         {leading}
-        <PublicGraphSearch onPick={(wanted) => openRequest(wanted)} />
+        <PublicGraphSearch onPick={(wanted) => openRequest(wanted)} canExpandWithAI={canExpandWithAI} signedIn={signedIn} onAskAI={onAskAI} />
       </header>
       {path.length > 1 ? <nav className="public-graph-path" aria-label="Path">
         {path.map((id, index) => <span key={id}>{index ? <span aria-hidden="true">›</span> : null}
@@ -364,34 +374,75 @@ function PublicGraphStart({ recent, busy, onOpen }: { recent: PublicGraphNode[] 
   </div>;
 }
 
-function PublicGraphSearch({ onPick }: { onPick(wanted: { id?: string; wikidataId?: string }): void }) {
+/**
+ * "Explore any public topic…", laid out like Explore's search in My notes: one box with ✦ AI beside it, and
+ * below it AI (open the closest topic and have AI expand it), topics already in the shared graph, and Wikipedia.
+ */
+function PublicGraphSearch({ onPick, canExpandWithAI, signedIn, onAskAI }: {
+  onPick(wanted: { id?: string; wikidataId?: string; query?: string; expand?: PublicGraphSource }): void;
+  canExpandWithAI: boolean;
+  signedIn: boolean;
+  onAskAI?: (query: string) => void;
+}) {
   const [query, setQuery] = useState("");
-  const [results, setResults] = useState<PublicGraphSearchResult | null>(null);
+  const [results, setResults] = useState<(PublicGraphSearchResult & { query: string }) | null>(null);
   const [error, setError] = useState("");
+  const [searching, setSearching] = useState(false);
   const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLFormElement>(null);
   useEffect(() => {
     const text = query.trim();
     if (text.length < 2) { setResults(null); setError(""); return; }
     const abort = new AbortController();
     const timer = window.setTimeout(() => {
-      searchPublicGraph(text, abort.signal).then((found) => { setResults(found); setError(""); },
-        (failure) => { if (!abort.signal.aborted) setError(failure instanceof Error ? failure.message : "Search failed."); });
+      setSearching(true);
+      searchPublicGraph(text, abort.signal).then((found) => { setResults({ ...found, query: text }); setError(""); },
+        (failure) => { if (!abort.signal.aborted) setError(failure instanceof Error ? failure.message : "Search failed."); })
+        .finally(() => { if (!abort.signal.aborted) setSearching(false); });
     }, 250);
     return () => { window.clearTimeout(timer); abort.abort(); };
   }, [query]);
-  const pick = (wanted: { id?: string; wikidataId?: string }) => { onPick(wanted); setOpen(false); setQuery(""); setResults(null); };
+  useEffect(() => {
+    if (!open) return;
+    const away = (event: PointerEvent) => { if (!ref.current?.contains(event.target as Node)) setOpen(false); };
+    document.addEventListener("pointerdown", away, true);
+    return () => document.removeEventListener("pointerdown", away, true);
+  }, [open]);
+  const pick = (wanted: { id?: string; wikidataId?: string; query?: string; expand?: PublicGraphSource }) => { onPick(wanted); setOpen(false); setQuery(""); setResults(null); };
+  const typed = query.trim();
   const first = results?.shared[0] ? { id: results.shared[0].id } : results?.wikipedia[0] ? { wikidataId: results.wikipedia[0].wikidataId } : null;
-  return <form className="public-graph-search" role="search" onSubmit={(event) => { event.preventDefault(); if (first) pick(first); }}>
-    <input type="search" value={query} placeholder={narrowScreen() ? "Explore topics…" : "Explore any public topic…"} aria-label="Explore any public topic" maxLength={120}
+  const askAi = () => { if (canExpandWithAI && typed.length >= 2) pick({ ...(first ?? { query: typed }), expand: "ai" }); };
+  return <form ref={ref} className={`explore-topic-search public-graph-search${onAskAI ? " has-ai" : ""}`} role="search" onSubmit={(event) => { event.preventDefault(); if (first) pick(first); }}>
+    <input type="search" value={query} placeholder="Explore any public topic…" aria-label="Explore any public topic" maxLength={120} enterKeyHint="search"
       onChange={(event) => { setQuery(event.target.value); setOpen(true); }} onFocus={() => setOpen(true)}
-      onKeyDown={(event) => { if (event.key === "Escape") { setOpen(false); event.currentTarget.blur(); } }} />
-    {open && (results || error) ? <div className="public-graph-results">
-      {error ? <p role="alert">{error}</p> : null}
-      {results?.shared.length ? <><h3>In the public graph</h3>{results.shared.map((node) => <button type="button" key={node.id} onClick={() => pick({ id: node.id })}>
-        <span className={`public-graph-dot is-${node.source}`} aria-hidden="true" /><span>{node.label}<small>{node.description}</small></span></button>)}</> : null}
-      {results?.wikipedia.length ? <><h3>Wikipedia</h3>{results.wikipedia.map((item) => <button type="button" key={item.wikidataId} onClick={() => pick({ wikidataId: item.wikidataId })}>
-        <span className="public-graph-dot is-wikipedia" aria-hidden="true" /><span>{item.label}<small>{item.description}</small></span></button>)}</> : null}
-      {results && !results.shared.length && !results.wikipedia.length ? <p>No public topics match.</p> : null}
+      onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); if (query) setQuery(""); else { setOpen(false); event.currentTarget.blur(); } } }} />
+    {onAskAI ? <button type="button" className="explore-topic-ai" aria-label="Ask AI" title="Ask AI"
+      onClick={() => { const question = typed; setQuery(""); setResults(null); setOpen(false); onAskAI(question); }}>
+      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3ZM18.5 15.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8.8-2.2Z" /></svg>
+      <span>AI</span>
+    </button> : null}
+    {open && typed.length >= 2 ? <div className="explore-topic-results public-graph-results" role="listbox" aria-label="Public topics">
+      <section className="is-ai" aria-label="AI">
+        <h3><span className="explore-topic-badge is-ai" aria-hidden="true">✦</span>AI</h3>
+        <button type="button" role="option" aria-selected={false} disabled={!canExpandWithAI} onClick={askAi}
+          title={canExpandWithAI ? "Opens the closest topic and asks AI for its sub-topics. Uses AI credit." : undefined}>
+          <strong>Explore “{typed}” with AI</strong>
+          <small>{canExpandWithAI ? "Sub-topics from AI, each one opens further. Uses AI credit." : signedIn ? "Needs a membership with AI turned on." : "Sign in to explore with AI."}</small>
+        </button>
+      </section>
+      {results?.shared.length ? <section className="is-shared" aria-label="In the public graph">
+        <h3><span className="explore-topic-badge is-shared" aria-hidden="true">●</span>In the public graph</h3>
+        {results.shared.map((node) => <button type="button" role="option" aria-selected={false} key={node.id} onClick={() => pick({ id: node.id })}>
+          <strong>{node.label}</strong>{node.description ? <small>{node.description}</small> : null}</button>)}
+      </section> : null}
+      <section className="is-wikipedia" aria-label="Wikipedia">
+        <h3><span className="explore-topic-badge is-wikipedia" aria-hidden="true">W</span>Wikipedia</h3>
+        {results?.wikipedia.map((item) => <button type="button" role="option" aria-selected={false} key={item.wikidataId} onClick={() => pick({ wikidataId: item.wikidataId })}>
+          <strong>{item.label}</strong>{item.description ? <small>{item.description}</small> : null}</button>)}
+        {error ? <p role="alert">{error}</p> : null}
+        {!error && (searching || !results || results.query !== typed) && !results?.wikipedia.length ? <p role="status">Searching…</p> : null}
+        {!error && !searching && results?.query === typed && !results.wikipedia.length && !results.shared.length ? <p role="status">No public topic matches.</p> : null}
+      </section>
     </div> : null}
   </form>;
 }
