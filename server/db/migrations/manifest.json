@@ -190,6 +190,11 @@
       "id": "0038_document_history",
       "file": "0038_document_history.sql",
       "transaction": true
+    },
+    {
+      "id": "0039_public_graph",
+      "file": "0039_public_graph.sql",
+      "transaction": true
     }
   ]
 }

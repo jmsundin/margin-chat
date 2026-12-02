@@ -1,4 +1,7 @@
 import VaultPanel from "./VaultPanel";
+import PublicHistorySettings from "./PublicHistorySettings";
+import type { PublicGraphNode } from "../lib/publicGraphApi";
+import { usePublicGraphTrail } from "../lib/usePublicGraphTrail";
 import AgentConnectionsPanel from "./AgentConnectionsPanel";
 import BillingDashboard from "./BillingDashboard";
 import PasswordChangeForm from "./PasswordChangeForm";
@@ -26,7 +29,7 @@ import type { LocalDirectoryStatus } from "../lib/workspaceStorage";
 import { requestEmailVerification, type StateUploadProgress } from "../lib/api";
 import { switchDesktopMode, useDesktopMode } from "../lib/desktopMode";
 
-export type SettingsSection = "features" | "account" | "billing" | "api-keys" | "agents" | "appearance" | "voice" | "storage" | "updates";
+export type SettingsSection = "features" | "account" | "billing" | "api-keys" | "agents" | "appearance" | "voice" | "storage" | "history" | "updates";
 
 interface SettingsPageProps {
   /** The section to open; null or left out opens the section list on phones and Account on computers. */
@@ -73,6 +76,8 @@ interface SettingsPageProps {
   vaultIndex?: VaultPassageIndex;
   /** The free trial: no account, so only the settings that work in this browser. */
   guest?: boolean;
+  /** Opens a topic from History in the Public graph. */
+  onOpenPublicTopic?: (node: PublicGraphNode) => void;
 }
 
 const SECTIONS: Array<{ id: SettingsSection; label: string; description: string; keywords: string }> = [
@@ -84,6 +89,7 @@ const SECTIONS: Array<{ id: SettingsSection; label: string; description: string;
   { id: "appearance", label: "Editor & look", description: "Theme, the page and how the AI joins in.", keywords: "theme dark light editor live preview quiet page simple minimal toolbar focus" },
   { id: "voice", label: "Voice typing", description: "Talk instead of typing in any text field.", keywords: "dictation mic microphone hold space talk speech" },
   { id: "storage", label: "Vault & storage", description: "Where your Markdown files live and how they sync.", keywords: "markdown vault folder cloud sync download upload files storage deleted backup" },
+  { id: "history", label: "History", description: "Public topics you explored, newest first. Only you can see it.", keywords: "history trail browsing public graph topics visited explored wikipedia wikidata clear" },
   { id: "updates", label: "Updates", description: "Your version, and the newest one.", keywords: "update upgrade latest new version check restart install release about" },
 ];
 
@@ -119,6 +125,7 @@ const SECTION_ICONS: Record<SettingsSection, string> = {
   appearance: "M4 20h4L19 9l-4-4L4 16ZM13 7l4 4",
   voice: "M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3ZM5 11a7 7 0 0 0 14 0M12 18v3",
   storage: "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z",
+  history: "M3 12a9 9 0 1 0 2.6-6.4M3 4v5h5M12 7v5l3.5 2",
   updates: "M20 12a8 8 0 1 1-2.3-5.6M20 4v5h-5M12 8v5l3 2",
 };
 
@@ -230,6 +237,7 @@ export default function SettingsPage({
   onSetJevEnabled,
   vaultIndex,
   guest = false,
+  onOpenPublicTopic,
 }: SettingsPageProps) {
   const displayNameInputRef = useRef<HTMLInputElement>(null);
   const profileBodyRef = useRef<HTMLDivElement>(null);
@@ -256,6 +264,7 @@ export default function SettingsPage({
   // Phones show the section list until a section is picked; computers always show one section.
   const local = user.billing.accessKind === "local";
   const desktopMode = useDesktopMode();
+  const { trail: publicTrail, accountId: publicTrailAccount } = usePublicGraphTrail(user.id);
   const hiddenSection = (section: SettingsSection) => (guest && GUEST_HIDDEN_SECTIONS.has(section)) || (local && LOCAL_HIDDEN_SECTIONS.has(section))
     || (section === "voice" && !voiceAvailable);
   const activeTab: SettingsSection = selectedTab && !hiddenSection(selectedTab) ? selectedTab : "features";
@@ -748,6 +757,8 @@ export default function SettingsPage({
             {activeTab === "voice" ? <VoiceTypingSettings /> : null}
 
             {activeTab === "updates" ? <UpdateSettings /> : null}
+
+            {activeTab === "history" ? <PublicHistorySettings trail={publicTrail} signedIn={Boolean(publicTrailAccount)} onOpenTopic={onOpenPublicTopic} /> : null}
 
             {activeTab === "storage" ? (
               <div className="profile-storage-section">

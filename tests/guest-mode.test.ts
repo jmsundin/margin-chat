@@ -81,3 +81,25 @@ test("long prompts are cut from the middle so the request at the end survives", 
   expect(fitted.endsWith("User request: summarize")).toBe(true);
   expect(guestChatPrompt({ messages: [] })).toBe("");
 });
+
+test("the shared public graph reaches the server without a cookie, while the visitor's own trail stays in the browser", async () => {
+  const calls: { input: string; init?: RequestInit }[] = [];
+  const original = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    calls.push({ input: String(input), init });
+    return new Response(JSON.stringify({ topics: [] }), { status: 200, headers: { "Content-Type": "application/json" } });
+  }) as typeof fetch;
+  try {
+    const transport = createGuestTransport({ api: null });
+    expect((await transport.fetch("/api/public-graph/recent", { credentials: "same-origin" })).ok).toBe(true);
+    await transport.fetch("/api/public-graph/topics/abc/expand", { method: "POST", credentials: "same-origin", body: "{}" });
+    expect(calls.map((call) => [call.input, call.init?.credentials])).toEqual([["/api/public-graph/recent", "omit"], ["/api/public-graph/topics/abc/expand", "omit"]]);
+    for (const path of ["/api/public-graph/trail", "/api/public-graph/topics/abc/hide"]) expect((await transport.fetch(path, { method: "POST" })).status).toBe(403);
+    expect(calls).toHaveLength(2);
+  } finally {
+    globalThis.fetch = original;
+  }
+  const { isSharedPublicGraphPath } = await import("../desktop/localMode.mjs");
+  expect(["/api/public-graph/search", "/api/public-graph/topics/x/expand"].every(isSharedPublicGraphPath)).toBe(true);
+  expect(["/api/public-graph/trail", "/api/public-graph/topics/x/hide", "/api/vault", "/api/public-map/ask"].some(isSharedPublicGraphPath)).toBe(false);
+});
