@@ -9,16 +9,18 @@ const EDGE = 8;
  * the right edge of a phone would otherwise run off it. Only panels the page lays out on their own (absolute
  * or fixed) are moved.
  */
-export function keepPanelOnScreen(details: HTMLDetailsElement, viewportWidth = window.innerWidth) {
-  for (const panel of Array.from(details.children)) {
-    if (!(panel instanceof HTMLElement) || panel.tagName === "SUMMARY") continue;
+export function keepPanelOnScreen(details: HTMLDetailsElement, viewportWidth?: number) {
+  const view = details.ownerDocument.defaultView;
+  const width = viewportWidth ?? view?.innerWidth ?? 0;
+  for (const panel of Array.from(details.children) as HTMLElement[]) {
+    if (panel.tagName === "SUMMARY" || !panel.style) continue;
     panel.style.translate = "";
-    if (!details.open) continue;
-    const position = window.getComputedStyle(panel).position;
+    if (!details.open || !view || !width) continue;
+    const position = view.getComputedStyle(panel).position;
     if (position !== "absolute" && position !== "fixed") continue;
     const box = panel.getBoundingClientRect();
     if (!box.width) continue;
-    const overRight = box.right - (viewportWidth - EDGE);
+    const overRight = box.right - (width - EDGE);
     const overLeft = EDGE - box.left;
     const shift = overRight > 0 ? -Math.min(overRight, Math.max(0, box.left - EDGE)) : overLeft > 0 ? overLeft : 0;
     if (shift) panel.style.translate = `${Math.round(shift)}px 0`;

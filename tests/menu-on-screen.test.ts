@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
 import { Window } from "happy-dom";
 
+// A window of its own: nothing is put on globalThis, so the tests that run after this file still see Bun, not a browser.
 const window = new Window({ width: 390, height: 844 });
-Object.assign(globalThis, { window, document: window.document, HTMLElement: window.HTMLElement, HTMLDetailsElement: window.HTMLDetailsElement });
 const { keepPanelOnScreen } = await import("../client/src/components/DismissibleDetails");
 
 function menu(left: number, width: number, position = "absolute") {
