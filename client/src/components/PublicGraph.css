@@ -90,3 +90,8 @@
 /* The search borrows Explore's look (ExploreLibrary.css); topics already in the shared graph get their own badge. */
 .public-graph-search .explore-topic-badge.is-shared { color: var(--accent); font-size: 9px; }
 .public-graph-search .explore-topic-results p { margin: 6px 10px; color: var(--muted); font-size: 13px; }
+/* Zoomed out (a phone fits a grown topic at down to 0.55x), labels would shrink to about 7px.
+   They keep at least 11px on screen, with a little more width so two lines still hold a name. */
+.public-graph-world { --pg-k: 1; }
+.public-graph-node { width: max(128px, calc(96px / var(--pg-k))); }
+.public-graph-label { font-size: max(.82rem, calc(11px / var(--pg-k))); }
