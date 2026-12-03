@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode, type CSSProperties } from "react";
 import {
   expandPublicGraphTopic, hidePublicGraphTopic, openPublicGraphTopic, readPublicGraphTopic, recentPublicGraphTopics, searchPublicGraph,
   type PublicGraphNode, type PublicGraphSearchResult, type PublicGraphSource, type PublicGraphTopic, type PublicGraphTrail,
@@ -265,10 +265,12 @@ export default function PublicGraph({ leading, onAskAI, request, reader, canExpa
     const ids = [selected, ...treeChildren(scene, selected)];
     const points = ids.map((id) => positions[id]).filter(Boolean);
     const box = stageRef.current?.getBoundingClientRect();
-    const minX = Math.min(...points.map((p) => p.x)) - 70, maxX = Math.max(...points.map((p) => p.x)) + 70;
-    const minY = Math.min(...points.map((p) => p.y)) - 40, maxY = Math.max(...points.map((p) => p.y)) + 50;
-    const k = box ? Math.max(0.55, Math.min(1, (box.width - 24) / (maxX - minX), (box.height - 24) / (maxY - minY))) : 1;
-    centerOn({ x: (minX + maxX) / 2, y: (minY + maxY) / 2 }, k);
+    const minX = Math.min(...points.map((p) => p.x)), maxX = Math.max(...points.map((p) => p.x));
+    const minY = Math.min(...points.map((p) => p.y)), maxY = Math.max(...points.map((p) => p.y));
+    // Labels keep a readable size on screen however far this zooms out (PublicGraph.css), so the
+    // room they need is in screen pixels: about 60 to each side of a dot, 30 above, 50 below.
+    const k = box ? Math.max(0.35, Math.min(1, (box.width - 120) / Math.max(1, maxX - minX), (box.height - 80) / Math.max(1, maxY - minY))) : 1;
+    centerOn({ x: (minX + maxX) / 2, y: (minY + maxY) / 2 + 10 / k }, k);
   }, [selected, positions, scene, busy, centerOn]);
 
   const selectedNode = selected && onScreen(scene, selected) ? scene.nodes[selected] : null;
@@ -290,7 +292,7 @@ export default function PublicGraph({ leading, onAskAI, request, reader, canExpa
       {scene.rootId ? <div ref={stageRef} className={`public-graph-stage${dragging ? " is-dragging" : ""}`}
         onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}
         onKeyDown={(event) => { if (event.key === "Escape") setActionsOpen(false); }}>
-        <div className="public-graph-world" style={{ transform: `translate(${camera.x}px, ${camera.y}px) scale(${camera.k})` }}>
+        <div className="public-graph-world" style={{ transform: `translate(${camera.x}px, ${camera.y}px) scale(${camera.k})`, "--pg-k": camera.k } as CSSProperties}>
           <svg className="public-graph-edges" aria-hidden="true" overflow="visible" width="1" height="1">
             {edges.map((edge) => {
               const a = positions[edge.from], b = positions[edge.to];
