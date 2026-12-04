@@ -37,7 +37,7 @@ const lineHashes = { type: "array", items: { type: "string" }, description: "The
 export const BLAME_TOOL_DEFINITION = {
   name: "get_document_blame",
   title: "Who wrote each line",
-  description: "Show who wrote each line of a document or note: the user, Margin Chat's AI, a connected app, an import, or Unknown. Lines by the user or Unknown can't be changed with update_document. Call this (or read_document with include_authorship) before drafting an update.",
+  description: "Show who wrote each line of a document or note: the user, Margin Chat's AI, a connected app, an import, text the user pasted from the clipboard (Pasted), or Unknown. Lines by the user or Unknown can't be changed with update_document; Pasted lines can. Call this (or read_document with include_authorship) before drafting an update.",
   inputSchema: {
     type: "object",
     properties: {
@@ -54,7 +54,7 @@ export const UPDATE_TOOL_DEFINITION = {
   name: "update_document",
   title: "Update document",
   description: [
-    "Edit lines of a document or note in the user's Margin Chat vault that the user didn't write, such as text an AI or another app added.",
+    "Edit lines of a document or note in the user's Margin Chat vault that the user didn't write, such as text an AI or another app added, or text the user pasted from elsewhere (author Pasted).",
     "Workflow: read_document with include_authorship (or get_document_blame) → change only lines not by the user → update_document with the revision and line hashes you read.",
     "Lines the user wrote can't be changed, moved or deleted: if any operation touches one, nothing is applied and the error lists those lines. You may insert new lines between theirs, or add a suggestion as a new block.",
     "Chats, PDFs and uploaded files can't be updated. No titles, frontmatter, renames or deletions.",
@@ -168,7 +168,7 @@ export function createAuthorshipTools({ userId, vault, database, actor = null, q
     }
     const summary = summarizeBlocks(loaded.blocks);
     return { revision_id: loaded.revision, agent_edit: loaded.file.agentEdit,
-      authorship: { humanLines: summary.humanLines, unknownLines: summary.unknownLines, totalLines: summary.totalLines },
+      authorship: { humanLines: summary.humanLines, pasteLines: summary.pasteLines, unknownLines: summary.unknownLines, totalLines: summary.totalLines },
       blocks, ...(truncated ? { authorship_truncated: true } : {}) };
   }
 

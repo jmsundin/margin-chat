@@ -30,6 +30,7 @@
 .authorship-by-ai { --authorship-color:#8b6fd6; }
 .authorship-by-agent { --authorship-color:#e07a5f; }
 .authorship-by-import { --authorship-color:#4f8fc0; }
+.authorship-by-paste { --authorship-color:#c08a2e; }
 .authorship-by-system, .authorship-by-unknown { --authorship-color:var(--muted); }
 .rich-document-content > .authorship-blame.authorship-by-unknown::before { background:repeating-linear-gradient(to bottom, var(--muted) 0 4px, transparent 4px 7px); }
 

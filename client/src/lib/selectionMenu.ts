@@ -3,6 +3,7 @@
  * This holds the clipboard actions it offers and the per-platform tricks that keep the
  * system menu out of the way while the app owns the selection.
  */
+import { noteCopiedHere } from "./pastedLines";
 
 /** Text whose selections open the app's selection bar. */
 export const APP_SELECTION_SELECTOR = ".rich-document-editor, [data-message-bubble='true'], [data-selection-source='standalone-note'], .vault-pdf-page .textLayer";
@@ -103,6 +104,13 @@ export function hideNativeSelectionMenu(): () => void {
  * Copy the selection the way the system menu would, keeping rich text where the editor provides it.
  * `fallback` is copied when the selection is in a frame the app can't read, such as an HTML page.
  */
+/** Text copied out of a document editor and pasted back is the member's own, not "Pasted" (see pastedLines). */
+function noteIfInEditor(range: Range) {
+  const node = range.commonAncestorContainer;
+  const element = node instanceof Element ? node : node.parentElement;
+  if (element?.closest(".cm-editor, .ProseMirror")) noteCopiedHere(range.toString());
+}
+
 export async function copySelection(fallback?: string): Promise<boolean> {
   const range = appSelection();
   if (!range) {
@@ -110,7 +118,7 @@ export async function copySelection(fallback?: string): Promise<boolean> {
     try { await navigator.clipboard.writeText(fallback); return true; } catch { return false; }
   }
   try { if (document.execCommand("copy")) return true; } catch { /* fall back to the async clipboard */ }
-  try { await navigator.clipboard.writeText(range.toString()); return true; } catch { return false; }
+  try { await navigator.clipboard.writeText(range.toString()); noteIfInEditor(range); return true; } catch { return false; }
 }
 
 export async function cutSelection(): Promise<boolean> {
@@ -118,7 +126,7 @@ export async function cutSelection(): Promise<boolean> {
   const range = appSelection();
   if (!host || !range) return false;
   try { if (document.execCommand("cut")) return true; } catch { /* fall back below */ }
-  try { await navigator.clipboard.writeText(range.toString()); } catch { return false; }
+  try { await navigator.clipboard.writeText(range.toString()); noteIfInEditor(range); } catch { return false; }
   return document.execCommand("delete");
 }
 

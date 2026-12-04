@@ -36,7 +36,7 @@ const WRITE_NOTE = [
   "To turn a course, certification path or syllabus you have read into a study roadmap, send its outline to create_roadmap; read_roadmap and add_to_roadmap read and extend one.",
   "An HTML page the user plays in the vault (a game or tool) and the scripts beside it are code: read them with read_page_file and change them in place with edit_page_file, which keeps the version it replaces.",
 ].join(" ");
-const AUTHOR_FILTERS = ["any", "mine", "not-mine", "ai", "agent", "import"];
+const AUTHOR_FILTERS = ["any", "mine", "not-mine", "ai", "agent", "import", "paste"];
 
 const hash = (value) => createHash("sha256").update(value).digest("hex");
 
@@ -70,7 +70,7 @@ const CHATGPT_TOOLS = [
 function withAuthorship(name, parameters) {
   if (name === "search_vault") {
     return { ...parameters, properties: { ...parameters.properties, author: { type: "string", enum: AUTHOR_FILTERS,
-      description: "Optional: only documents with lines by the user (mine), with none (not-mine), or with lines by Margin Chat's AI, a connected app or an import. Default any." } } };
+      description: "Optional: only documents with lines by the user (mine), with none (not-mine), or with lines by Margin Chat's AI, a connected app, an import or pasted from the clipboard (paste). Default any." } } };
   }
   if (name === "read_document") {
     return { ...parameters, properties: { ...parameters.properties, include_authorship: { type: "boolean",

@@ -22,6 +22,31 @@ const digest = (value) => createHash("sha256").update(value).digest("hex");
 
 export const ownerActor = (userId) => ({ type: "human", id: String(userId), label: "You" });
 
+const LINE_HASH = /^[a-f0-9]{64}$/u;
+const MAX_PASTED_DOCUMENTS = 500;
+const MAX_PASTED_LINES = 2000;
+
+/**
+ * The app's report of lines the member pasted from the clipboard, as sent with
+ * a save: `{ [document id]: [sha256 of each pasted line] }`. Anything else is
+ * dropped, which leaves those lines the member's (protected), never less.
+ */
+export function readPastedLines(value) {
+  const pasted = new Map();
+  if (!value || typeof value !== "object" || Array.isArray(value)) return pasted;
+  let lines = 0;
+  for (const [documentId, hashes] of Object.entries(value).slice(0, MAX_PASTED_DOCUMENTS)) {
+    if (!documentId || documentId.length > 200 || !Array.isArray(hashes)) continue;
+    const set = new Set();
+    for (const hash of hashes) {
+      if (lines >= MAX_PASTED_LINES) break;
+      if (typeof hash === "string" && LINE_HASH.test(hash)) { set.add(hash); lines += 1; }
+    }
+    if (set.size) pasted.set(documentId, set);
+  }
+  return pasted;
+}
+
 // How long to wait, in turn, for a parent sidecar another server is still writing.
 const PARENT_WAITS = [150, 300, 600];
 
@@ -134,7 +159,8 @@ export function createProvenanceStore({ storage, prefix, database, readFile }) {
       const parsed = previous ? documentLines(path, previous.bytes.toString("utf8")) : null;
       if (parsed?.documentId === file.documentId) parent = inferBlocks(parsed, `inferred:${baseRevision}`, owner);
     }
-    const blocks = forwardBlocks({ parentBlocks: parent, file, revisionKey, authorFor: context.authorFor ?? appAuthorFor(owner) });
+    const blocks = forwardBlocks({ parentBlocks: parent, file, revisionKey,
+      authorFor: context.authorFor ?? appAuthorFor(owner, context.pasted?.get(file.documentId) ?? null) });
     const sidecar = {
       schema: SIDECAR_SCHEMA, documentId: file.documentId, path, revisionId: revision, revisionKey,
       parentRevisionId, parentRevisionKey, vaultRevision,

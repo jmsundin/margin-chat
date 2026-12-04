@@ -10,6 +10,7 @@ import { createPortal } from "react-dom";
 import { getDocumentBlockAuthorship, type DocumentBlock } from "@margin-chat/workspace-contracts";
 import type { RichDocumentAuthorship, RichDocumentEditorProps, RichDocumentRect, RichDocumentSelection } from "./RichDocumentEditor";
 import { describeAge, describeRun } from "../lib/documentAuthorship";
+import { notePaste, watchEditorCopies } from "../lib/pastedLines";
 import { renderObsidianMarkdownToHtml } from "../lib/markdown";
 import { codeLineBreak, getMarkdownBackspaceEdit, getMarkdownEnterEdit } from "../lib/markdownEditing";
 import { formatDocumentDateTime } from "../lib/documentDateTime";
@@ -1327,6 +1328,7 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
   }
 
   useLayoutEffect(() => {
+    watchEditorCopies();
     const host = hostRef.current!;
     const { text, layout } = layoutBlocks(visibleBlocks);
     const proxy = handlers;
@@ -1447,7 +1449,16 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
         }),
         EditorView.updateListener.of((update) => {
           const external = update.transactions.some((tr) => tr.annotation(externalSync));
-          if (update.docChanged && !external) proxy.current.commit(update);
+          if (update.docChanged && !external) {
+            // Pasted lines are credited to "Pasted" rather than to the member when the save is recorded.
+            for (const tr of update.transactions) {
+              if (!tr.isUserEvent("input.paste")) continue;
+              const inserted: string[] = [];
+              tr.changes.iterChanges((_fromA, _toA, _fromB, _toB, text) => { if (text.length) inserted.push(text.toString()); });
+              if (inserted.length) void notePaste(latest.current.conversationId, inserted.join("\n"));
+            }
+            proxy.current.commit(update);
+          }
           if (update.docChanged && update.transactions.some((tr) => tr.isUserEvent("input") || tr.isUserEvent("delete"))) {
             typing.current = true;
             clearTimeout(typingTimer.current);
