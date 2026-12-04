@@ -12,6 +12,8 @@ import "./MapPaths.css";
 export interface MapPathActions {
   /** A new path through these documents, in order; returns its id, or an error. */
   onCreatePath(title: string, docIds: string[]): { id: string } | { error: string };
+  /** A new roadmap with several stages (a public roadmap added to the vault), carrying over progress by document id. */
+  onCreateCourse?(title: string, stages: { title: string; docIds: string[]; optional: string[] }[], statuses?: Record<string, RoadmapStatus>): { id: string } | { error: string };
   /** A new path note that AI drafts from a goal or a link; returns its id, or an error. */
   onDraftPath(goal: string): { id: string } | { error: string };
   /** Ask AI to change a path as the user describes (add, remove, reorder, rename steps); returns why it couldn't start, or null. */
@@ -39,7 +41,9 @@ const PathIcon = () => <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5
  * The roadmap's name in Learn's header, as a menu: switch to another roadmap, see them all, change this
  * one with AI, or start one. It names the roadmap on screen, so it never reads as a switch left on.
  */
-export function MapPathsMenu({ paths, activeId, nameShownElsewhere = false, onPick, onNew, onDraft, onRevise, onShowAll }: {
+export function MapPathsMenu({ paths, activeId, nameShownElsewhere = false, onPick, onNew, onDraft, onRevise, onShowAll, publicTopics = false }: {
+  /** Public roadmaps: lessons are public topics, and drafts come from a goal (no links). */
+  publicTopics?: boolean;
   paths: MapPathSummary[];
   activeId: string | null;
   /** The roadmap's name is already on screen (Learn's header), so the button just says Roadmaps. */
@@ -81,19 +85,19 @@ export function MapPathsMenu({ paths, activeId, nameShownElsewhere = false, onPi
         if (reason) { setError(reason); return; }
         setGoal(""); close(event.currentTarget);
       }}>
-        <label htmlFor="map-paths-goal">What do you want to learn? A goal, or a link to a roadmap or article.</label>
-        <input id="map-paths-goal" autoFocus value={goal} onChange={(event) => setGoal(event.target.value)} placeholder="Lower my ApoB, or https://roadmap.sh/…" />
-        <small>{link ? "AI reads the page and builds a path from it, reusing notes you have." : "AI builds a path from your notes, and adds notes for what's missing."}</small>
+        <label htmlFor="map-paths-goal">{publicTopics ? "What do you want to learn?" : "What do you want to learn? A goal, or a link to a roadmap or article."}</label>
+        <input id="map-paths-goal" autoFocus maxLength={publicTopics ? 300 : undefined} value={goal} onChange={(event) => setGoal(event.target.value)} placeholder={publicTopics ? "How vaccines train the immune system" : "Lower my ApoB, or https://roadmap.sh/…"} />
+        <small>{publicTopics ? "AI builds a roadmap of public topics. Everyone exploring Public can see it." : link ? "AI reads the page and builds a path from it, reusing notes you have." : "AI builds a path from your notes, and adds notes for what's missing."}</small>
         {error ? <p role="alert">{error}</p> : null}
         <div><button type="submit" disabled={!goal.trim()}>Draft roadmap</button><button type="button" onClick={() => { setDrafting(false); setError(null); }}>Back</button></div>
       </form> : <>
         {paths.length ? paths.map((path) => <button key={path.id} type="button" role="menuitemradio" aria-checked={path.id === activeId}
           onClick={(event) => { close(event.currentTarget); onPick(path.id === activeId ? null : path.id); }}>
           <PathIcon /><span>{path.name}</span><em>{path.finished}/{path.total}</em>
-        </button>) : <p className="map-paths-empty">A roadmap is a path through your notes: steps in order, with what each needs first.</p>}
+        </button>) : <p className="map-paths-empty">{publicTopics ? "No one has made a roadmap in Public yet." : "A roadmap is a path through your notes: steps in order, with what each needs first."}</p>}
         <hr />
         {onShowAll ? <button type="button" role="menuitem" onClick={(event) => { close(event.currentTarget); onShowAll(); }}>All roadmaps</button> : null}
-        <button type="button" role="menuitem" onClick={(event) => { close(event.currentTarget); onNew(); }}>+ New roadmap: click notes in order</button>
+        <button type="button" role="menuitem" onClick={(event) => { close(event.currentTarget); onNew(); }}>{publicTopics ? "+ New roadmap: tap topics in order" : "+ New roadmap: click notes in order"}</button>
         {active && onRevise ? <button type="button" role="menuitem" onClick={() => { setGoal(""); setDrafting("change"); }}>✦ Change this roadmap with AI…</button> : null}
         <button type="button" role="menuitem" onClick={() => { setGoal(""); setDrafting("new"); }}>✦ Draft a roadmap with AI…</button>
       </>}
@@ -185,13 +189,16 @@ export function MapPathPicker({ context, ids, picked, onToggle }: { context: Map
   </div>;
 }
 
-export function MapPathPickBanner({ count, onCancel, onDone }: { count: number; onCancel(): void; onDone(title: string): void }) {
+export function MapPathPickBanner({ count, onCancel, onDone, topics = false, minimum = 1, busy = false }: { count: number; onCancel(): void; onDone(title: string): void;
+  /** Picking public topics (Public's Explore) rather than your notes. */
+  topics?: boolean; minimum?: number; busy?: boolean }) {
   const [title, setTitle] = useState("");
-  return <form className="map-path-pick-banner" data-graph-ui="true" onSubmit={(event) => { event.preventDefault(); if (count) onDone(title.trim() || "New path"); }}>
-    <span>{count ? `${count} step${count === 1 ? "" : "s"}. Click more notes, or click one again to take it out.` : "Click notes in the order you want to learn them."}</span>
-    <input aria-label="Path name" placeholder="Name the path" value={title} onChange={(event) => setTitle(event.target.value)} />
+  const things = topics ? "topics" : "notes";
+  return <form className="map-path-pick-banner" data-graph-ui="true" onSubmit={(event) => { event.preventDefault(); if (count >= minimum && !busy) onDone(title.trim() || (topics ? "" : "New path")); }}>
+    <span>{count ? `${count} step${count === 1 ? "" : "s"}. ${topics ? "Tap" : "Click"} more ${things}, or ${topics ? "tap" : "click"} one again to take it out.` : `${topics ? "Tap" : "Click"} ${things} in the order you want to learn them.`}</span>
+    <input aria-label={topics ? "Roadmap name" : "Path name"} placeholder={topics ? "Name the roadmap" : "Name the path"} maxLength={topics ? 120 : undefined} value={title} onChange={(event) => setTitle(event.target.value)} />
     <button type="button" onClick={onCancel}>Cancel</button>
-    <button type="submit" className="is-primary" disabled={!count}>Make path</button>
+    <button type="submit" className="is-primary" disabled={count < minimum || busy}>{topics ? "Make roadmap" : "Make path"}</button>
   </form>;
 }
 

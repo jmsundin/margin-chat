@@ -207,3 +207,106 @@ export async function readPublicGraphTrail(client, { userId, limit = 200 }) {
 export async function clearPublicGraphTrail(client, { userId }) {
   await client.query("delete from marginchat_public_graph_trail where user_id = $1", [userId]);
 }
+
+/*
+ * Public roadmaps: ordered courses through public topics that everyone sees.
+ * `stages` is [{ title, steps: [{ nodeId, optional }] }]; nothing records who made one.
+ */
+
+const roadmapColumns = "id, title, made_by, stages, step_count, hidden, created_at";
+
+function mapRoadmap(row) {
+  const stages = typeof row.stages === "string" ? JSON.parse(row.stages) : row.stages;
+  return {
+    id: row.id, title: row.title, madeBy: row.made_by, stages: Array.isArray(stages) ? stages : [],
+    stepCount: Number(row.step_count), hidden: row.hidden === true, createdAt: iso(row.created_at),
+  };
+}
+
+/** Public topics by id, leaving out hidden ones unless asked. */
+export async function readPublicGraphNodes(client, { ids, includeHidden = false }) {
+  const unique = [...new Set(ids.filter((id) => typeof id === "string"))].slice(0, 200);
+  if (!unique.length) return [];
+  const result = await client.query(
+    `select ${nodeColumns} from marginchat_public_graph_nodes where id = any($1::uuid[]) ${includeHidden ? "" : "and hidden = false"}`,
+    [unique],
+  );
+  return result.rows.map((row) => mapNode(row));
+}
+
+/**
+ * Saves a roadmap. Each step names a topic already in the graph (`nodeId`) or a topic to add
+ * (`node`, as for an expansion), so an AI draft and its new topics are saved together.
+ */
+export async function savePublicGraphRoadmap(client, { title, madeBy, stages }) {
+  await client.query("begin");
+  try {
+    const saved = [];
+    const seen = new Set();
+    for (const stage of stages) {
+      const steps = [];
+      for (const step of stage.steps) {
+        const nodeId = step.nodeId ?? (await upsertNode(client, step.node)).id;
+        if (seen.has(nodeId)) continue;
+        seen.add(nodeId);
+        steps.push({ nodeId, optional: step.optional === true });
+      }
+      if (steps.length) saved.push({ title: stage.title, steps });
+    }
+    const count = saved.reduce((sum, stage) => sum + stage.steps.length, 0);
+    const result = await client.query(
+      `insert into marginchat_public_graph_roadmaps (id, title, made_by, stages, step_count)
+       values ($1, $2, $3, $4::jsonb, $5) returning ${roadmapColumns}`,
+      [randomUUID(), title, madeBy, JSON.stringify(saved), count],
+    );
+    await client.query("commit");
+    return mapRoadmap(result.rows[0]);
+  } catch (error) {
+    await client.query("rollback").catch(() => {});
+    throw error;
+  }
+}
+
+export async function readPublicGraphRoadmap(client, { id, includeHidden = false }) {
+  const result = await client.query(`select ${roadmapColumns} from marginchat_public_graph_roadmaps where id = $1`, [id]);
+  if (!result.rowCount) return null;
+  const roadmap = mapRoadmap(result.rows[0]);
+  if (roadmap.hidden && !includeHidden) return null;
+  return roadmap;
+}
+
+/** Roadmaps made in Public, newest first. */
+export async function listPublicGraphRoadmaps(client, { limit = 60 }) {
+  const result = await client.query(
+    `select ${roadmapColumns} from marginchat_public_graph_roadmaps where hidden = false order by created_at desc limit $1`,
+    [limit],
+  );
+  return result.rows.map((row) => mapRoadmap(row));
+}
+
+export async function setPublicGraphRoadmapHidden(client, { id, hidden }) {
+  const result = await client.query(
+    `update marginchat_public_graph_roadmaps set hidden = $2 where id = $1 returning ${roadmapColumns}`,
+    [id, hidden],
+  );
+  return result.rowCount ? mapRoadmap(result.rows[0]) : null;
+}
+
+/** A topic's kept summary and AI lesson, or null when neither was made yet. */
+export async function readPublicGraphLesson(client, { nodeId }) {
+  const result = await client.query("select summary, body, updated_at from marginchat_public_graph_lessons where node_id = $1", [nodeId]);
+  return result.rowCount ? { summary: result.rows[0].summary ?? "", body: result.rows[0].body ?? "", updatedAt: iso(result.rows[0].updated_at) } : null;
+}
+
+/** Keeps a summary or a lesson. A lesson is written once: a second one never replaces the first. */
+export async function savePublicGraphLesson(client, { nodeId, summary, body }) {
+  await client.query(
+    `insert into marginchat_public_graph_lessons (node_id, summary, body) values ($1, $2, $3)
+     on conflict (node_id) do update
+       set summary = case when marginchat_public_graph_lessons.summary = '' then excluded.summary else marginchat_public_graph_lessons.summary end,
+           body = case when marginchat_public_graph_lessons.body = '' then excluded.body else marginchat_public_graph_lessons.body end,
+           updated_at = now()`,
+    [nodeId, summary ?? "", body ?? ""],
+  );
+  return readPublicGraphLesson(client, { nodeId });
+}

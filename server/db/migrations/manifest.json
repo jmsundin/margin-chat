@@ -195,6 +195,11 @@
       "id": "0039_public_graph",
       "file": "0039_public_graph.sql",
       "transaction": true
+    },
+    {
+      "id": "0040_public_roadmaps",
+      "file": "0040_public_roadmaps.sql",
+      "transaction": true
     }
   ]
 }

@@ -688,6 +688,22 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
           return id ? { id } : { error: "That note could not be made. Try again." };
         }}
         trail={publicTrail}
+        roadmaps={pathActions ? { onAddRoadmap: pathActions.onCreateCourse && onCreateExploreDocument ? (view, progress) => {
+          // Each lesson becomes a note (or reuses the note already made from it), then one roadmap through them, stage by stage.
+          const nodes = new Map(view.nodes.map((node) => [node.id, node]));
+          const docOf = new Map<string, string>();
+          for (const stage of view.roadmap.stages) for (const step of stage.steps) {
+            const node = nodes.get(step.nodeId);
+            if (!node || docOf.has(node.id)) continue;
+            const id = noteFor(node.label) ?? onCreateExploreDocument({ title: node.label.slice(0, 200), content: publicGraphNoteContent(node) });
+            if (id) docOf.set(node.id, id);
+          }
+          const stages = view.roadmap.stages.map((stage) => ({ title: stage.title,
+            docIds: stage.steps.flatMap((step) => docOf.get(step.nodeId) ?? []),
+            optional: stage.steps.filter((step) => step.optional).flatMap((step) => docOf.get(step.nodeId) ?? []) }));
+          const statuses = Object.fromEntries(Object.entries(progress).flatMap(([nodeId, status]) => docOf.has(nodeId) ? [[docOf.get(nodeId)!, status]] : []));
+          return pathActions.onCreateCourse!(view.roadmap.title, stages, statuses);
+        } : null } : undefined}
         onOpenNote={(id) => personalProps.onOpenConversation(id)} onRead={setReaderTitle} /> : null}
       {exploring ? <TopicExplorer workspaceKey={personalProps.workspaceKey ?? "workspace"} account={publicMapAccount} savedTopics={savedTopics} mapTitles={mapTitles}
         startTitle={exploringFrom}

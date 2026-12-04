@@ -5,6 +5,8 @@ import { createRequestAbortScope, writeChatStreamEvent } from "./chat.mjs";
 export const PUBLIC_GRAPH_ROUTES = [
   "publicGraphSearch", "publicGraphRecent", "publicGraphOpen", "publicGraphNode", "publicGraphExpand", "publicGraphHide",
   "publicGraphTrailRead", "publicGraphTrailRecord", "publicGraphTrailClear",
+  "publicGraphRoadmaps", "publicGraphRoadmapCreate", "publicGraphRoadmapDraft", "publicGraphRoadmap", "publicGraphRoadmapHide",
+  "publicGraphLesson", "publicGraphLessonWrite",
 ];
 
 // The same for everyone, so a short shared cache is fine; signed-in requests stay private.
@@ -38,7 +40,35 @@ export async function handlePublicGraphRequest({ route, request, response, url, 
     sendJson(response, 200, await publicGraph.clearTrail({ user }), noStore);
     return;
   }
+  if (route.id === "publicGraphRoadmaps") {
+    sendJson(response, 200, await publicGraph.listRoadmaps(), shared(user));
+    return;
+  }
+  if (route.id === "publicGraphRoadmap") {
+    sendJson(response, 200, await publicGraph.readRoadmap({ id: route.params.id, user }), user?.role === "admin" ? noStore : shared(user));
+    return;
+  }
+  if (route.id === "publicGraphLesson") {
+    sendJson(response, 200, await publicGraph.readLesson({ id: route.params.id, address }), shared(user));
+    return;
+  }
   requireWorkspaceJson(request, workspaceCredential);
+  if (route.id === "publicGraphRoadmapCreate") {
+    sendJson(response, 200, await publicGraph.createRoadmap({ payload: await readJsonBody(request, 8192), address }), noStore);
+    return;
+  }
+  if (route.id === "publicGraphRoadmapHide") {
+    sendJson(response, 200, await publicGraph.setRoadmapHidden({ id: route.params.id, payload: await readJsonBody(request, 2048), user }), noStore);
+    return;
+  }
+  if (route.id === "publicGraphRoadmapDraft") {
+    await streamResult(request, response, (payload, signal, onProgress) => publicGraph.draftRoadmap({ payload, user, address, signal, onProgress }), "roadmap");
+    return;
+  }
+  if (route.id === "publicGraphLessonWrite") {
+    await streamResult(request, response, (_payload, signal, onProgress) => publicGraph.writeLesson({ id: route.params.id, user, signal, onProgress }), "lesson");
+    return;
+  }
   if (route.id === "publicGraphOpen") {
     sendJson(response, 200, await publicGraph.openTopic({ payload: await readJsonBody(request, 2048), address }), noStore);
     return;
@@ -52,6 +82,11 @@ export async function handlePublicGraphRequest({ route, request, response, url, 
     return;
   }
   // Expanding streams progress, then the topic with its new children.
+  await streamResult(request, response, (payload, signal, onProgress) => publicGraph.expand({ id: route.params.id, payload, user, address, signal, onProgress }), "topic");
+}
+
+/** AI or Wikipedia work streams progress lines, then one "done" line carrying the result under `key`. */
+async function streamResult(request, response, work, key) {
   const scope = createRequestAbortScope(request, response);
   const startStream = () => {
     if (response.headersSent) return;
@@ -60,12 +95,12 @@ export async function handlePublicGraphRequest({ route, request, response, url, 
   };
   try {
     const payload = await readJsonBody(request, 2048);
-    const result = await publicGraph.expand({ id: route.params.id, payload, user, address, signal: scope.signal, onProgress(message) {
+    const result = await work(payload, scope.signal, (message) => {
       scope.signal.throwIfAborted();
       startStream(); writeChatStreamEvent(response, { type: "progress", message });
-    } });
+    });
     scope.signal.throwIfAborted();
-    startStream(); writeChatStreamEvent(response, { type: "done", topic: result });
+    startStream(); writeChatStreamEvent(response, { type: "done", [key]: result });
     response.end();
   } catch (error) {
     if (!scope.signal.aborted) throw error;

@@ -40,7 +40,7 @@ export interface PublicGraphSearchResult {
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
-const record = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === "object" && !Array.isArray(value);
+export const record = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === "object" && !Array.isArray(value);
 const isSource = (value: unknown): value is PublicGraphSource => PUBLIC_GRAPH_SOURCES.includes(value as PublicGraphSource);
 
 export function isPublicGraphNode(value: unknown): value is PublicGraphNode {
@@ -54,20 +54,20 @@ export function isPublicGraphTopic(value: unknown): value is PublicGraphTopic {
     && Array.isArray(value.parents) && value.parents.every(edge) && Array.isArray(value.expanded) && value.expanded.every(isSource);
 }
 
-async function failure(response: Response, fallback: string) {
+export async function failure(response: Response, fallback: string) {
   let message = fallback;
   try { const body = await response.json(); if (record(body) && typeof body.error === "string") message = body.error.slice(0, 500); } catch { /* Keep the fallback. */ }
   return new ApiError(response.status, message);
 }
 
-async function readJson<T>(response: Response, accept: (value: unknown) => value is T, fallback: string): Promise<T> {
+export async function readJson<T>(response: Response, accept: (value: unknown) => value is T, fallback: string): Promise<T> {
   if (!response.ok) throw await failure(response, fallback);
   const value: unknown = await response.json().catch(() => null);
   if (!accept(value)) throw new Error(fallback);
   return value;
 }
 
-const jsonHeaders = { "Content-Type": "application/json", Accept: "application/json" };
+export const jsonHeaders = { "Content-Type": "application/json", Accept: "application/json" };
 
 export async function searchPublicGraph(query: string, signal?: AbortSignal): Promise<PublicGraphSearchResult> {
   const response = await apiFetch(`/api/public-graph/search?q=${encodeURIComponent(query)}`, { credentials: "same-origin", signal });
@@ -98,20 +98,25 @@ export async function expandPublicGraphTopic(id: string, source: PublicGraphSour
   const response = await apiFetch(`/api/public-graph/topics/${encodeURIComponent(id)}/expand`, {
     method: "POST", credentials: "same-origin", signal, headers: { "Content-Type": "application/json", Accept: "application/x-ndjson" }, body: JSON.stringify({ source }),
   });
-  if (!response.ok) throw await failure(response, "That topic could not be expanded. Try again.");
+  return readStreamed(response, "topic", isPublicGraphTopic, onProgress, "That topic could not be expanded. Try again.");
+}
+
+/** Reads streamed work: progress lines, then one "done" line carrying the result under `key`. */
+export async function readStreamed<T>(response: Response, key: string, accept: (value: unknown) => value is T, onProgress: ((message: string) => void) | undefined, fallback: string): Promise<T> {
+  if (!response.ok) throw await failure(response, fallback);
   const text = await response.text();
-  let topic: PublicGraphTopic | null = null;
+  let result: T | null = null;
   for (const line of text.split("\n")) {
     if (!line.trim()) continue;
     let event: unknown;
-    try { event = JSON.parse(line); } catch { throw new Error("The expansion could not be read. Try again."); }
+    try { event = JSON.parse(line); } catch { throw new Error("The answer could not be read. Try again."); }
     if (!record(event)) continue;
-    if (event.type === "error") throw new ApiError(typeof event.statusCode === "number" ? event.statusCode : 502, typeof event.error === "string" ? event.error.slice(0, 500) : "Expanding failed. Try again.");
+    if (event.type === "error") throw new ApiError(typeof event.statusCode === "number" ? event.statusCode : 502, typeof event.error === "string" ? event.error.slice(0, 500) : fallback);
     if (event.type === "progress" && typeof event.message === "string") onProgress?.(event.message.slice(0, 200));
-    if (event.type === "done" && isPublicGraphTopic(event.topic)) topic = event.topic;
+    if (event.type === "done" && accept(event[key])) result = event[key] as T;
   }
-  if (!topic) throw new Error("The connection ended before the expansion finished. Try again.");
-  return topic;
+  if (!result) throw new Error("The connection ended before it finished. Try again.");
+  return result;
 }
 
 /** Admin only: hides a topic from everyone's search, recent topics and expansions. */
