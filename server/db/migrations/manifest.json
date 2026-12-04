@@ -197,8 +197,13 @@
       "transaction": true
     },
     {
-      "id": "0040_pasted_line_authorship",
-      "file": "0040_pasted_line_authorship.sql",
+      "id": "0040_public_roadmaps",
+      "file": "0040_public_roadmaps.sql",
+      "transaction": true
+    },
+    {
+      "id": "0041_pasted_line_authorship",
+      "file": "0041_pasted_line_authorship.sql",
       "transaction": true
     }
   ]

@@ -73,7 +73,11 @@ export function layoutCourse(path: MapPath, width: number): CourseLayout {
 const finished = (step: MapPathStep) => step.status === "done" || step.status === "skipped";
 
 /** Learn: the active roadmap filling the map pane as a course. Any lesson opens; nothing is locked. */
-export function MapRoadmapCourse({ path, trail, conversations, currentDocId, stepStrip, drafting, titleMenu, switcher, onOpen, onOpenStage, onGoIn, onGoTo, onClose }: {
+export function MapRoadmapCourse({ path, trail, conversations, currentDocId, stepStrip, drafting, titleMenu, switcher, headActions, legend = true, onOpen, onOpenStage, onGoIn, onGoTo, onClose }: {
+  /** More buttons in the header, before ×, such as Public's "Add to my vault". */
+  headActions?: ReactNode;
+  /** The Done / Learning / Optional key; Public leaves out "Has its own roadmap". */
+  legend?: boolean;
   path: MapPath;
   trail: MapPathSummary[];
   conversations: Record<string, Conversation>;
@@ -140,12 +144,13 @@ export function MapRoadmapCourse({ path, trail, conversations, currentDocId, ste
       </span>
       <span className="map-course-meter" aria-hidden="true"><span style={{ width: `${percent}%` }} /></span>
       <span className="map-course-count">{path.finished} of {path.total} done</span>
+      {headActions}
       {onClose ? <button type="button" className="map-course-close" aria-label="Turn the roadmap off" title="Turn the roadmap off" onClick={onClose}>×</button> : null}
       {drafting ? <span className="map-course-drafting" role="status" aria-live="polite">
         <span className="map-course-spinner" aria-hidden="true" /><span>{drafting.label}</span>
         <button type="button" onClick={drafting.onStop}>Stop</button>
       </span> : null}
-      {stepStrip ? <div className="map-course-step">{stepStrip}</div> : drafting ? null : <span className="map-course-legend" aria-hidden="true"><i className="is-done" />Done<i className="is-learning" />Learning<i className="is-optional" />Optional<span>↘ Has its own roadmap</span></span>}
+      {stepStrip ? <div className="map-course-step">{stepStrip}</div> : drafting ? null : <span className="map-course-legend" aria-hidden="true"><i className="is-done" />Done<i className="is-learning" />Learning<i className="is-optional" />Optional{legend ? <span>↘ Has its own roadmap</span> : null}</span>}
     </div>
     {path.steps.length ? <div className="map-course-board" style={{ height: layout.height }}>
       <svg className="map-course-lines" width={layout.width} height={layout.height} aria-hidden="true">

@@ -137,7 +137,19 @@ export function createPublicGraphSources({ fetchImpl = globalThis.fetch, timeout
     }).filter(Boolean), topic).slice(0, MAX_CHILDREN);
   }
 
-  return { searchWikipedia, describeTopic, resolveTitles, wikipediaChildren, wikidataChildren };
+  /** The opening sentences of a topic's English Wikipedia article, as plain text ("" when it has none). */
+  async function summarize(topic, signal) {
+    if (!topic?.label) return "";
+    const data = await wikipedia({ titles: topic.label, prop: "extracts", exintro: "1", explaintext: "1", exsentences: "4", redirects: "1" }, signal);
+    const page = Array.isArray(data?.query?.pages) ? data.query.pages.find(record) : null;
+    if (!page || page.missing) return "";
+    const extract = text(page.extract, 2000);
+    if (extract.length <= 1000) return extract;
+    const cut = extract.slice(0, 1000);
+    return `${cut.slice(0, Math.max(cut.lastIndexOf(". ") + 1, 600))}`.trim();
+  }
+
+  return { searchWikipedia, describeTopic, resolveTitles, wikipediaChildren, wikidataChildren, summarize };
 }
 
 /** Article links in reading order, with templates, references and reference sections removed. */

@@ -1,0 +1,53 @@
+/* Learn in the Public space: the course fills the pane under Public's header, a lesson opens beside it. */
+.public-learn { position: relative; display: flex; flex: 1 1 0%; min-height: 0; min-width: 0; container-type: inline-size; container-name: public-learn; }
+.public-learn-course { position: relative; flex: 1 1 0%; min-width: 0; --map-header-bottom: 0px; }
+.public-learn .map-course { z-index: 1; }
+.public-learn-status { z-index: 8; }
+
+.public-learn-add { display: inline-flex; align-items: center; gap: 6px; min-height: 30px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 8px;
+  background: var(--button-surface, transparent); color: var(--ink); font: inherit; font-size: 12.5px; cursor: pointer; }
+.public-learn-add svg { width: 16px; height: 16px; }
+.public-learn-add:hover { border-color: color-mix(in srgb, var(--ink) 40%, var(--line)); }
+.public-learn-add.is-danger { color: var(--danger, #c33); }
+
+.public-learn-start { display: flex; flex-direction: column; align-items: center; gap: 20px; }
+.public-learn-start .map-course-start-form { width: 100%; box-sizing: border-box; }
+.public-learn-list { width: 100%; max-width: 460px; }
+.public-learn-list h3 { margin: 0 0 8px; font-size: .72rem; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.public-learn-list p { margin: 0; color: var(--muted); font-size: 13px; }
+.public-learn-list ul { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.public-learn-list button { display: grid; gap: 2px; width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel-bg);
+  color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.public-learn-list button:hover { border-color: color-mix(in srgb, var(--ink) 40%, var(--line)); }
+.public-learn-list strong { font-size: 14px; }
+.public-learn-list span { color: var(--muted); font-size: 12px; }
+
+.public-lesson-pane { border-right: 0; border-left: 1px solid var(--line); }
+.public-lesson-body { padding: 12px 18px 40px; font-size: 14px; line-height: 1.55; }
+.public-lesson-status { display: inline-flex; margin-bottom: 12px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.public-lesson-status button { min-height: 30px; padding: 4px 10px; border: 0; border-right: 1px solid var(--line); background: transparent; color: var(--muted); font: inherit; font-size: 12.5px; cursor: pointer; }
+.public-lesson-status button:last-child { border-right: 0; }
+.public-lesson-status button[aria-pressed="true"] { background: var(--accent-soft); color: var(--ink); font-weight: 600; }
+.public-lesson-summary { margin: 0 0 14px; }
+.public-lesson-summary.is-empty { color: var(--muted); }
+.public-lesson-write { display: grid; gap: 6px; justify-items: start; margin: 4px 0 16px; padding: 12px; border: 1px dashed var(--line); border-radius: 10px; }
+.public-lesson-write small { color: var(--muted); font-size: 12px; }
+.public-lesson-pane button.is-primary { min-height: 36px; padding: 6px 12px; border: 0; border-radius: 8px; background: var(--accent); color: var(--panel-bg, #fff); font: inherit; font-weight: 600; cursor: pointer; }
+.public-lesson-pane button.is-primary:disabled { opacity: .55; cursor: default; }
+.public-lesson-writing { display: flex; align-items: center; gap: 8px; color: var(--muted); }
+.public-lesson-error { color: var(--danger, #c33); }
+.public-lesson-text h4 { margin: 18px 0 6px; font-size: 15px; }
+.public-lesson-text p, .public-lesson-text ul, .public-lesson-text ol { margin: 0 0 10px; }
+.public-lesson-text ul, .public-lesson-text ol { padding-left: 20px; }
+.public-lesson-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--line); }
+.public-lesson-actions button { min-height: 34px; padding: 5px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--button-surface, transparent); color: var(--ink); font: inherit; font-size: 13px; cursor: pointer; }
+.public-lesson-actions button.is-next { border-color: var(--accent); background: var(--accent-soft); }
+
+/* With too little room beside the course (the map beside a document), the lesson slides over its right side. */
+@container public-learn (max-width: 900px) {
+  .public-lesson-pane { position: absolute; top: 0; right: 0; bottom: 0; z-index: 9; width: min(100%, 440px); resize: none; box-shadow: -12px 0 28px #0002; }
+}
+/* A phone has no room beside the course at all: the lesson covers it, with × to go back. */
+@container public-learn (max-width: 520px) {
+  .public-lesson-pane { left: 0; width: auto; border-left: 0; box-shadow: none; }
+}

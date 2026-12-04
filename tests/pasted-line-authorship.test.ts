@@ -173,7 +173,7 @@ describe("the projection migration", () => {
         },
       };
       const migrations = await loadMigrations();
-      const index = migrations.findIndex((migration: any) => migration.id === "0040_pasted_line_authorship");
+      const index = migrations.findIndex((migration: any) => migration.id === "0041_pasted_line_authorship");
       expect(index).toBeGreaterThan(0);
       await migrateDatabase(client, { migrations: migrations.slice(0, index) });
       await pg.query("insert into marginchat_users (id, email, password_hash, display_name) values ('jon', 'jon@example.com', 'x', 'Jon')");

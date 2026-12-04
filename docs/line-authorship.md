@@ -92,7 +92,7 @@ before this existed, or raced another save) reads the parent's wrappers instead,
 as the backfill does. If recording fails the save still succeeds and the lines
 are read as `unknown`, which protects them.
 
-The Postgres projection (migrations `0026_line_authorship`, `0040_pasted_line_authorship`) can be rebuilt from
+The Postgres projection (migrations `0026_line_authorship`, `0041_pasted_line_authorship`) can be rebuilt from
 the sidecars: `marginchat_document_revisions` (one row per revision),
 `marginchat_line_authorship` (the current revision's lines) and
 `marginchat_document_authorship` (per-document totals for search results and

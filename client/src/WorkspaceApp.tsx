@@ -160,6 +160,7 @@ import { buildBoardNoteMessage, type BoardNoteRequest } from "./lib/boardAI";
 import RoadmapView from "./components/RoadmapView";
 import type { MapPathActions } from "./components/MapPaths";
 import { buildMapPath, createMapPath, isPathDocument, listMapPaths, pathNameFromGoal } from "./lib/mapPaths";
+import { getCurrentDocumentText } from "./lib/documentSources";
 import type { RoadmapTile } from "./components/RoadmapTiles";
 import { isStageDocumentId, missingLessonLines, stageDocumentId, stageDocumentMarkdown } from "./lib/roadmapStageDocument";
 import FlashcardReview from "./components/FlashcardReview";
@@ -175,7 +176,7 @@ import { VERDICT_LABELS, type RatchetAsk } from "./lib/ratchet";
 import { buildFlashcardAIMessage, parseFlashcardReply, type FlashcardDraft, type FlashcardStyle } from "./lib/flashcardAI";
 import { applyFlashcardEdit, flashcardDraftFor, type FlashcardDraft as FlashcardEditDraft } from "./lib/flashcardEdit";
 import AIInstructionLine from "./components/AIInstructionLine";
-import type { AIRetrievalPassage, DocumentRelationTypeId } from "./types";
+import type { AIRetrievalPassage, DocumentRelationTypeId, RoadmapStatus } from "./types";
 import { useTopicExpansion } from "./lib/useTopicExpansion";
 import GraphSourceFocus from "./components/GraphSourceFocus";
 import { ConversationGroupPickerContext } from "./components/ConversationGroupControls";
@@ -6588,10 +6589,35 @@ function WorkspaceAppContent({
     return args.id;
   }
 
+  function createCourseNote(title: string, stages: { title: string; docIds: string[]; optional: string[] }[], statuses?: Record<string, RoadmapStatus>) {
+    const args = { id: createId("note-conversation"), noteId: createId("note"), createdAt: new Date().toISOString(), title: title.trim().slice(0, 100) || "New roadmap", docIds: [],
+      stages: stages.map((stage) => ({ title: stage.title, stageId: newRoadmapId("stage"), docIds: [...new Set(stage.docIds)], nodeIds: [...new Set(stage.docIds)].map(() => newRoadmapId("node")), optional: stage.optional })),
+      statuses };
+    const before = currentStateRef.current;
+    const next = createMapPath(before, args);
+    if (!next.conversations[args.id]) return null;
+    currentStateRef.current = next;
+    // Making its lessons' notes doesn't change the document you're reading.
+    setState((current) => ({ ...createMapPath(current, args), activeConversationId: before.activeConversationId, rootId: before.rootId }));
+    return args.id;
+  }
+
   /** Show the map beside the document with this roadmap turned on. */
   function showRoadmapOnMap(pathId: string, learn = false) {
     setPathRequest((current) => ({ id: pathId, requestId: (current?.requestId ?? 0) + 1, learn }));
     if (mainViewMode !== "chat") setMainViewMode("chat");
+    // Opened on an upright phone, a roadmap whose page has nothing written on it yet gives the roadmap
+    // the screen: the page rests at its peek instead of an empty half under a small Learn pane. With
+    // the map already out (a lesson that has its own roadmap, opened from Learn) the sheet stays put.
+    const roadmap = state.conversations[pathId];
+    if (shownSheet.mode === "page" && sheetEdge === "top" && roadmap && !getCurrentDocumentText(roadmap).trim()) {
+      const width = sheetArea?.width ?? window.innerWidth;
+      const height = sheetArea?.height ?? window.innerHeight;
+      const next: DocumentSheet = { mode: "docked", size: getDocumentSheetStops("top", width, height)[1] };
+      sheetRestRef.current = next;
+      setSheet(next);
+      return;
+    }
     if (shownSheet.mode === "page") handleExpandSheet();
   }
 
@@ -6669,6 +6695,11 @@ function WorkspaceAppContent({
       if (!docIds.length) return { error: "Click at least one note to make a path." };
       const id = createPathNote(title, docIds);
       return id ? { id } : { error: "Couldn't make the path. Try again." };
+    },
+    onCreateCourse: (title, stages, statuses) => {
+      if (!stages.some((stage) => stage.docIds.length)) return { error: "This roadmap has no lessons to add." };
+      const id = createCourseNote(title, stages, statuses);
+      return id ? { id } : { error: "Couldn't add the roadmap. Try again." };
     },
     onDraftPath: (goal) => {
       if (!goal.trim()) return { error: "Say what you want to learn, or paste a link." };

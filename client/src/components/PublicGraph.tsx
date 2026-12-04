@@ -4,6 +4,11 @@ import {
   type PublicGraphNode, type PublicGraphSearchResult, type PublicGraphSource, type PublicGraphTopic, type PublicGraphTrail,
 } from "../lib/publicGraphApi";
 import { closeChildren, dropTopic, emptyScene, isOpen, layoutScene, onScreen, openChildren, pathTo, sceneEdges, startScene, treeChildren, type PublicTopicScene } from "../lib/publicTopicGraph";
+import { MapModeSwitch } from "./MapRoadmapCourse";
+import { MapPathPickBanner } from "./MapPaths";
+import PublicLearn from "./PublicLearn";
+import { createPublicRoadmap, readActivePublicRoadmap, readPublicMapMode, rememberActivePublicRoadmap, rememberPublicMapMode, type PublicRoadmapView } from "../lib/publicRoadmapsApi";
+import type { RoadmapStatus } from "../types";
 import "./ExploreLibrary.css";
 import "./PublicGraph.css";
 
@@ -34,7 +39,12 @@ type Camera = { x: number; y: number; k: number };
  * of actions: add it to your vault, expand it from Wikipedia, Wikidata or AI into the topics
  * around it, or read it. Nothing here is drawn on your own map.
  */
-export default function PublicGraph({ leading, onAskAI, request, reader, canExpandWithAI, signedIn, canHide = false, noteFor, onAddToVault, onOpenNote, onRead, trail }: {
+export default function PublicGraph({ leading, onAskAI, request, reader, canExpandWithAI, signedIn, canHide = false, noteFor, onAddToVault, onOpenNote, onRead, trail, roadmaps }: {
+  /**
+   * Learn | Explore, as in My notes (shown when the Roadmaps feature is on). `onAddRoadmap` copies a public
+   * roadmap and its lessons into the vault; null when it can't.
+   */
+  roadmaps?: { onAddRoadmap: ((view: PublicRoadmapView, progress: Record<string, RoadmapStatus>) => { id: string } | { error: string }) | null };
   leading?: ReactNode;
   /** The ✦ AI button beside the search: opens Ask AI with what was typed, as in Explore. */
   onAskAI?: (query: string) => void;
@@ -53,6 +63,15 @@ export default function PublicGraph({ leading, onAskAI, request, reader, canExpa
   trail?: PublicGraphTrail;
 }) {
   const [scene, setScene] = useState<PublicTopicScene>(emptyScene);
+  // Learn shows roadmaps made in Public as courses; Explore is the graph. Picking topics in order makes a roadmap.
+  const [mode, setModeState] = useState<"learn" | "explore">(() => roadmaps ? readPublicMapMode() : "explore");
+  const learning = Boolean(roadmaps) && mode === "learn";
+  const [activeRoadmap, setActiveRoadmapState] = useState<string | null>(readActivePublicRoadmap);
+  const [picking, setPicking] = useState<string[] | null>(null);
+  const [pickBusy, setPickBusy] = useState(false);
+  const [roadmapsChanged, setRoadmapsChanged] = useState(0);
+  function setMode(next: "learn" | "explore") { setModeState(next); rememberPublicMapMode(next); if (next === "learn") setPicking(null); }
+  function setActiveRoadmap(id: string | null) { setActiveRoadmapState(id); rememberActivePublicRoadmap(id); }
   const [details, setDetails] = useState<Record<string, PublicGraphTopic>>({});
   const [selected, setSelected] = useState<string | null>(null);
   /** The row of actions over the selected topic; it folds away once a topic has grown, so its children show. */
@@ -144,6 +163,8 @@ export default function PublicGraph({ leading, onAskAI, request, reader, canExpa
   useEffect(() => () => controller.current?.abort(), []);
 
   function select(id: string) {
+    // Picking a roadmap: each tap adds the topic as the next lesson, or takes it out again.
+    if (picking) setPicking((current) => current ? current.includes(id) ? current.filter((item) => item !== id) : [...current, id].slice(0, 40) : current);
     setSelected(id); setActionsOpen(true); setNotice(null);
     // Bring it to the middle so its row of actions has room above it.
     if (positions[id]) centerOn(positions[id]);
@@ -201,6 +222,29 @@ export default function PublicGraph({ leading, onAskAI, request, reader, canExpa
     if ("error" in made) { setNotice({ text: made.error, error: true }); return; }
     setNotice({ text: `Added ${node.label} to your vault.`, noteId: made.id });
     stepRef.current?.({ node, action: "save" });
+  }
+
+  async function makeRoadmap(title: string) {
+    if (!picking || picking.length < 2) return;
+    const labels = picking.map((id) => scene.nodes[id]?.label ?? details[id]?.node.label).filter(Boolean);
+    const name = title || `${labels[0]} to ${labels.at(-1)}`.slice(0, 120);
+    setPickBusy(true);
+    try {
+      const made = await createPublicRoadmap(name, picking);
+      setPicking(null); setActiveRoadmap(made.roadmap.id); setRoadmapsChanged((count) => count + 1); setMode("learn");
+    } catch (error) {
+      setNotice({ text: error instanceof Error ? error.message : "That roadmap could not be made. Try again.", error: true });
+    } finally { setPickBusy(false); }
+  }
+
+  /** A lesson's "Add to my vault": the note made from the topic, or the one already there. */
+  function addTopicNote(node: PublicGraphNode): { id: string; existed: boolean } | { error: string } {
+    const existing = noteFor(node.label);
+    if (existing) return { id: existing, existed: true };
+    const made = onAddToVault(node);
+    if ("error" in made) return made;
+    stepRef.current?.({ node, action: "save" });
+    return { id: made.id, existed: false };
   }
 
   // Panning with a finger or the mouse, pinching or the wheel to zoom.
@@ -281,8 +325,15 @@ export default function PublicGraph({ leading, onAskAI, request, reader, canExpa
     <div className="public-graph-main">
       <header className="public-graph-header">
         {leading}
-        <PublicGraphSearch onPick={(wanted) => openRequest(wanted)} canExpandWithAI={canExpandWithAI} signedIn={signedIn} onAskAI={onAskAI} />
+        {roadmaps ? <MapModeSwitch mode={learning ? "learn" : "explore"} onChange={setMode} /> : null}
+        {learning ? null : <PublicGraphSearch onPick={(wanted) => openRequest(wanted)} canExpandWithAI={canExpandWithAI} signedIn={signedIn} onAskAI={onAskAI} />}
       </header>
+      {learning ? <PublicLearn activeId={activeRoadmap} onActive={setActiveRoadmap} refreshKey={roadmapsChanged}
+        onPick={() => { setMode("explore"); setPicking([]); setNotice(null); }}
+        canUseAI={canExpandWithAI} signedIn={signedIn} canHide={canHide}
+        startTopic={selected ? scene.nodes[selected] ?? details[selected]?.node ?? null : scene.rootId ? scene.nodes[scene.rootId] ?? null : null}
+        onAddToVault={roadmaps?.onAddRoadmap ?? null} onAddTopic={addTopicNote} onOpenNote={onOpenNote} onRead={onRead}
+        onExplore={(node) => { setMode("explore"); openRequest({ id: node.id }); }} /> : <>
       {path.length > 1 ? <nav className="public-graph-path" aria-label="Path">
         {path.map((id, index) => <span key={id}>{index ? <span aria-hidden="true">›</span> : null}
           {index === path.length - 1 ? <span aria-current="page">{scene.nodes[id]?.label}</span>
@@ -312,6 +363,7 @@ export default function PublicGraph({ leading, onAskAI, request, reader, canExpa
               aria-pressed={id === selected} title={[node.description, scene.relationOf[id]].filter(Boolean).join(" · ") || undefined}
               onClick={() => select(id)}>
               <span className="public-graph-dot" aria-hidden="true" />
+              {picking?.includes(id) ? <span className="public-graph-pick" aria-label={`Lesson ${picking.indexOf(id) + 1}`}>{picking.indexOf(id) + 1}</span> : null}
               <span className="public-graph-label">{node.label}</span>
             </button>;
           })}
@@ -342,7 +394,8 @@ export default function PublicGraph({ leading, onAskAI, request, reader, canExpa
           </div></div> : null}
         </div>
       </div> : <PublicGraphStart recent={recent} busy={Boolean(busy)} onOpen={(id) => openRequest({ id })} />}
-      {busy || notice ? <div className="public-graph-status" aria-live="polite">
+      {busy || notice || picking ? <div className="public-graph-status" aria-live="polite">
+        {picking ? <MapPathPickBanner topics minimum={2} busy={pickBusy} count={picking.length} onCancel={() => setPicking(null)} onDone={(title) => void makeRoadmap(title)} /> : null}
         {busy ? <div className="public-graph-notice" role="status"><span className="public-graph-spinner" aria-hidden="true" />{busy.message}
           <button type="button" onClick={() => controller.current?.abort()}>Cancel</button></div> : null}
         {notice ? <div className={`public-graph-notice${notice.error ? " is-error" : ""}`} role={notice.error ? "alert" : "status"}>{notice.text}
@@ -354,6 +407,7 @@ export default function PublicGraph({ leading, onAskAI, request, reader, canExpa
         onClick={() => centerOn(selectedPoint ?? { x: 0, y: 0 }, 1)}>
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3" /><path d="M12 2v4M12 18v4M2 12h4M18 12h4" /></svg>
       </button> : null}
+      </>}
     </div>
     {reader}
   </section>;

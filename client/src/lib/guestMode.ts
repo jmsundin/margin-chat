@@ -32,7 +32,7 @@ export function createGuestUser(): AuthenticatedUser {
 
 /** The shared public graph's calls a visitor without an account may make. Their own trail stays in this browser. */
 export function isSharedPublicGraphPath(path: string) {
-  return path.startsWith("/api/public-graph/") && !/^\/api\/public-graph\/(?:trail|topics\/[^/]+\/hide)(?:\/|$)/u.test(path);
+  return path.startsWith("/api/public-graph/") && !/^\/api\/public-graph\/(?:trail|(?:topics|roadmaps)\/[^/]+\/hide)(?:\/|$)/u.test(path);
 }
 
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
