@@ -160,6 +160,7 @@ import { buildBoardNoteMessage, type BoardNoteRequest } from "./lib/boardAI";
 import RoadmapView from "./components/RoadmapView";
 import type { MapPathActions } from "./components/MapPaths";
 import { buildMapPath, createMapPath, isPathDocument, listMapPaths, pathNameFromGoal } from "./lib/mapPaths";
+import { getCurrentDocumentText } from "./lib/documentSources";
 import type { RoadmapTile } from "./components/RoadmapTiles";
 import { isStageDocumentId, missingLessonLines, stageDocumentId, stageDocumentMarkdown } from "./lib/roadmapStageDocument";
 import FlashcardReview from "./components/FlashcardReview";
@@ -6605,6 +6606,18 @@ function WorkspaceAppContent({
   function showRoadmapOnMap(pathId: string, learn = false) {
     setPathRequest((current) => ({ id: pathId, requestId: (current?.requestId ?? 0) + 1, learn }));
     if (mainViewMode !== "chat") setMainViewMode("chat");
+    // Opened on an upright phone, a roadmap whose page has nothing written on it yet gives the roadmap
+    // the screen: the page rests at its peek instead of an empty half under a small Learn pane. With
+    // the map already out (a lesson that has its own roadmap, opened from Learn) the sheet stays put.
+    const roadmap = state.conversations[pathId];
+    if (shownSheet.mode === "page" && sheetEdge === "top" && roadmap && !getCurrentDocumentText(roadmap).trim()) {
+      const width = sheetArea?.width ?? window.innerWidth;
+      const height = sheetArea?.height ?? window.innerHeight;
+      const next: DocumentSheet = { mode: "docked", size: getDocumentSheetStops("top", width, height)[1] };
+      sheetRestRef.current = next;
+      setSheet(next);
+      return;
+    }
     if (shownSheet.mode === "page") handleExpandSheet();
   }
 
