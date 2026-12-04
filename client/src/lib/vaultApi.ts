@@ -1,7 +1,11 @@
 import { apiFetch, apiServerUrl } from "./apiTransport";
 import { ApiError } from "./apiError";
 import { validVaultPath, type VaultCommitReceipt, type VaultEntry, type VaultFile, type VaultFoundDocument, type VaultIndex, type VaultIndexEntry, type VaultManifest, type VaultRelatedPassage, type VaultSearchEvent, type VaultSearchPassage, type VaultTransport } from "./vaultTypes";
+import { pastedLinesForSave } from "./pastedLines";
 import { bytesToBase64, defaultVaultContentType as defaultContentType, vaultFileBytes, vaultFileRevision } from "./vaultLocal";
+
+/** Lines pasted from the clipboard recently, so the server credits them to "Pasted" (see pastedLines). */
+const pastedForSave = async () => { const pasted = await pastedLinesForSave().catch(() => null); return pasted ? { pasted } : {}; };
 
 const revisionPattern = /^[a-f0-9]{64}$/u;
 /** Files above this go straight between the browser and cloud storage: a
@@ -353,7 +357,7 @@ export function createVaultTransport(userId?: string, onProjectionStatus?: (stat
         previousRevision = payload?.previousRevision;
       } else {
         const payload = await (await accountRequest("/api/vault/commit?acknowledge=changes", {
-          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ changes }),
+          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ changes, ...await pastedForSave() }),
         })).json();
         manifest = readManifest(payload?.manifest);
         projection = payload?.projection;

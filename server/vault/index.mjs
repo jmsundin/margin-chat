@@ -1,6 +1,6 @@
 import { HttpError } from "../lib/errors.mjs";
 import { createVaultStorage, digest } from "./storage.mjs";
-import { createProvenanceStore } from "./provenance/store.mjs";
+import { createProvenanceStore, readPastedLines } from "./provenance/store.mjs";
 import { prepareProjectionState } from "./projectionState.mjs";
 import { isPlainVaultQuery, matchVaultQuery, parseVaultQuery, requiredVaultWords, vaultQueryTextRanges } from "@margin-chat/workspace-contracts/vaultQuery";
 import { PASSAGE_SOURCES, likePatterns, querySnippet } from "./search.mjs";
@@ -913,12 +913,16 @@ export function createVaultService({ database, env = process.env, storage = crea
       return { configured: true, revision: root.revision, files: await changesSince(userId, root, since), projection: await projectLatest(userId, root.revision, lazyManifest(userId, root)) };
     },
     /** With `acknowledge`, the receipt lists only the changed paths instead of the whole vault. */
-    /** `authorship` says who made this save when it isn't the member in the app (an MCP agent, a system job). */
-    async commit(userId, changes, { acknowledge = false, quotaBytes, authorship } = {}) {
+    /**
+     * `authorship` says who made this save when it isn't the member in the app (an MCP agent, a system job).
+     * `pasted` is the app's list of lines the member pasted from the clipboard, by document (see readPastedLines).
+     */
+    async commit(userId, changes, { acknowledge = false, quotaBytes, authorship, pasted } = {}) {
       // Preserve the server's legacy copy before considering a device's first edit.
       await migrateLegacy(userId);
       const result = await applyCommit(userId, changes, { quotaBytes });
-      const authored = await recordAuthorship(userId, changes, result, authorship);
+      const context = authorship ?? (pasted ? { pasted: readPastedLines(pasted) } : undefined);
+      const authored = await recordAuthorship(userId, changes, result, context);
       const receipt = await saved(userId, result, acknowledge, { waitForProjection: Boolean(authorship?.wait) });
       return authorship?.wait ? { ...receipt, authorship: authored } : receipt;
     },

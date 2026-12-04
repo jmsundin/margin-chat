@@ -1210,7 +1210,7 @@ export function createApiHandler({
           }
           const body = await readJsonBody(request, 4 * 1024 * 1024);
           const result = route.id === "vaultCommit"
-            ? acknowledgeVaultCommit(await vaultService.commit(userId, body?.changes, { acknowledge: acknowledgesChanges(url), quotaBytes }), body.changes.map((change) => change.path), url)
+            ? acknowledgeVaultCommit(await vaultService.commit(userId, body?.changes, { acknowledge: acknowledgesChanges(url), quotaBytes, pasted: body?.pasted }), body.changes.map((change) => change.path), url)
             : await vaultService.rebuild(userId);
           await sendStreamingJson(response, 200, result, { "Cache-Control": "private, no-store" });
           return;

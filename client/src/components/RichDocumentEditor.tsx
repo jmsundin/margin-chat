@@ -1,4 +1,5 @@
 import "../lib/dictationEditors";
+import { notePaste, watchEditorCopies } from "../lib/pastedLines";
 import type { DocumentLanguageLearning } from "../lib/languageLearning";
 import { Extension, Node as TiptapNode, type Editor, type EditorEvents, type JSONContent } from "@tiptap/core";
 import { EditorContent, useEditor } from "@tiptap/react";
@@ -884,6 +885,7 @@ export default function RichDocumentEditor(props: RichDocumentEditorProps) {
 
   const linkPointerType = useRef("mouse");
   const editorRef = useRef<Editor | null>(null);
+  useEffect(() => { watchEditorCopies(); }, []);
   const editor: Editor | null = useEditor({
     extensions: createRichDocumentExtensions([createDocumentExtension(proxy), ...createBlockNodes(registry) as unknown as Extension[]], {
       document: false, ...(props.onHistory ? { undoRedo: false as const } : {}),
@@ -921,6 +923,12 @@ export default function RichDocumentEditor(props: RichDocumentEditorProps) {
           return true;
         },
         mouseup() { const editor = editorRef.current; if (editor) queueMicrotask(() => { if (!editor.isDestroyed) notifySelection(editor); }); return false; },
+        // Pasted lines are credited to "Pasted" rather than to the member when the save is recorded.
+        paste(view, event) {
+          const text = event.clipboardData?.getData("text/plain");
+          if (view.editable && text) void notePaste(latest.current.conversationId, text);
+          return false;
+        },
         pointerdown(_view, event) { linkPointerType.current = event.pointerType || "mouse"; return false; },
         click(view, event) {
           const anchor = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>("a[href]") : null;

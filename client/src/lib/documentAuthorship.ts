@@ -1,16 +1,18 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { getDocumentBlockAuthorship, type DocumentBlock, type Message } from "@margin-chat/workspace-contracts";
 import { apiFetch } from "./apiTransport";
+import { isPastedLine, subscribePastedLines } from "./pastedLines";
 
 /**
  * Who wrote each line of a document, as the app shows it (spec §9). The server
  * keeps line authorship with every saved revision; this matches it to the
  * lines on screen by their text, so edits not saved yet show as they will be
- * recorded: a new line in an untouched AI block is the model's, any other is
- * yours. Nothing here changes the document.
+ * recorded: a new line in an untouched AI block is the model's, a line you
+ * pasted from the clipboard is "Pasted", any other is yours. Nothing here
+ * changes the document.
  */
 
-export type AuthorType = "human" | "ai" | "agent" | "import" | "system" | "unknown";
+export type AuthorType = "human" | "ai" | "agent" | "import" | "paste" | "system" | "unknown";
 export interface LineAuthor { type: AuthorType; label: string }
 export interface LineOrigin { at: string | null; source: string | null }
 
@@ -41,12 +43,15 @@ export interface AuthorshipSummary {
   totalLines: number;
   mineLines: number;
   unknownLines: number;
+  /** Lines pasted from the clipboard: not counted as yours. */
+  pastedLines?: number;
   lastEditedBy: LineAuthor | null;
 }
 
 export type AuthorshipMode = "off" | "mine" | "blame";
 
-const AUTHOR_TYPES = new Set<AuthorType>(["human", "ai", "agent", "import", "system", "unknown"]);
+const AUTHOR_TYPES = new Set<AuthorType>(["human", "ai", "agent", "import", "paste", "system", "unknown"]);
+export const PASTED: LineAuthor = { type: "paste", label: "Pasted" };
 export const LINE_HASH_LENGTH = 16;
 export const YOU: LineAuthor = { type: "human", label: "You" };
 const UNKNOWN: LineAuthor = { type: "unknown", label: "Unknown" };
@@ -118,10 +123,10 @@ export interface MatchedAuthorship {
  * Each block's runs of lines by one author. A line saved in this block keeps
  * its recorded author; one that moved here from another block keeps its own;
  * any other line is new since the last save and belongs to whoever is writing
- * it (`newLineAuthor`).
+ * it (`newLineAuthor`, given the block and the line's text).
  */
 export function matchAuthorship(blocks: DocumentBlock[], view: AuthorshipView, hashes: ReadonlyMap<string, string>,
-  newLineAuthor: (block: DocumentBlock) => LineAuthor): MatchedAuthorship {
+  newLineAuthor: (block: DocumentBlock, text: string) => LineAuthor): MatchedAuthorship {
   type Entry = { author: number; origin: number; used: boolean };
   const byBlock = new Map<string, Map<string, Entry[]>>();
   const anywhere = new Map<string, Entry[]>();
@@ -153,20 +158,20 @@ export function matchAuthorship(blocks: DocumentBlock[], view: AuthorshipView, h
   }
 
   const runs: Record<string, AuthorshipRun[]> = {};
-  const summary: AuthorshipSummary = { totalLines: 0, mineLines: 0, unknownLines: 0, lastEditedBy: view.lastEditedBy ?? null };
+  const summary: AuthorshipSummary = { totalLines: 0, mineLines: 0, unknownLines: 0, pastedLines: 0, lastEditedBy: view.lastEditedBy ?? null };
   for (const { block, texts, found } of pending) {
-    const fresh = newLineAuthor(block);
     const blockRuns: AuthorshipRun[] = [];
     let offset = 0;
     texts.forEach((text, index) => {
       const entry = found[index];
-      const author = entry ? view.authors[entry.author] ?? UNKNOWN : fresh;
+      const author = entry ? view.authors[entry.author] ?? UNKNOWN : newLineAuthor(block, text);
       const origin = entry && entry.origin >= 0 ? view.origins[entry.origin] ?? null : null;
       const filled = text.trim() ? 1 : 0;
       const mine = author.type === "human";
       summary.totalLines += filled;
       if (mine) summary.mineLines += filled;
       if (author.type === "unknown") summary.unknownLines += filled;
+      if (author.type === "paste") summary.pastedLines = (summary.pastedLines ?? 0) + filled;
       const last = blockRuns.at(-1);
       // A blank line joins the run it sits in rather than starting its own.
       if (last && (sameAuthor(last.author, author) || !filled)) {
@@ -189,6 +194,7 @@ export function describeSummary(summary: AuthorshipSummary) {
   if (!summary.totalLines) return "";
   const share = Math.round((summary.mineLines / summary.totalLines) * 100);
   const parts = [`${share}% written by you`, `${summary.totalLines} ${summary.totalLines === 1 ? "line" : "lines"}`];
+  if (summary.pastedLines) parts.push(`${summary.pastedLines} pasted`);
   if (summary.unknownLines) parts.push(`${summary.unknownLines} by unknown`);
   if (summary.lastEditedBy) parts.push(`last edited by ${summary.lastEditedBy.type === "human" ? "you" : summary.lastEditedBy.label}`);
   return parts.join(" · ");
@@ -212,7 +218,8 @@ export function describeAge(origin: LineOrigin | null, now = Date.now()) {
 
 /** The tooltip for a run: who and when, in full. */
 export function describeRun(run: AuthorshipRun) {
-  const who = run.author.type === "human" ? "Written by you" : run.author.type === "unknown" ? "Author unknown (protected like your own lines)" : `Written by ${run.author.label}`;
+  const who = run.author.type === "human" ? "Written by you" : run.author.type === "unknown" ? "Author unknown (protected like your own lines)"
+    : run.author.type === "paste" ? "Pasted from the clipboard (not counted as yours; edit a line to make it yours)" : `Written by ${run.author.label}`;
   if (run.origin?.source === "backfill") return `${who}, before line tracking began`;
   if (!run.origin?.at) return run.origin ? who : `${who}, not saved yet`;
   return `${who} on ${new Date(run.origin.at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}`;
@@ -244,6 +251,10 @@ export function useAuthorshipMode() {
 
 const REFRESH_AFTER_EDIT_MS = 4000;
 
+let pasteVersion = 0;
+subscribePastedLines(() => { pasteVersion += 1; });
+const readPasteVersion = () => pasteVersion;
+
 /**
  * The document's line authorship, matched to its current blocks. Fetched when
  * the document opens and again once edits settle (they're saved by then);
@@ -254,6 +265,8 @@ export function useDocumentAuthorship(documentId: string, blocks: DocumentBlock[
   const [view, setView] = useState<AuthorshipView | null>(null);
   const [hashes, setHashes] = useState<ReadonlyMap<string, string>>(new Map());
   const contentKey = useMemo(() => blocks.map((block) => `${block.id}\u0000${block.content}`).join("\u0001"), [blocks]);
+  // A paste is noted a moment after it lands (its lines are hashed), so match again then.
+  const pastes = useSyncExternalStore(subscribePastedLines, readPasteVersion, () => 0);
   const fetched = useRef<string | null>(null);
 
   useEffect(() => {
@@ -286,10 +299,11 @@ export function useDocumentAuthorship(documentId: string, blocks: DocumentBlock[
     if (!enabled || !view) return null;
     // Until the first lines are hashed nothing can be matched; after that a line typed since is briefly new, which it is.
     if (view.tracked && !hashes.size && blocks.some((block) => block.content)) return null;
-    return matchAuthorship(blocks, view, hashes, (block) => {
+    return matchAuthorship(blocks, view, hashes, (block, text) => {
+      if (text.trim() && isPastedLine(documentId, hashes.get(text) ?? "")) return PASTED;
       if (getDocumentBlockAuthorship(block, sourceMessages) !== "ai") return YOU;
       return { type: "ai", label: modelLabel(block) ?? "AI" };
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [view, hashes, contentKey, enabled]);
+  }, [view, hashes, contentKey, enabled, pastes]);
 }

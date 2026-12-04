@@ -40,16 +40,16 @@ export async function recordDocumentProvenance(client, { userId, documentId, rev
         await client.query(
           `insert into marginchat_document_authorship
              (user_id, document_id, revision_key, revision_id, human_lines, ai_lines, agent_lines, import_lines, system_lines,
-              unknown_lines, total_lines, last_actor_type, last_actor_label, updated_at)
-           values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, now())
+              unknown_lines, total_lines, last_actor_type, last_actor_label, paste_lines, updated_at)
+           values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, now())
            on conflict (user_id, document_id) do update set revision_key = excluded.revision_key, revision_id = excluded.revision_id,
              human_lines = excluded.human_lines, ai_lines = excluded.ai_lines, agent_lines = excluded.agent_lines,
-             import_lines = excluded.import_lines, system_lines = excluded.system_lines, unknown_lines = excluded.unknown_lines,
+             import_lines = excluded.import_lines, paste_lines = excluded.paste_lines, system_lines = excluded.system_lines, unknown_lines = excluded.unknown_lines,
              total_lines = excluded.total_lines, last_actor_type = excluded.last_actor_type, last_actor_label = excluded.last_actor_label,
              updated_at = now()`,
           [userId, documentId, revision.revisionKey, revision.revisionId, summary.humanLines, summary.aiLines, summary.agentLines,
             summary.importLines, summary.systemLines, summary.unknownLines, summary.totalLines,
-            revision.actor.type, revision.actor.label ?? null],
+            revision.actor.type, revision.actor.label ?? null, summary.pasteLines ?? 0],
         );
       }
     }
@@ -64,14 +64,14 @@ export async function recordDocumentProvenance(client, { userId, documentId, rev
 export async function readDocumentAuthorship(client, { userId, documentIds }) {
   if (!documentIds?.length) return {};
   const result = await client.query(
-    `select document_id, revision_id, human_lines, ai_lines, agent_lines, import_lines, system_lines, unknown_lines, total_lines,
+    `select document_id, revision_id, human_lines, ai_lines, agent_lines, import_lines, paste_lines, system_lines, unknown_lines, total_lines,
        last_actor_type, last_actor_label
      from marginchat_document_authorship where user_id = $1 and document_id = any($2::text[])`,
     [userId, documentIds],
   );
   return Object.fromEntries(result.rows.map((row) => [row.document_id, {
     revisionId: row.revision_id,
-    humanLines: row.human_lines, aiLines: row.ai_lines, agentLines: row.agent_lines, importLines: row.import_lines,
+    humanLines: row.human_lines, aiLines: row.ai_lines, agentLines: row.agent_lines, importLines: row.import_lines, pasteLines: row.paste_lines ?? 0,
     systemLines: row.system_lines, unknownLines: row.unknown_lines, totalLines: row.total_lines,
     lastActor: row.last_actor_type ? { type: row.last_actor_type, label: row.last_actor_label } : null,
   }]));

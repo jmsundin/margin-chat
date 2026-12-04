@@ -18,7 +18,13 @@ import {
 export const SIDECAR_SCHEMA = 1;
 /** Line authors that count as Jon's own words for the agent-edit gate. */
 export const PROTECTED_AUTHORS = new Set(["human", "unknown"]);
-export const AUTHOR_TYPES = ["human", "ai", "agent", "import", "system", "unknown"];
+export const AUTHOR_TYPES = ["human", "ai", "agent", "import", "paste", "system", "unknown"];
+/**
+ * Text the member pasted from the clipboard: brought in, not written, so it
+ * isn't theirs and connected apps may edit it like an import. Editing any part
+ * of a pasted line makes it the member's.
+ */
+export const PASTED = Object.freeze({ type: "paste", id: "paste:clipboard", label: "Pasted" });
 
 export const sha256 = (text) => createHash("sha256").update(text, "utf8").digest("hex");
 
@@ -96,9 +102,13 @@ function myers(a, b) {
   return steps.reverse();
 }
 
-/** The block wrapper a block's line authors summarize to (§5.3): all Jon's → user, none → ai, both → mixed. */
+/**
+ * The block wrapper a block's line authors summarize to (§5.3): all Jon's → user, none → ai, both → mixed.
+ * Pasted lines sit on Jon's side here: no model wrote them, and a block read back from its wrapper alone
+ * (with no sidecar) then protects them rather than crediting a model.
+ */
 export function wrapperFor(lines) {
-  const human = lines.filter((line) => PROTECTED_AUTHORS.has(line.author.type)).length;
+  const human = lines.filter((line) => PROTECTED_AUTHORS.has(line.author.type) || line.author.type === "paste").length;
   if (!lines.length || human === lines.length) return "user";
   return human ? "mixed" : "ai";
 }
@@ -221,7 +231,7 @@ export function forwardBlocks({ parentBlocks, file, revisionKey, authorFor }) {
       const sameContext = candidates.findIndex((line) => line.ctx === item.ctx);
       source = candidates.splice(sameContext >= 0 ? sameContext : 0, 1)[0];
     }
-    const author = source ? source.author : actorOf(authorFor(item.block, { isNewBlock: item.isNewBlock }));
+    const author = source ? source.author : actorOf(authorFor(item.block, { isNewBlock: item.isNewBlock, hash: item.hash }));
     item.lines[item.index] = { i: item.index, sha256: item.hash, ctx: item.ctx, author, originRevisionId: source ? source.originRevisionId : revisionKey };
   }
   return next;
@@ -235,9 +245,15 @@ export function forwardBlocks({ parentBlocks, file, revisionKey, authorFor }) {
  * owns. Edits arriving from Obsidian or a desktop folder look the same as the
  * editor's and are his too: only he writes there, and if that is ever wrong the
  * result is a line an agent can't change, never one it can.
+ *
+ * The exception is a line whose whole text the editor reported as pasted from
+ * the clipboard into this document (`pasted`, a set of SHA-256 line hashes):
+ * that line is "Pasted", wherever it landed. A pasted line he then edits has
+ * new text, so it is his.
  */
-export function appAuthorFor(owner) {
-  return (block, { isNewBlock }) => {
+export function appAuthorFor(owner, pasted = null) {
+  return (block, { isNewBlock, hash } = {}) => {
+    if (pasted?.has(hash) && hash !== sha256("")) return PASTED;
     if (block.wrapper === "ai") return block.model ? { type: "ai", id: block.model.id, label: block.model.label } : LEGACY_AI;
     if (block.origin && typeof block.origin === "object" && block.origin.type === "import" && isNewBlock) {
       return { type: "import", id: `import:${block.origin.source ?? "web"}`, label: block.origin.label ?? "Import" };
@@ -248,7 +264,7 @@ export function appAuthorFor(owner) {
 
 /** Totals for a document's current lines, as search results and the header show them. */
 export function summarizeBlocks(blocks) {
-  const summary = { humanLines: 0, aiLines: 0, agentLines: 0, importLines: 0, systemLines: 0, unknownLines: 0, totalLines: 0 };
+  const summary = { humanLines: 0, aiLines: 0, agentLines: 0, importLines: 0, pasteLines: 0, systemLines: 0, unknownLines: 0, totalLines: 0 };
   for (const block of blocks) {
     for (const line of block.lines) {
       summary.totalLines += 1;
