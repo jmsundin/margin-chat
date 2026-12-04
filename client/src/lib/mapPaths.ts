@@ -146,26 +146,38 @@ export function stepAround(path: MapPath, docId: string | null, direction: 1 | -
  */
 export function createMapPath(state: AppState, args: { id: string; noteId: string; title: string; docIds: string[]; createdAt: string; position?: { x: number; y: number }; stageTitle?: string;
   /** Fixed ids, so the same call gives the same path when replayed on newer state. */
-  stageId?: string; nodeIds?: string[] }): AppState {
+  stageId?: string; nodeIds?: string[];
+  /** Several stages instead of one (a public roadmap added to the vault). `docIds` and `stageTitle` are then ignored. */
+  stages?: { title: string; stageId: string; docIds: string[]; nodeIds: string[]; optional?: string[] }[];
+  /** Progress to carry over, by document id. */
+  statuses?: Record<string, RoadmapStatus> }): AppState {
   const made = createMapNote(state, { id: args.id, noteId: args.noteId, createdAt: args.createdAt, title: args.title, position: args.position });
   const note = made.conversations[args.id];
   if (!note) return state;
-  const stageId = args.stageId ?? newRoadmapId("stage");
+  const stages = args.stages?.length ? args.stages
+    : [{ title: args.stageTitle ?? "Steps", stageId: args.stageId ?? newRoadmapId("stage"), docIds: [...new Set(args.docIds)], nodeIds: args.nodeIds ?? [], optional: [] }];
   let next: AppState = { ...made, activeConversationId: state.activeConversationId, rootId: state.rootId,
-    conversations: { ...made.conversations, [args.id]: { ...makeRoadmapDocument(note, args.createdAt), roadmap: { version: 1, stages: [{ id: stageId, title: args.stageTitle ?? "Steps" }], nodes: [] } } } };
-  const nodeIds: string[] = [];
-  [...new Set(args.docIds)].forEach((docId, index) => {
-    if (!next.conversations[docId] || docId === args.id) return;
-    const nodeId = args.nodeIds?.[index] ?? newRoadmapId("node");
-    next = applyRoadmapChange(next, args.id, { kind: "add-node", stageId, target: { docId }, nodeId }, args.createdAt).state;
-    const before = nodeIds.at(-1);
-    nodeIds.push(nodeId);
-    // A loop (B already needs A) is refused; the step simply has no arrow in.
-    if (before) {
-      const linked = applyRoadmapChange(next, args.id, { kind: "add-prerequisite", nodeId, prerequisiteId: before }, args.createdAt);
-      if (!linked.error) next = linked.state;
-    }
-  });
+    conversations: { ...made.conversations, [args.id]: { ...makeRoadmapDocument(note, args.createdAt), roadmap: { version: 1, stages: stages.map((stage) => ({ id: stage.stageId, title: stage.title })), nodes: [] } } } };
+  const placed = new Set<string>();
+  let before: string | undefined;
+  for (const stage of stages) {
+    stage.docIds.forEach((docId, index) => {
+      if (!next.conversations[docId] || docId === args.id || placed.has(docId)) return;
+      placed.add(docId);
+      const nodeId = stage.nodeIds[index] ?? newRoadmapId("node");
+      next = applyRoadmapChange(next, args.id, { kind: "add-node", stageId: stage.stageId, target: { docId }, nodeId }, args.createdAt).state;
+      const optional = stage.optional?.includes(docId) === true;
+      if (optional) next = applyRoadmapChange(next, args.id, { kind: "optional", nodeId, optional: true }, args.createdAt).state;
+      const status = args.statuses?.[docId];
+      if (status && status !== "not-started") next = applyRoadmapChange(next, args.id, { kind: "status", nodeId, status }, args.createdAt).state;
+      // A loop (B already needs A) is refused; the step simply has no arrow in. Side lessons hang off the main line.
+      if (before) {
+        const linked = applyRoadmapChange(next, args.id, { kind: "add-prerequisite", nodeId, prerequisiteId: before }, args.createdAt);
+        if (!linked.error) next = linked.state;
+      }
+      if (!optional) before = nodeId;
+    });
+  }
   return next;
 }
 

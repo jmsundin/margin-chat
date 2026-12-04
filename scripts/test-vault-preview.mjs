@@ -319,10 +319,23 @@ const fixtureSources = {
   async resolveTitles(titles) { return titles.map((title) => allFixtureLabels.includes(title) ? { asked: title, ...fixtureTopic(title) } : null); },
   async wikipediaChildren(topic) { return (fixtureWorld[topic.label] ?? []).map((label) => ({ ...fixtureTopic(label), relation: "" })); },
   async wikidataChildren(topic) { return [{ ...fixtureTopic("Fasting"), relation: "related to" }, { ...fixtureTopic("Lysosome"), relation: "has part" }].filter((item) => item.label !== topic.label); },
+  async summarize(topic) { return `${topic.label} is a made-up article in the preview's small Wikipedia. It stands in for the real summary.`; },
 };
 const publicGraphService = createPublicGraphService({ database, sources: fixtureSources,
-  executeChatReply: async ({ payload }) => {
-    const topic = JSON.parse(payload.messages.at(-1).content).topic.label;
+  executeChatReply: async ({ payload, operation }) => {
+    const asked = JSON.parse(payload.messages.at(-1).content);
+    if (operation === "public-graph-roadmap") {
+      return { reply: JSON.stringify({ title: `Learn ${asked.goal}`.slice(0, 80), stages: [
+        { title: "Foundations", lessons: [{ label: "Longevity", description: "What ageing research asks." }, { label: "Autophagy", description: "How cells recycle." }, { label: "Lysosome", description: "Where it happens.", optional: true }] },
+        { title: "The drug", lessons: [{ label: "Rapamycin", description: "An mTOR inhibitor." }, { label: "MTOR", description: "The growth signal it blocks." }] },
+        { title: "Open questions", lessons: [{ label: "Rapamycin dosing in healthy people", description: "How much and how often." }, { label: "Caloric restriction", description: "A comparison." }] },
+      ] }) };
+    }
+    if (operation === "public-graph-lesson") {
+      const label = asked.topic.label;
+      return { reply: `${label} is a topic in the preview's made-up Wikipedia, used to show how a lesson reads.\n\n## Key ideas\n- **${label}** connects to longevity research.\n- It has mechanisms worth knowing.\n- People still debate parts of it.\n\n## Why it matters\nUnderstanding ${label} helps make sense of the next lessons in this roadmap, and of the questions researchers still ask about it.\n\n## Check yourself\n1. What is ${label}?\n2. Why does it matter for ageing?` };
+    }
+    const topic = asked.topic.label;
     return { reply: JSON.stringify({ topics: ["Mechanisms", "Open questions", "Human trials", "History", "Risks"].map((part) => ({ label: `${topic} ${part.toLowerCase()}`, relation: part.toLowerCase(), description: `${part} of ${topic}.` })).concat([{ label: "Autophagy", relation: "related to", description: "Cells recycle parts." }]) }) };
   } });
 // PREVIEW_STORAGE_DELAY_MS models cloud storage latency per read (Vercel Blob is ~50-150 ms).
