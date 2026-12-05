@@ -164,10 +164,16 @@ export default function PublicGraph({ leading, onAskAI, request, reader, canExpa
 
   function select(id: string) {
     // Picking a roadmap: each tap adds the topic as the next lesson, or takes it out again.
-    if (picking) setPicking((current) => current ? current.includes(id) ? current.filter((item) => item !== id) : [...current, id].slice(0, 40) : current);
-    setSelected(id); setActionsOpen(true); setNotice(null);
-    // Bring it to the middle so its row of actions has room above it.
-    if (positions[id]) centerOn(positions[id]);
+    // The graph stays still and no row of actions opens, so the next topic is where it was (on a phone,
+    // centering pushed the other topics under the banner).
+    if (picking) {
+      setPicking((current) => current ? current.includes(id) ? current.filter((item) => item !== id) : [...current, id].slice(0, 40) : current);
+      setSelected(id); setActionsOpen(false); setNotice(null);
+    } else {
+      setSelected(id); setActionsOpen(true); setNotice(null);
+      // Bring it to the middle so its row of actions has room above it.
+      if (positions[id]) centerOn(positions[id]);
+    }
     if (details[id]) return;
     const abort = new AbortController();
     readPublicGraphTopic(id, abort.signal).then(remember, () => undefined);
@@ -329,7 +335,7 @@ export default function PublicGraph({ leading, onAskAI, request, reader, canExpa
         {learning ? null : <PublicGraphSearch onPick={(wanted) => openRequest(wanted)} canExpandWithAI={canExpandWithAI} signedIn={signedIn} onAskAI={onAskAI} />}
       </header>
       {learning ? <PublicLearn activeId={activeRoadmap} onActive={setActiveRoadmap} refreshKey={roadmapsChanged}
-        onPick={() => { setMode("explore"); setPicking([]); setNotice(null); }}
+        onPick={() => { setMode("explore"); setPicking([]); setActionsOpen(false); setNotice(null); }}
         canUseAI={canExpandWithAI} signedIn={signedIn} canHide={canHide}
         startTopic={selected ? scene.nodes[selected] ?? details[selected]?.node ?? null : scene.rootId ? scene.nodes[scene.rootId] ?? null : null}
         onAddToVault={roadmaps?.onAddRoadmap ?? null} onAddTopic={addTopicNote} onOpenNote={onOpenNote} onRead={onRead}

@@ -51,3 +51,9 @@
 @container public-learn (max-width: 520px) {
   .public-lesson-pane { left: 0; width: auto; border-left: 0; box-shadow: none; }
 }
+
+/* Touch: the course's and lesson's small buttons get a finger-sized height. */
+@media (pointer: coarse) {
+  .public-learn-add, .public-lesson-status button { min-height: 40px; }
+  .public-lesson-actions button { min-height: 40px; }
+}
