@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { LocalVaultUnavailableError, canRecoverWithFreshVaultCopy, createBrowserVaultStore, createVaultStoreWithMemoryFallback, inMemoryVaultNotice, recoverWithFreshVaultCopy,
-  startFreshVaultCopy, takeVaultRecoveryNotice } from "../client/src/lib/vaultLocal";
+import { LocalVaultUnavailableError, canRecoverWithFreshVaultCopy, createBrowserVaultStore, createVaultStoreWithMemoryFallback, inMemoryVaultNotice,
+  markStrandedVaultCopyMerged, readStrandedVaultCopies, recoverWithFreshVaultCopy, startFreshVaultCopy, takeVaultRecoveryNotice } from "../client/src/lib/vaultLocal";
 import { emptyVault, type VaultSnapshot } from "../client/src/lib/vaultTypes";
 import { workspaceFromVault } from "../client/src/lib/vaultWorkspace";
 
@@ -15,6 +15,7 @@ function simulatedOpfs() {
   let failRemovals = false;
   let stale: { remaining: number; matches: (path: string) => boolean } | null = null;
   let brokenDirectory: string | null = null;
+  let brokenRoot = false;
   let slowReads = false;
   const concurrentReads = { current: 0, most: 0 };
   const missing = () => new DOMException("Missing file", "NotFoundError");
@@ -34,6 +35,18 @@ function simulatedOpfs() {
         if (!directories.has(path) && !options?.create) throw missing();
         directories.add(path);
         return directory(path);
+      },
+      async *entries() {
+        const names = new Map<string, unknown>();
+        for (const path of directories) {
+          const rest = path.slice(prefix.length);
+          if (path.startsWith(prefix) && /^[^/]+\/$/u.test(rest)) names.set(rest.slice(0, -1), await this.getDirectoryHandle(rest.slice(0, -1)));
+        }
+        for (const path of files.keys()) {
+          const rest = path.slice(prefix.length);
+          if (path.startsWith(prefix) && rest && !rest.includes("/")) names.set(rest, await this.getFileHandle(rest));
+        }
+        yield* names.entries();
       },
       async removeEntry(name: string) {
         if (failRemovals) throw new DOMException("Simulated unavailable cleanup", "NoModificationAllowedError");
@@ -84,10 +97,15 @@ function simulatedOpfs() {
     preventCleanup(value: boolean) { failRemovals = value; },
     staleReads(remaining: number, matches: (path: string) => boolean) { stale = { remaining, matches }; },
     breakDirectory(path: string | null) { brokenDirectory = path; },
+    /** Chrome refusing the whole storage, as after site data is deleted while a tab still holds a handle. */
+    breakRoot(value: boolean) { brokenRoot = value; },
     /** Each read takes a moment, and the most reads in flight at once is recorded. */
     slowDown() { slowReads = true; return concurrentReads; },
     navigator: {
-      storage: { getDirectory: async () => directory() },
+      storage: { async getDirectory() {
+        if (brokenRoot) throw new DOMException("An operation that depends on state cached in an interface object was made but the state had changed since it was read from disk.", "InvalidStateError");
+        return directory();
+      } },
       locks: { request(name: string, operation: () => Promise<unknown>) {
         const next = (lockTails.get(name) ?? Promise.resolve()).then(operation);
         lockTails.set(name, next.catch(() => undefined));
@@ -502,3 +520,137 @@ describe("durable OPFS Markdown storage", () => {
     expect(await createBrowserVaultStore("alice").read()).toEqual(original);
   }));
 });
+
+/** Chrome with storage buckets: the site's default storage plus one simulated storage per named bucket. */
+async function withBuckets(operation: (env: {
+  storage: ReturnType<typeof simulatedOpfs>; buckets: Map<string, ReturnType<typeof simulatedOpfs>>; local: Map<string, string>; opened: string[];
+}) => Promise<void>) {
+  const storage = simulatedOpfs();
+  const buckets = new Map<string, ReturnType<typeof simulatedOpfs>>();
+  const opened: string[] = [];
+  const local = new Map<string, string>();
+  const globals = ["navigator", "localStorage", "sessionStorage"].map((name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)] as const);
+  const keyValue = (values: Map<string, string>) => ({
+    getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => { values.set(key, value); },
+  });
+  Object.defineProperty(globalThis, "navigator", { configurable: true, value: { ...storage.navigator, storageBuckets: {
+    async open(name: string) {
+      opened.push(name);
+      if (!buckets.has(name)) buckets.set(name, simulatedOpfs());
+      return { getDirectory: () => buckets.get(name)!.navigator.storage.getDirectory() };
+    },
+    async keys() { return [...buckets.keys()]; },
+  } } });
+  Object.defineProperty(globalThis, "localStorage", { configurable: true, value: keyValue(local) });
+  Object.defineProperty(globalThis, "sessionStorage", { configurable: true, value: keyValue(new Map()) });
+  try { await operation({ storage, buckets, local, opened }); }
+  finally {
+    for (const [name, original] of globals) {
+      if (original) Object.defineProperty(globalThis, name, original);
+      else delete (globalThis as any)[name];
+    }
+  }
+}
+
+/** A copy of the vault saved in the site's default storage by a version from before buckets. */
+async function saveInDefaultStorage(storage: ReturnType<typeof simulatedOpfs>, content: string, folder = "margin-chat-vaults") {
+  const navigatorDescriptor = Object.getOwnPropertyDescriptor(globalThis, "navigator")!;
+  Object.defineProperty(globalThis, "navigator", { configurable: true, value: storage.navigator });
+  try {
+    if (folder !== "margin-chat-vaults") localStorage.setItem("margin-chat-vault-fresh-copy:alice", folder.replace("margin-chat-vaults-", ""));
+    const store = createBrowserVaultStore("alice");
+    const saved = { ...snapshot(content), remoteRevision: 3, base: { "Note.md": { revision: "r1", file: { content: "Synced", contentType: "text/markdown" } } } };
+    await store.lock(() => store.write(saved));
+    return saved;
+  } finally { Object.defineProperty(globalThis, "navigator", navigatorDescriptor); }
+}
+
+describe("vault in its own storage bucket", () => {
+  test("a browser with buckets saves into the margin-chat-vault bucket and leaves the default storage alone", async () => withBuckets(async ({ storage, buckets }) => {
+    const store = createBrowserVaultStore("alice");
+    await store.lock(() => store.write(snapshot("In the bucket")));
+    expect([...buckets.keys()]).toEqual(["margin-chat-vault"]);
+    expect(buckets.get("margin-chat-vault")!.files.has("vaults/alice/vault-journal.json")).toBe(true);
+    expect([...storage.files.keys()]).toEqual([]);
+    expect(await createBrowserVaultStore("alice").read()).toEqual(snapshot("In the bucket"));
+  }));
+
+  test("the first open copies the older copy from the default storage into the bucket, unsent edits and all", async () => withBuckets(async ({ storage, buckets, local }) => {
+    const saved = await saveInDefaultStorage(storage, "Edited offline, never sent");
+    const store = createBrowserVaultStore("alice");
+    expect(await store.lock(() => store.read())).toEqual(saved);
+    expect(buckets.get("margin-chat-vault")!.files.has("vaults/alice/vault-journal.json")).toBe(true);
+    // The old copy stays, and is marked with what it held so it is read again only if an older tab saves to it.
+    expect(storage.files.has(HEAD)).toBe(true);
+    expect(local.get("margin-chat-vault-merged-copy:alice:margin-chat-vaults")).toStartWith("head:");
+    expect(await readStrandedVaultCopies("alice")).toEqual([]);
+    // Saves after the move go to the bucket only.
+    await store.lock(() => store.write(snapshot("After the move")));
+    expect(await createBrowserVaultStore("alice").read()).toEqual(snapshot("After the move"));
+  }));
+
+  test("a fresh copy started earlier in the default storage is the one copied", async () => withBuckets(async ({ storage }) => {
+    await saveInDefaultStorage(storage, "Old copy");
+    const saved = await saveInDefaultStorage(storage, "Fresh copy", "margin-chat-vaults-abc123");
+    const store = createBrowserVaultStore("alice");
+    expect(await store.lock(() => store.read())).toEqual(saved);
+    // The older one is still offered for its unsent edits.
+    expect((await readStrandedVaultCopies("alice")).map(({ folder }) => folder)).toEqual(["margin-chat-vaults"]);
+  }));
+
+  test("when Chrome refuses the default storage, the bucket still opens and the old copy's edits come back later", async () => withBuckets(async ({ storage, local }) => {
+    const saved = await saveInDefaultStorage(storage, "Stranded edit");
+    storage.breakRoot(true);
+    const store = createBrowserVaultStore("alice");
+    expect(await store.lock(() => store.read())).toBeNull();
+    await store.lock(() => store.write(snapshot("Downloaded from the cloud")));
+    expect(await readStrandedVaultCopies("alice")).toEqual([]);
+    expect(local.has("margin-chat-vault-merged-copy:alice:margin-chat-vaults")).toBe(false);
+    // Chrome opens it again after a restart: its edits are offered, and only once.
+    storage.breakRoot(false);
+    const stranded = await readStrandedVaultCopies("alice");
+    expect(stranded.map(({ folder, snapshot }) => [folder, snapshot.files["Note.md"].content])).toEqual([["margin-chat-vaults", saved.files["Note.md"].content]]);
+    markStrandedVaultCopyMerged("alice", stranded[0].folder, stranded[0].fingerprint);
+    expect(await readStrandedVaultCopies("alice")).toEqual([]);
+    // A tab of an older version saves to it again: it is read again.
+    await saveInDefaultStorage(storage, "Saved by an older tab");
+    expect((await readStrandedVaultCopies("alice")).map(({ snapshot }) => snapshot.files["Note.md"].content)).toEqual(["Saved by an older tab"]);
+  }));
+
+  test("copies marked before markers named their state are not read again", async () => withBuckets(async ({ storage, local }) => {
+    await saveInDefaultStorage(storage, "Merged in November");
+    local.set("margin-chat-vault-merged-copy:alice:margin-chat-vaults", "2026-11-09T00:00:00.000Z");
+    expect(await readStrandedVaultCopies("alice")).toEqual([]);
+  }));
+
+  test("every read and save opens the bucket again instead of keeping a handle", async () => withBuckets(async ({ opened }) => {
+    const store = createBrowserVaultStore("alice");
+    await store.lock(() => store.write(snapshot("One")));
+    const before = opened.length;
+    await store.lock(() => store.read());
+    await store.lock(() => store.write(snapshot("Two")));
+    expect(opened.length).toBeGreaterThanOrEqual(before + 2);
+  }));
+
+  test("a fresh copy in a browser with buckets is a new bucket, and the old bucket's unsent edits are offered", async () => withBuckets(async ({ buckets }) => {
+    const store = createBrowserVaultStore("alice");
+    await store.lock(() => store.write({ ...snapshot("Unsent in the old bucket"), base: {} }));
+    buckets.get("margin-chat-vault")!.breakDirectory("vaults/alice/");
+    const error = await store.lock(() => store.read()).catch((caught) => caught);
+    expect(error).toBeInstanceOf(LocalVaultUnavailableError);
+    expect(error.step).toBe("opening margin-chat-vault › vaults/alice");
+    expect(recoverWithFreshVaultCopy("alice", error.step)).toBe(true);
+    expect(await store.lock(() => store.read())).toBeNull();
+    await store.lock(() => store.write(snapshot("Downloaded again")));
+    const fresh = [...buckets.keys()].find((name) => name !== "margin-chat-vault")!;
+    expect(fresh).toMatch(/^margin-chat-vault-[a-z0-9]+$/);
+    buckets.get("margin-chat-vault")!.breakDirectory(null);
+    expect((await readStrandedVaultCopies("alice")).map(({ folder }) => folder)).toEqual(["bucket:margin-chat-vault"]);
+  }));
+
+  test("the notice no longer tells people to clear site data", () => {
+    expect(inMemoryVaultNotice(null)).not.toContain("Clear site data");
+    expect(inMemoryVaultNotice(null)).toContain("don't clear this site's data");
+  });
+});
+

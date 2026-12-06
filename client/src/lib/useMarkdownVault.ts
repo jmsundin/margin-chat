@@ -375,7 +375,7 @@ export function useMarkdownVault(args: {
    */
   async function recoverStrandedCopies() {
     let recovered = 0;
-    for (const { folder, snapshot } of await readStrandedVaultCopies(storageUserId).catch(() => [])) {
+    for (const { folder, fingerprint, snapshot } of await readStrandedVaultCopies(storageUserId).catch(() => [])) {
       const next: Record<string, VaultFile> = {};
       const expected: Record<string, VaultFile> = {};
       for (const change of pendingVaultChanges(snapshot)) {
@@ -389,7 +389,7 @@ export function useMarkdownVault(args: {
       } catch {
         continue; // Tried again on the next start; the older copy is untouched.
       }
-      markStrandedVaultCopyMerged(storageUserId, folder);
+      markStrandedVaultCopyMerged(storageUserId, folder, fingerprint);
       recovered += paths.filter((path) => /\.md$/iu.test(path)).length;
     }
     return recovered;
