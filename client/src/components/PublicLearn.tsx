@@ -74,8 +74,8 @@ export default function PublicLearn({ activeId, onActive, onPick, canUseAI, sign
   if (view && !summaries.some((item) => item.id === view.roadmap.id)) summaries.unshift({ id: view.roadmap.id, name: view.roadmap.title, total: path?.total ?? 0, finished: path?.finished ?? 0 });
 
   function draft(goal: string): string | null {
-    if (!signedIn) return "Sign in to draft a roadmap with AI. You can still tap topics in order in Explore.";
-    if (!canUseAI) return "Drafting with AI is part of the paid plan. You can still tap topics in order in Explore.";
+    if (!signedIn) return "Sign in to draft a roadmap with AI. You can still tap topics in order on the Canvas.";
+    if (!canUseAI) return "Drafting with AI is part of the paid plan. You can still tap topics in order on the Canvas.";
     controller.current?.abort();
     const abort = new AbortController();
     controller.current = abort;
@@ -181,7 +181,7 @@ function PublicLearnStart({ roadmaps, progress, startTopic, busy, onDraft, onPic
             <span>{item.stepCount} lesson{item.stepCount === 1 ? "" : "s"}{done ? ` · ${done} done` : ""}{item.madeBy === "ai" ? " · ✦ AI" : ""}</span>
           </button></li>;
         })}
-      </ul> : <p>None yet. Draft one with AI, or pick topics in order in Explore.</p>}
+      </ul> : <p>None yet. Draft one with AI, or pick topics in order on the Canvas.</p>}
     </section>
   </div>;
 }
@@ -247,7 +247,7 @@ function PublicLessonPane({ node, status, canUseAI, signedIn, next, onStatus, on
       {error ? <p className="public-lesson-error" role="alert">{error}</p> : null}
       <div className="public-lesson-actions">
         <button type="button" onClick={onAddTopic}>Add to my vault</button>
-        <button type="button" onClick={onExplore}>Show in Explore</button>
+        <button type="button" onClick={onExplore}>Show on the Canvas</button>
         {next ? <button type="button" className="is-next" onClick={() => { if (status !== "done") onStatus("done"); next.onOpen(); }}>Done · Next: {next.title} ›</button> : null}
       </div>
     </div>

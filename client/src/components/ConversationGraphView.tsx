@@ -422,6 +422,8 @@ export interface ConversationGraphViewProps {
   exploreSourceMenu?: (onTop: () => void) => ReactNode;
   /** Tiles or Clusters of a public source (Wikipedia, an AI topic), drawn instead of your notes. */
   renderPublicExplore?: (layout: Exclude<ExploreLayout, "canvas">, leading: ReactNode) => ReactNode;
+  /** Offers Roadmap in the Layout menu: the map laid out as a course (the Roadmaps feature). */
+  onRoadmapLayout?: () => void;
   /** How the map around one note is drawn: Rings (the note in the middle, its neighbours around it) or the Canvas. */
   aroundLayout?: AroundLayout;
   onAroundLayoutChange?: (layout: AroundLayout) => void;
@@ -1272,6 +1274,7 @@ export default function ConversationGraphView({
   exploreLayout,
   exploreSourceMenu,
   renderPublicExplore,
+  onRoadmapLayout,
   onExploreLayoutChange,
   aroundLayout,
   onAroundLayoutChange,
@@ -1962,6 +1965,7 @@ export default function ConversationGraphView({
     // Around one document the map is drawn as Rings or the Canvas, whatever was picked for All; picking Tiles or
     // Clusters there widens it to All, where the library has sections to show.
     ? <ExploreLayoutMenu value={scope.kind === "focus" ? ringsActive ? "rings" : "canvas" : exploreLayout} publicSource={Boolean(renderPublicExplore)}
+      roadmap={Boolean(onRoadmapLayout)}
       layouts={scope.kind === "focus" && aroundRingsOffered ? ["rings", "canvas", "tiles", "clusters"] : undefined}
       // The Canvas's Around / Topic / All live under Canvas in this menu, so the bar is the same in every layout.
       canvasOptions={() => <><span>Show</span><MapScopeSwitch value={scopeChoice} onChange={(next) => {
@@ -1970,6 +1974,7 @@ export default function ConversationGraphView({
         chooseScope(next);
       }} /></>}
       onChange={(layout) => {
+        if (layout === "roadmap") { onRoadmapLayout?.(); return; }
         if (layout === "rings" || (layout === "canvas" && scope.kind === "focus" && aroundRingsOffered)) { onAroundLayoutChange?.(layout); return; }
         if (scope.kind === "focus") chooseScope("all");
         onExploreLayoutChange(layout);

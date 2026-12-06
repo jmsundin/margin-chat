@@ -39,13 +39,16 @@ type Camera = { x: number; y: number; k: number };
  * of actions: add it to your vault, expand it from Wikipedia, Wikidata or AI into the topics
  * around it, or read it. Nothing here is drawn on your own map.
  */
-export default function PublicGraph({ leading, layoutMenu, browse, onShowGraph, onAskAI, request, reader, canExpandWithAI, signedIn, canHide = false, noteFor, onAddToVault, onOpenNote, onRead, trail, roadmaps }: {
+export default function PublicGraph({ leading, layoutMenu, browse, onShowGraph, mode: wantedMode, onModeChange, onAskAI, request, reader, canExpandWithAI, signedIn, canHide = false, noteFor, onAddToVault, onOpenNote, onRead, trail, roadmaps }: {
   /** The Map's Layout menu, beside the search as in My notes. On Canvas this graph is drawn. */
   layoutMenu?: ReactNode;
   /** Tiles or Clusters of public topics, drawn instead of this graph (with their own Layout menu and search). */
   browse?: ReactNode;
   /** Something here needs the graph itself (a roadmap being picked, a topic opened from Learn). */
   onShowGraph?: () => void;
+  /** Roadmap (learn) or another layout (explore), when the host's Layout menu chooses it. */
+  mode?: "learn" | "explore";
+  onModeChange?: (mode: "learn" | "explore") => void;
   /**
    * Learn | Explore, as in My notes (shown when the Roadmaps feature is on). `onAddRoadmap` copies a public
    * roadmap and its lessons into the vault; null when it can't.
@@ -70,13 +73,17 @@ export default function PublicGraph({ leading, layoutMenu, browse, onShowGraph, 
 }) {
   const [scene, setScene] = useState<PublicTopicScene>(emptyScene);
   // Learn shows roadmaps made in Public as courses; Explore is the graph. Picking topics in order makes a roadmap.
-  const [mode, setModeState] = useState<"learn" | "explore">(() => roadmaps ? readPublicMapMode() : "explore");
+  const [ownMode, setModeState] = useState<"learn" | "explore">(() => roadmaps ? readPublicMapMode() : "explore");
+  const mode = wantedMode ?? ownMode;
   const learning = Boolean(roadmaps) && mode === "learn";
   const [activeRoadmap, setActiveRoadmapState] = useState<string | null>(readActivePublicRoadmap);
   const [picking, setPicking] = useState<string[] | null>(null);
   const [pickBusy, setPickBusy] = useState(false);
   const [roadmapsChanged, setRoadmapsChanged] = useState(0);
-  function setMode(next: "learn" | "explore") { setModeState(next); rememberPublicMapMode(next); if (next === "learn") setPicking(null); }
+  function setMode(next: "learn" | "explore") {
+    if (onModeChange) onModeChange(next); else { setModeState(next); rememberPublicMapMode(next); }
+    if (next === "learn") setPicking(null);
+  }
   function setActiveRoadmap(id: string | null) { setActiveRoadmapState(id); rememberActivePublicRoadmap(id); }
   const [details, setDetails] = useState<Record<string, PublicGraphTopic>>({});
   const [selected, setSelected] = useState<string | null>(null);
@@ -337,12 +344,12 @@ export default function PublicGraph({ leading, layoutMenu, browse, onShowGraph, 
     <div className="public-graph-main">
       <header className="public-graph-header">
         {leading}
-        {roadmaps ? <MapModeSwitch mode={learning ? "learn" : "explore"} onChange={setMode} /> : null}
+        {roadmaps && !layoutMenu ? <MapModeSwitch mode={learning ? "learn" : "explore"} onChange={setMode} /> : null}
         {learning || layoutMenu ? null : <PublicGraphSearch onPick={(wanted) => openRequest(wanted)} canExpandWithAI={canExpandWithAI} signedIn={signedIn} onAskAI={onAskAI} />}
       </header>
       {/* The same second row as My notes: Layout, then the topic search and AI. */}
-      {!learning && layoutMenu && !browse ? <div className="public-graph-bar">{layoutMenu}
-        <PublicGraphSearch onPick={(wanted) => openRequest(wanted)} canExpandWithAI={canExpandWithAI} signedIn={signedIn} onAskAI={onAskAI} /></div> : null}
+      {layoutMenu && (learning || !browse) ? <div className="public-graph-bar">{layoutMenu}
+        {learning ? null : <PublicGraphSearch onPick={(wanted) => openRequest(wanted)} canExpandWithAI={canExpandWithAI} signedIn={signedIn} onAskAI={onAskAI} />}</div> : null}
       {learning ? <PublicLearn activeId={activeRoadmap} onActive={setActiveRoadmap} refreshKey={roadmapsChanged}
         onPick={() => { setMode("explore"); setPicking([]); setActionsOpen(false); setNotice(null); onShowGraph?.(); }}
         canUseAI={canExpandWithAI} signedIn={signedIn} canHide={canHide}

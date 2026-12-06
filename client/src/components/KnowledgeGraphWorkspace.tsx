@@ -21,7 +21,7 @@ import { getStandaloneNote } from "../lib/standaloneNotes";
 import TopicExplorer from "./TopicExplorer";
 import ExploreTopicSearch, { type TopicVia } from "./ExploreTopicSearch";
 import type { Conversation } from "../types";
-import { MapCourseEmpty, MapModeSwitch, MapRoadmapCourse } from "./MapRoadmapCourse";
+import { MapCourseEmpty, MapRoadmapCourse } from "./MapRoadmapCourse";
 import { draftingLabel, MapPathBar, MapPathLayer, MapPathStepStrip, MapPathPickBanner, MapPathPicker, MapPathsMenu, MapRoadmapFlags, type MapPathActions } from "./MapPaths";
 import { buildMapPath, isPathDocument, withDraftPreview, listMapPaths, readActivePath, readPathLayout, rememberActivePath, rememberPathLayout } from "../lib/mapPaths";
 import type { MapSpotlight } from "../lib/mapSpotlight";
@@ -35,6 +35,7 @@ import { readExploreSource, writeExploreSource, type BrowseNode, type ExploreSou
 import ExploreSourceMenu from "./ExploreSourceMenu";
 import ExploreLayoutMenu from "./ExploreLayoutMenu";
 import ExplorePublic from "./ExplorePublic";
+import { readPublicMapMode, rememberPublicMapMode } from "../lib/publicRoadmapsApi";
 import PublicGraph, { MapSpaceSwitch, readMapSpace, writeMapSpace, type PublicGraphOpenRequest } from "./PublicGraph";
 import { publicGraphNoteContent } from "../lib/publicGraphApi";
 import { usePublicGraphTrail } from "../lib/usePublicGraphTrail";
@@ -139,7 +140,7 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
     if (space === "public") { setExploring(false); setTopicWalk(null); setSidePane(null); }
   }
   function openPublic(wanted: { wikidataId?: string; id?: string; query?: string; expand?: "ai" }) {
-    chooseSpace("public"); choosePublicLayout("canvas");
+    chooseSpace("public"); choosePublicLayout("canvas"); choosePublicMode("explore");
     setPublicRequest({ ...wanted, requestId: ++counter.current });
   }
   const openPublicTopic = (topic: { id: string; label: string }, via?: "wikipedia" | "ai") => {
@@ -291,6 +292,8 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
     return () => window.removeEventListener("storage", changed);
   }, []);
   function choosePublicLayout(layout: ExploreLayout) { setPublicLayoutState(layout); writePublicLayout(layout); }
+  const [publicMode, setPublicMode] = useState<"learn" | "explore">(readPublicMapMode);
+  function choosePublicMode(mode: "learn" | "explore") { setPublicMode(mode); rememberPublicMapMode(mode); }
   // Around one note: Rings (the note in the middle) or the Canvas. Follows the account too.
   const [aroundLayout, setAroundLayoutState] = useState<AroundLayout>(readAroundLayout);
   useEffect(() => {
@@ -605,11 +608,26 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
       <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M9 4v16" /></svg>
     </button>
   </div> : null;
-  const publicLayoutMenu = <ExploreLayoutMenu value={publicLayout} canvasDescription="The shared graph of public topics that everyone grows"
-    onChange={(layout) => { if (layout !== "rings") { choosePublicLayout(layout); setSidePane(null); } }} />;
+  // Public's Roadmap is its Learn: roadmaps made in Public, shared with everyone.
+  const publicLayoutMenu = <ExploreLayoutMenu value={pathActions && publicMode === "learn" ? "roadmap" : publicLayout} roadmap={Boolean(pathActions)}
+    canvasDescription="The shared graph of public topics that everyone grows"
+    onChange={(layout) => {
+      if (layout === "rings") return;
+      setSidePane(null);
+      if (layout === "roadmap") { choosePublicMode("learn"); return; }
+      choosePublicMode("explore"); choosePublicLayout(layout);
+    }} />;
   const spaceSwitch = <MapSpaceSwitch space={publicSpace ? "public" : "notes"} onChange={chooseSpace} />;
-  // Learn keeps Explore's row on a phone: My notes | Public, then Learn | Explore, in the same place.
-  const learnLeading = <>{spaceSwitch}<MapModeSwitch mode={mapMode} onChange={chooseMapMode} /></>;
+  // The Roadmap layout keeps the same row: on a phone My notes | Public rides along before the Layout menu.
+  // A roadmap is one more way to lay out the map: Roadmap sits in the Layout menu beside Tiles, Clusters and Canvas
+  // (thread "Unify Map controls and roadmap layout"). Leaving it for Canvas keeps the roadmap lit on the map.
+  const roadmapLayoutMenu = <ExploreLayoutMenu value="roadmap" roadmap onChange={(layout) => {
+    if (layout === "roadmap" || layout === "rings") return;
+    chooseMapMode("explore");
+    if (layout !== "canvas") setActivePath(null);
+    chooseExploreLayout(layout);
+  }} />;
+  const learnLeading = <><span className="explore-leading-docked">{spaceSwitch}</span>{roadmapLayoutMenu}</>;
   const addActions = <>
     <button type="button" className="knowledge-map-explore-button" title="Explore any topic in a scratch map that stays out of your workspace"
       onClick={() => { setExploringFrom(undefined); setExploring(true); setSelectedPreview(null); setHistoryOpen(false); setSourcesFor(null); setConnectingId(null); }}>
@@ -696,7 +714,7 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
     {topicExpansionError ? <div className="map-workspace-notice is-error" role="alert"><span>{topicExpansionError.message}</span>{conversations[topicExpansionError.conversationId] ? <button type="button" disabled={Boolean(expandingTopicId)} onClick={() => onExpandTopicWithAI?.(topicExpansionError.conversationId)}>Retry AI expansion</button> : null}<button type="button" onClick={onDismissTopicExpansionError}>Dismiss</button></div> : null}
     <div className={`knowledge-map-panel${exploring || publicSpace ? " is-exploring" : ""}`} ref={panelRef}>
       {publicSpace && !exploring ? <PublicGraph leading={<>{sidebarToggle}{sidebarToggle ? viewToggle : null}{spaceSwitch}</>} onAskAI={onOpenAskAI} request={publicRequest}
-        layoutMenu={publicLayoutMenu} onShowGraph={() => choosePublicLayout("canvas")}
+        layoutMenu={publicLayoutMenu} onShowGraph={() => choosePublicLayout("canvas")} mode={pathActions ? publicMode : "explore"} onModeChange={choosePublicMode}
         browse={publicLayout === "canvas" ? undefined : <ExplorePublic source={publicSource} layout={publicLayout} sourceMenu={renderPublicSourceMenu}
           leading={<>{publicLayoutMenu}<ExploreTopicSearch canAsk={Boolean(publicActions.ask)} onAskAI={onOpenAskAI} onPick={(topic, via) => openPublicTopic(topic, via)} /></>}
           actions={publicActions} reader={readerPane} />}
@@ -755,8 +773,9 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
             onToggle={(id) => setPicking((current) => current ? current.includes(id) ? current.filter((item) => item !== id) : [...current, id] : current)} /> : null}
         </>}
         renderNodeMenuActions={renderMenuActions} connectingConversationId={connectingId}
-        toolbarLeading={<>{sidebarToggle}{sidebarToggle ? viewToggle : null}{spaceSwitch}{pathActions ? <MapModeSwitch mode={mapMode} onChange={chooseMapMode} /> : null}</>}
-        exploreLeading={<>{spaceSwitch}{pathActions ? <MapModeSwitch mode={mapMode} onChange={chooseMapMode} /> : null}</>}
+        toolbarLeading={<>{sidebarToggle}{sidebarToggle ? viewToggle : null}{spaceSwitch}</>}
+        exploreLeading={spaceSwitch}
+        onRoadmapLayout={pathActions ? () => chooseMapMode("learn") : undefined}
         exploreSearch={<ExploreTopicSearch canAsk={Boolean(publicActions.ask)} onAskAI={onOpenAskAI} onPick={(topic, via) => openPublicTopic(topic, via)} />}
         renderExploreOverlay={topicWalk ? (leading) => <AroundRings start={topicWalk} leading={leading} onAskAI={onOpenAskAI} titleOf={(id) => conversations[id]?.title?.trim() || "Untitled"}
           textOf={(id) => conversations[id] ? getCurrentDocumentText(conversations[id]).slice(0, 20000) : ""}
@@ -764,7 +783,9 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
           onSelect={(id) => { setSidePane(null); setTopicWalk(null); focusDocument(id); }} onExit={() => setTopicWalk(null)} /> : undefined}
         scopeHidden={mapMode === "learn"}
         // Picking notes for a roadmap, or a roadmap lit on the map, needs the map itself.
-        exploreLayout={picking || activePath ? "canvas" : exploreLayout} onExploreLayoutChange={picking || activePath ? undefined : chooseExploreLayout}
+        // A roadmap lit on the map is the Canvas; another layout puts the roadmap away.
+        exploreLayout={picking || activePath ? "canvas" : exploreLayout}
+        onExploreLayoutChange={picking ? undefined : (layout) => { if (activePath && layout !== "canvas") setActivePath(null); if (layout !== "canvas" || !activePath) chooseExploreLayout(layout); }}
         exploreSourceMenu={renderSourceMenu}
         aroundLayout={aroundLayout} onAroundLayoutChange={chooseAroundLayout}
         renderAround={({ centerId, neighbours, leading, select }) => <AroundRings center={{ id: centerId, title: conversations[centerId]?.title?.trim() || "Untitled" }}
@@ -820,7 +841,6 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
           onGoIn={(id) => setActivePath(id, [...pathTrail, activePath.id])}
           onGoTo={(id) => { const index = pathTrail.indexOf(id); setActivePath(id, index >= 0 ? pathTrail.slice(0, index) : []); }}
           onClose={() => setActivePath(null)} /> : null}
-        {pathLayout === "map" ? <div className="map-path-leading" data-graph-ui="true">{learnLeading}</div> : null}
         <MapPathBar path={activePath} conversations={conversations} currentDocId={mapSelection} actions={pathActions} message={pathMessage} inCourse={pathLayout === "list"}
           stepHidden={stepHiddenFor === mapSelection} onHideStep={() => setStepHiddenFor(mapSelection)}
           trail={pathTrail.flatMap((id) => pathSummaries.filter((item) => item.id === id))}

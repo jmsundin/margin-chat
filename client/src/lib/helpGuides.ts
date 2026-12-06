@@ -379,6 +379,7 @@ export const HELP_GUIDES: HelpGuide[] = [
     summary: "Type what you want to learn and AI drafts a roadmap: stages, lessons in order, and what each one unlocks.",
     before: ["**Roadmaps** is turned on in Features."],
     steps: [
+      { title: "Open the Roadmap layout", body: "In the Map, open the **Layout** menu and choose **Roadmap**, beside Tiles, Clusters and Canvas." },
       { title: "Say what you want to learn", body: "Type a goal, or paste a link to a course outline for the roadmap to follow." },
       { title: "Read the draft", body: "Lessons are grouped in stages and ordered so each builds on the last." },
       { title: "Open a lesson", body: "It opens as a document of your own. Choose **✦ Explain with AI** to have the lesson written into it, or write it yourself." },
