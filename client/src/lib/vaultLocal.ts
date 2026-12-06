@@ -123,12 +123,55 @@ type Memo = {
 };
 
 const freshCopyKey = (userId: string) => `margin-chat-vault-fresh-copy:${userId}`;
+const freshBucketKey = (userId: string) => `margin-chat-vault-fresh-bucket:${userId}`;
+
+/**
+ * Where this device's copy of the vault lives. Chrome keeps it in a named storage bucket, not the site's default
+ * storage: Chrome has a defect where, after a site's data is deleted (Delete browsing data, Site settings > Delete
+ * data) while a tab still holds a handle into the default storage, the default storage refuses every later call with
+ * InvalidStateError until Chrome restarts, and a write through the old handle can delete files a newer tab saved.
+ * A named bucket keeps its files apart, so it is not affected. Browsers without buckets use the default storage.
+ */
+export const VAULT_BUCKET = "margin-chat-vault";
+const VAULTS_FOLDER = "vaults";
+type StorageBucketLike = { getDirectory(): Promise<FileSystemDirectoryHandle> };
+type StorageBucketsLike = {
+  open(name: string, options?: { persisted?: boolean; durability?: "strict" | "relaxed" }): Promise<StorageBucketLike>;
+  keys(): Promise<string[]>;
+};
+function storageBuckets(): StorageBucketsLike | null {
+  const buckets = (globalThis.navigator as unknown as { storageBuckets?: StorageBucketsLike } | undefined)?.storageBuckets;
+  return buckets && typeof buckets.open === "function" ? buckets : null;
+}
+type VaultCopy = { bucket: string | null; folder: string; user: string };
+const copyName = (copy: VaultCopy) => `${copy.bucket ? `${copy.bucket} › ` : ""}${copy.folder}/${copy.user}`;
+
+function freshId(key: string): string | null {
+  let fresh: string | null = null;
+  try { fresh = globalThis.localStorage?.getItem(key) ?? null; } catch { /* Storage may be unavailable. */ }
+  return fresh && /^[a-z0-9]+$/u.test(fresh) ? fresh : null;
+}
+
+/** The copy in the site's default storage, where every copy lived before buckets. */
+function defaultStorageCopy(userId: string): VaultCopy {
+  const fresh = freshId(freshCopyKey(userId));
+  return { bucket: null, folder: fresh ? `margin-chat-vaults-${fresh}` : "margin-chat-vaults", user: encodeURIComponent(userId) };
+}
 
 /** The folder in the browser's private storage that holds this device's copy of the vault. */
-function vaultCopyFolder(userId: string): [string, string] {
-  let fresh: string | null = null;
-  try { fresh = globalThis.localStorage?.getItem(freshCopyKey(userId)) ?? null; } catch { /* Storage may be unavailable. */ }
-  return fresh && /^[a-z0-9]+$/u.test(fresh) ? [`margin-chat-vaults-${fresh}`, encodeURIComponent(userId)] : ["margin-chat-vaults", encodeURIComponent(userId)];
+function vaultCopy(userId: string): VaultCopy {
+  if (!storageBuckets()) return defaultStorageCopy(userId);
+  const fresh = freshId(freshBucketKey(userId));
+  return { bucket: fresh ? `${VAULT_BUCKET}-${fresh}` : VAULT_BUCKET, folder: VAULTS_FOLDER, user: encodeURIComponent(userId) };
+}
+
+/** Opened again for every use: a handle kept from before the site's data was deleted is what upsets Chrome. */
+async function openStorageRoot(bucket: string | null): Promise<FileSystemDirectoryHandle> {
+  if (!bucket) return navigator.storage.getDirectory();
+  const buckets = storageBuckets()!;
+  // Asking for persistence never prompts; where the browser declines, the bucket opens without it.
+  const opened = await buckets.open(bucket, { persisted: true, durability: "strict" }).catch(() => buckets.open(bucket));
+  return opened.getDirectory();
 }
 
 /**
@@ -136,8 +179,33 @@ function vaultCopyFolder(userId: string): [string, string] {
  * cloud vault then fills. Nothing is deleted. Returns false when the browser cannot remember the choice.
  */
 export function startFreshVaultCopy(userId: string): boolean {
-  try { localStorage.setItem(freshCopyKey(userId), Date.now().toString(36)); return true; }
+  try { localStorage.setItem(storageBuckets() ? freshBucketKey(userId) : freshCopyKey(userId), Date.now().toString(36)); return true; }
   catch { return false; }
+}
+
+type AsyncEntries = { entries(): AsyncIterable<[string, FileSystemHandle]> };
+
+/** Every copy of an account's vault this browser may hold, current or set aside, with an id that names it. */
+async function vaultCopyFolders(): Promise<{ id: string; copy: Omit<VaultCopy, "user"> }[]> {
+  const found: { id: string; copy: Omit<VaultCopy, "user"> }[] = [];
+  try {
+    const root = await navigator.storage?.getDirectory?.();
+    if (root) {
+      for await (const [name, handle] of (root as unknown as AsyncEntries).entries()) {
+        // Default-storage copies keep their bare folder name as their id, as before buckets.
+        if (handle.kind === "directory" && name.startsWith("margin-chat-vaults")) found.push({ id: name, copy: { bucket: null, folder: name } });
+      }
+    }
+  } catch { /* The default storage may be the part Chrome refuses; the buckets are listed anyway. */ }
+  const buckets = storageBuckets();
+  if (buckets) {
+    try {
+      for (const name of await buckets.keys()) {
+        if (name === VAULT_BUCKET || name.startsWith(`${VAULT_BUCKET}-`)) found.push({ id: `bucket:${name}`, copy: { bucket: name, folder: VAULTS_FOLDER } });
+      }
+    } catch { /* Listed again on a later start. */ }
+  }
+  return found;
 }
 
 /**
@@ -150,16 +218,13 @@ export async function forgetAccountOnThisDevice(userId: string): Promise<void> {
       for (const key of Object.keys(store ?? {})) if (key.includes(userId)) store.removeItem(key);
     } catch { /* Storage may be unavailable. */ }
   }
-  try {
-    const root = await navigator.storage?.getDirectory?.();
-    if (!root) return;
-    // Every copy, including fresh copies started after the browser couldn't read an older one.
-    for await (const [name, handle] of (root as unknown as { entries(): AsyncIterable<[string, FileSystemHandle]> }).entries()) {
-      if (handle.kind === "directory" && name.startsWith("margin-chat-vaults")) {
-        await (handle as FileSystemDirectoryHandle).removeEntry(encodeURIComponent(userId), { recursive: true }).catch(() => undefined);
-      }
-    }
-  } catch { /* Nothing more can be removed in this browser. */ }
+  // Every copy, including fresh copies started after the browser couldn't read an older one.
+  for (const { copy } of await vaultCopyFolders()) {
+    try {
+      const folder = await (await openStorageRoot(copy.bucket)).getDirectoryHandle(copy.folder);
+      await folder.removeEntry(encodeURIComponent(userId), { recursive: true });
+    } catch { /* Nothing more can be removed there. */ }
+  }
 }
 
 const recoveryKey = (userId: string) => `margin-chat-vault-recovery:${userId}`;
@@ -186,7 +251,8 @@ export function takeVaultRecoveryNotice(userId: string): string | null {
     sessionStorage.setItem(recoveryKey(userId), JSON.stringify({ ...recovery, pending: false }));
     return "Chrome couldn't open the copy of your vault saved on this device"
       + (recovery.step ? ` (while ${recovery.step})` : "")
-      + ", so Margin Chat started a fresh copy and is downloading your vault from the cloud. The old copy was kept.";
+      + ", so Margin Chat started a fresh copy and is downloading your vault from the cloud. The old copy was kept,"
+      + " and any edits in it that hadn't reached the cloud are put back once Chrome opens it again.";
   } catch { return null; }
 }
 
@@ -196,58 +262,104 @@ export function canRecoverWithFreshVaultCopy(userId: string): boolean {
 }
 
 const mergedCopyKey = (userId: string, folder: string) => `margin-chat-vault-merged-copy:${userId}:${folder}`;
+/** What a copy's commit point said when its edits were taken, so a copy saved to again since is read again. */
+const copyFingerprint = (head: string | null) => `head:${head ?? ""}`;
+
+async function readCopyHead(directory: FileSystemDirectoryHandle): Promise<string | null> {
+  return await readText(directory, HEAD) ?? await readText(directory, LEGACY_INDEX);
+}
 
 /**
  * Older copies of this account's vault on this device: ones set aside when the browser couldn't open them
- * and a fresh copy started. Edits they hold that never reached the cloud would otherwise be stranded there.
- * Each is opened read-only; a copy that still can't be opened is skipped and tried again on a later start.
+ * and a fresh copy started, and the copy in the site's default storage from before buckets. Edits they hold that
+ * never reached the cloud would otherwise be stranded there. Each is opened read-only; a copy that still can't be
+ * opened is skipped and tried again on a later start, and one saved to again (by a tab of an older version) is read again.
  */
-export async function readStrandedVaultCopies(userId: string): Promise<{ folder: string; snapshot: VaultSnapshot }[]> {
-  const found: { folder: string; snapshot: VaultSnapshot }[] = [];
-  const [current, userName] = vaultCopyFolder(userId);
-  let root: FileSystemDirectoryHandle;
-  try {
-    const opened = await navigator.storage?.getDirectory?.();
-    if (!opened) return found;
-    root = opened;
-  } catch { return found; }
-  const folders: string[] = [];
-  try {
-    for await (const [name, handle] of (root as unknown as { entries(): AsyncIterable<[string, FileSystemHandle]> }).entries()) {
-      if (handle.kind === "directory" && name.startsWith("margin-chat-vaults") && name !== current) folders.push(name);
-    }
-  } catch { return found; }
-  for (const folder of folders.sort()) {
-    try { if (localStorage.getItem(mergedCopyKey(userId, folder))) continue; } catch { continue; }
+export async function readStrandedVaultCopies(userId: string): Promise<{ folder: string; fingerprint: string; snapshot: VaultSnapshot }[]> {
+  const found: { folder: string; fingerprint: string; snapshot: VaultSnapshot }[] = [];
+  const current = vaultCopy(userId);
+  const userName = encodeURIComponent(userId);
+  const folders = (await vaultCopyFolders())
+    .filter(({ copy }) => copy.bucket !== current.bucket || copy.folder !== current.folder)
+    .sort((left, right) => left.id.localeCompare(right.id));
+  for (const { id, copy } of folders) {
+    let marker: string | null;
+    try { marker = localStorage.getItem(mergedCopyKey(userId, id)); } catch { continue; }
+    // A copy marked before markers named its state was taken in full then, and is not read again.
+    if (marker && !marker.startsWith("head:")) continue;
     try {
-      const vaults = await root.getDirectoryHandle(folder);
+      const vaults = await (await openStorageRoot(copy.bucket)).getDirectoryHandle(copy.folder);
       const directory = await vaults.getDirectoryHandle(userName);
+      const fingerprint = copyFingerprint(await readCopyHead(directory));
+      if (marker === fingerprint) continue;
       const store = createJournalVaultStore({
         open: async () => directory,
-        lock: (operation) => navigator.locks ? navigator.locks.request(`margin-chat-vault-copy:${userId}:${folder}`, operation) : operation(),
+        lock: (operation) => navigator.locks ? navigator.locks.request(`margin-chat-vault-copy:${userId}:${id}`, operation) : operation(),
       });
       const snapshot = await store.read();
-      if (snapshot) found.push({ folder, snapshot });
-      else markStrandedVaultCopyMerged(userId, folder);
+      if (snapshot) found.push({ folder: id, fingerprint, snapshot });
+      else markStrandedVaultCopyMerged(userId, id, fingerprint);
     } catch (error) {
       // No copy of this account in that folder: nothing to take from it.
-      if (error instanceof DOMException && error.name === "NotFoundError") markStrandedVaultCopyMerged(userId, folder);
+      if (error instanceof DOMException && error.name === "NotFoundError") markStrandedVaultCopyMerged(userId, id, copyFingerprint(null));
     }
   }
   return found;
 }
 
-/** The copy's edits are in the current vault now (or it had none), so it isn't read again. It is never deleted. */
-export function markStrandedVaultCopyMerged(userId: string, folder: string): void {
-  try { localStorage.setItem(mergedCopyKey(userId, folder), new Date().toISOString()); } catch { /* read again next time */ }
+/** The copy's edits are in the current vault now (or it had none), so it isn't read again until it changes. It is never deleted. */
+export function markStrandedVaultCopyMerged(userId: string, folder: string, fingerprint = copyFingerprint(null)): void {
+  try { localStorage.setItem(mergedCopyKey(userId, folder), fingerprint); } catch { /* read again next time */ }
+}
+
+async function copyFolder(from: FileSystemDirectoryHandle, to: FileSystemDirectoryHandle, skip: (name: string) => boolean = () => false) {
+  const files: string[] = [];
+  for await (const [name, handle] of (from as unknown as AsyncEntries).entries()) {
+    if (skip(name)) continue;
+    if (handle.kind === "directory") await copyFolder(handle as FileSystemDirectoryHandle, await to.getDirectoryHandle(name, { create: true }));
+    else files.push(name);
+  }
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(PARALLEL_READS, files.length) }, async () => {
+    while (next < files.length) {
+      const name = files[next++];
+      await writeFile(to, name, await readFreshBytes(() => from.getFileHandle(name)));
+    }
+  }));
+}
+
+/**
+ * The first time a browser with buckets opens the vault, the copy in the site's default storage is copied into the
+ * bucket, commit point last, so a device without the cloud (or with edits not yet sent) keeps everything. Runs under
+ * the vault lock, which tabs of every version hold to save, so the older copy holds still while it is copied. The old
+ * copy is left in place. If Chrome refuses the default storage right now, the bucket starts empty and the cloud
+ * fills it; the old copy's unsent edits are put back by readStrandedVaultCopies once Chrome opens it again.
+ */
+async function moveIntoBucket(userId: string, target: FileSystemDirectoryHandle): Promise<void> {
+  if (await readCopyHead(target)) return;
+  const source = defaultStorageCopy(userId);
+  let from: FileSystemDirectoryHandle;
+  try {
+    from = await (await (await navigator.storage.getDirectory()).getDirectoryHandle(source.folder)).getDirectoryHandle(source.user);
+  } catch { return; }
+  const before = await readCopyHead(from);
+  if (!before) return;
+  // Everything the commit point names first, then the commit point itself, so a copy cut short reads as empty.
+  await copyFolder(from, target, (name) => name === HEAD || name === LEGACY_INDEX);
+  const legacy = await readText(from, LEGACY_INDEX);
+  if (legacy !== null) await writeFile(target, LEGACY_INDEX, legacy);
+  const head = await readText(from, HEAD);
+  if (head !== null) await writeFile(target, HEAD, head);
+  // Read again only if a tab of an older version saves to it after this.
+  markStrandedVaultCopyMerged(userId, source.folder, copyFingerprint(before));
 }
 
 /** The notice for a vault opened in memory, naming what Chrome refused so a report says which step failed. */
 export function inMemoryVaultNotice(refused: LocalVaultUnavailableError | null): string {
   const cause = refused?.cause instanceof DOMException ? refused.cause.name : null;
-  return "Chrome won't open this site's storage on this device, so your vault was loaded from the cloud"
+  return "Chrome won't open this site's storage on this device right now, so your vault was loaded from the cloud"
     + " and is kept in this tab only. Your changes still save to the cloud. To fix it, quit Chrome completely (⌘Q on a Mac) and reopen it."
-    + " If that doesn't help, open DevTools > Application > Storage, click Clear site data, then reload and sign in again."
+    + " Please don't clear this site's data: edits saved on this device that haven't reached the cloud yet would be lost."
     + (refused ? ` (Chrome said ${cause ?? "an error"} while ${refused.step}.)` : "");
 }
 
@@ -267,20 +379,35 @@ export class LocalVaultUnavailableError extends Error {
  * saves other tabs made since; a reopened vault verifies every file it reads.
  */
 export function createBrowserVaultStore(userId: string): VaultStore {
+  let moved: Promise<void> | null = null;
   return createJournalVaultStore({
+    // Never keep a handle between uses: one from before the site's data was deleted upsets Chrome's storage.
+    reopen: true,
     async open(setStep) {
       if (!navigator.storage?.getDirectory) throw new Error("This browser cannot save a local Markdown vault. Use a current version of Safari, Chrome, Edge, or Firefox.");
-      // Asked each time: a fresh copy started since the last open lives in a new folder.
-      const [vaultsName, userName] = vaultCopyFolder(userId);
-      setStep("opening the browser's private storage");
-      const root = await navigator.storage.getDirectory();
-      setStep(`opening ${vaultsName}/${userName}`);
-      const vaults = await root.getDirectoryHandle(vaultsName, { create: true });
-      return vaults.getDirectoryHandle(userName, { create: true });
+      // Asked each time: a fresh copy started since the last open lives somewhere new.
+      const copy = vaultCopy(userId);
+      setStep(copy.bucket ? `opening storage bucket ${copy.bucket}` : "opening the browser's private storage");
+      const root = await openStorageRoot(copy.bucket);
+      setStep(`opening ${copyName(copy)}`);
+      const vaults = await root.getDirectoryHandle(copy.folder, { create: true });
+      return vaults.getDirectoryHandle(copy.user, { create: true });
     },
     lock(operation) {
       if (!navigator.locks) throw new Error("This browser cannot safely coordinate local saves. Update your browser before editing this vault.");
-      return navigator.locks.request(`margin-chat-vault:${userId}`, operation);
+      return navigator.locks.request(`margin-chat-vault:${userId}`, async () => {
+        // Under the vault lock, which every tab (of any version) holds to save, so the older copy holds still while
+        // it is copied and no other tab saves into the bucket meanwhile. Tried once per tab; see moveIntoBucket.
+        moved ??= (async () => {
+          const copy = vaultCopy(userId);
+          if (copy.bucket !== VAULT_BUCKET) return;
+          const directory = await (await (await openStorageRoot(copy.bucket)).getDirectoryHandle(copy.folder, { create: true }))
+            .getDirectoryHandle(copy.user, { create: true });
+          await moveIntoBucket(userId, directory);
+        })().catch((error) => console.warn("Margin Chat could not copy the older device copy into its storage bucket", error));
+        await moved;
+        return operation();
+      });
     },
   });
 }
@@ -292,6 +419,8 @@ export function createBrowserVaultStore(userId: string): VaultStore {
 export function createJournalVaultStore(options: {
   open(setStep: (step: string) => void): Promise<FileSystemDirectoryHandle>;
   lock<T>(operation: () => Promise<T>): Promise<T>;
+  /** Open the folder again for every read and save instead of keeping its handle. */
+  reopen?: boolean;
 }): VaultStore {
   let directoryPromise: Promise<FileSystemDirectoryHandle> | null = null;
   let memo: Memo | null = null;
@@ -307,7 +436,7 @@ export function createJournalVaultStore(options: {
     return decoded;
   }
   function directory() {
-    if (directoryPromise) return directoryPromise;
+    if (directoryPromise && !options.reopen) return directoryPromise;
     const opening = directoryPromise = options.open((next) => { step = next; });
     // A failed open is retried on the next read instead of being remembered.
     opening.catch(() => { if (directoryPromise === opening) directoryPromise = null; });
