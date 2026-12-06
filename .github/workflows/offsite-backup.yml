@@ -13,6 +13,8 @@ concurrency:
 
 permissions:
   contents: read
+  # Opens a "Backup failing" issue assigned to the owner when a run fails (and closes it after a good run).
+  issues: write
 
 jobs:
   backup:
@@ -57,3 +59,11 @@ jobs:
           OFFSITE_BACKUP_S3_SECRET_ACCESS_KEY: ${{ secrets.OFFSITE_BACKUP_S3_SECRET_ACCESS_KEY }}
           OFFSITE_BACKUP_S3_REGION: ${{ secrets.OFFSITE_BACKUP_S3_REGION }}
         run: bun --no-env-file scripts/offsite-postgres-backup.mjs
+      # A failed run opens or updates one issue assigned to the owner, so GitHub emails the owner;
+      # the next good run closes it.
+      - name: Alert on failure
+        if: ${{ always() }}
+        uses: ./.github/actions/backup-alert
+        with:
+          outcome: ${{ job.status }}
+          check: Daily off-site backup

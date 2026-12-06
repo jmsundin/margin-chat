@@ -10,6 +10,8 @@ import { createS3BlobSdk } from "./backup/s3BlobSdk.mjs";
 import { offsiteConfig } from "./offsite-backup.mjs";
 
 export const DATABASE_SETTING = "OFFSITE_BACKUP_DATABASE_URL";
+export const DAILY_PREFIX = "postgres/";
+export const MONTHLY_PREFIX = "postgres-monthly/";
 
 /** The connection string to dump, or an error saying which secret to add. */
 export function databaseUrl(env = process.env) {
@@ -31,8 +33,9 @@ async function run(command, args, env) {
 
 /**
  * Dumps the database in pg_dump's custom format, checks that pg_restore can read
- * the whole table of contents, and uploads it as postgres/<timestamp>.dump.
- * The bucket's lock rule keeps each copy for 30 days.
+ * the whole table of contents, and uploads it as postgres/<timestamp>.dump, plus
+ * postgres-monthly/<yyyymm>.dump for the month's first run. The bucket's lock rule keeps
+ * every copy for at least 30 days.
  */
 export async function runPostgresBackup({ env = process.env, bucket, runCommand = run, now = () => new Date(), onProgress = () => undefined } = {}) {
   const config = offsiteConfig(env);
@@ -49,10 +52,20 @@ export async function runPostgresBackup({ env = process.env, bucket, runCommand 
     const tables = (contents.match(/ TABLE DATA /gu) ?? []).length;
     if (!tables) throw new Error("The database dump has no table data; refusing to save it as a backup.");
     const bytes = await readFile(file);
-    const pathname = `postgres/${now().toISOString().replace(/[^0-9]/gu, "").slice(0, 14)}.dump`;
+    const stamp = now().toISOString().replace(/[^0-9]/gu, "").slice(0, 14);
+    const pathname = `postgres/${stamp}.dump`;
     onProgress(`Uploading ${pathname} (${tables} tables)…`);
     await target.put(pathname, bytes, { contentType: "application/octet-stream" });
-    return { pathname, bytes: bytes.length, tables };
+    // The month's first dump is also kept under postgres-monthly/, which the bucket keeps
+    // for a year while daily dumps expire after 35 days (docs/offsite-backups.md).
+    const monthly = `${MONTHLY_PREFIX}${stamp.slice(0, 6)}.dump`;
+    let monthlyPathname = null;
+    if (!(await target.list({ prefix: monthly, limit: 1 })).blobs.some((blob) => blob.pathname === monthly)) {
+      onProgress(`Keeping it as this month's copy, ${monthly}…`);
+      await target.put(monthly, bytes, { contentType: "application/octet-stream" });
+      monthlyPathname = monthly;
+    }
+    return { pathname, monthlyPathname, bytes: bytes.length, tables };
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

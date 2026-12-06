@@ -308,7 +308,7 @@ export function describeBlobError(error) {
 /** Wraps the SDK so each attempt gets a fresh timeout, rate-limited requests
  * back off (honoring Retry-After), and brief outages or dropped connections
  * are retried a few times instead of failing the release. */
-function retryingBlobSdk(sdk, sleep) {
+function retryingBlobSdk(sdk, sleep, label = "Blob") {
   const call = (method) => async (...args) => {
     for (let attempt = 1; ; attempt += 1) {
       const options = { ...args.at(-1), abortSignal: AbortSignal.timeout(BLOB_REQUEST_TIMEOUT_MS) };
@@ -324,7 +324,7 @@ function retryingBlobSdk(sdk, sleep) {
       }
     }
   };
-  return { get: call("get"), put: call("put"), list: call("list") };
+  return { get: call("get"), put: call("put"), list: call("list"), label };
 }
 
 function progressReporter(onProgress, label, total) {
@@ -334,6 +334,16 @@ function progressReporter(onProgress, label, total) {
     done += 1;
     if (done === total || done % step === 0) onProgress?.(`${label}: ${done}/${total} files`);
   };
+}
+
+/** What kind of object a pathname is, for logs that must not show user IDs or paths. */
+function blobKind(pathname) {
+  if (/\/inventory\.json$/u.test(pathname)) return "backup inventory";
+  if (/^releases\//u.test(pathname)) return "backup copy";
+  if (/\/manifest\.json$/u.test(pathname)) return "vault manifest";
+  const match = /^vaults\/v1\/[^/]+\/(files|history|shards|index)\//u.exec(pathname);
+  if (match) return `vault ${match[1]}`;
+  return "other object";
 }
 
 async function readBlob(sdk, token, pathname, { allowMissing = false } = {}) {
@@ -350,7 +360,15 @@ async function readBlob(sdk, token, pathname, { allowMissing = false } = {}) {
   let bytes;
   try { bytes = Buffer.from(await new Response(result.stream).arrayBuffer()); }
   catch { throw new Error("Private Blob response body was interrupted; retry the release."); }
-  if (bytes.length !== result.blob.size) throw new Error("Blob object length verification failed.");
+  // The Blob SDK reports size 0 when a response has no Content-Length (a chunked
+  // response), so a body with bytes and a reported size of 0 has no length to check.
+  // Its content is still checked: by SHA-256 against its copy, and vault files
+  // against the digest in their pathname.
+  const reported = result.blob.size;
+  const unreported = (reported === 0 || reported == null) && bytes.length > 0;
+  if (!unreported && bytes.length !== reported) {
+    throw new Error(`${sdk.label ?? "Blob"} object length verification failed: expected ${reported} bytes, received ${bytes.length} (${blobKind(pathname)}).`);
+  }
   return { bytes, etag, contentType: result.blob.contentType || "application/octet-stream" };
 }
 
@@ -602,7 +620,7 @@ export async function backupBlobStore({ releaseId, sourceToken, backupToken, sou
   const identities = backupStoreIdentities({ sourceToken, backupToken, backupSdk, backupStoreId });
   const blob = retryingBlobSdk(sdk ?? await import("@vercel/blob"), sleep);
   // An off-site backup goes to another provider's bucket through an SDK with the same three calls.
-  const backup = backupSdk ? retryingBlobSdk(backupSdk, sleep) : blob;
+  const backup = backupSdk ? retryingBlobSdk(backupSdk, sleep, "Off-site bucket") : blob;
   const prefix = `releases/${releaseId}`;
   const inventoryPathname = `${prefix}/inventory.json`;
   const summarize = (inventory, bytes) => ({ inventory, inventoryPathname, inventorySha256: sha256(bytes), prefix, objectCount: inventory.objects.length, totalBytes: inventory.objects.reduce((sum, object) => sum + object.size, 0), ...identities });

@@ -1,0 +1,40 @@
+name: Backup alert
+description: >
+  Opens (or comments on) one "Backup failing: <check>" issue assigned to the repository
+  owner when a backup job fails, and closes it when a later run succeeds. GitHub emails
+  the assignee, so a broken backup is never silent.
+inputs:
+  outcome:
+    description: The job's status, from job.status (success, failure or cancelled).
+    required: true
+  check:
+    description: Which job ran, such as "Daily off-site backup".
+    required: true
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        OUTCOME: ${{ inputs.outcome }}
+        CHECK: ${{ inputs.check }}
+        RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        OWNER: ${{ github.repository_owner }}
+      run: |
+        title="Backup failing: $CHECK"
+        number=$(gh api "repos/$GITHUB_REPOSITORY/issues?state=open&creator=app/github-actions&per_page=100" \
+          --jq "[.[] | select(.title == \"$title\") | .number][0] // empty" || true)
+        if [ "$OUTCOME" = "failure" ]; then
+          body="**$CHECK** failed: $RUN_URL
+
+        Open the run, read the failed step, and fix it before the next run. See docs/offsite-backups.md. This issue closes itself when a backup run next succeeds."
+          if [ -n "$number" ]; then
+            gh api "repos/$GITHUB_REPOSITORY/issues/$number/comments" -f body="$body" >/dev/null
+          else
+            gh api "repos/$GITHUB_REPOSITORY/issues" -f title="$title" -f body="$body" -f "assignees[]=$OWNER" >/dev/null
+          fi
+          echo "::error::$CHECK failed; alert issue opened or updated."
+        elif [ "$OUTCOME" = "success" ] && [ -n "$number" ]; then
+          gh api "repos/$GITHUB_REPOSITORY/issues/$number/comments" -f body="**$CHECK** succeeded: $RUN_URL. Closing." >/dev/null
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/$number" -f state=closed -f state_reason=completed >/dev/null
+        fi
