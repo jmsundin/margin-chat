@@ -136,21 +136,22 @@ export function MapRoadmapCourse({ path, trail, conversations, currentDocId, ste
     element.scrollIntoView?.({ block: "nearest" });
   }, [streamed]);
   return <div className={`map-course${drafting ? " is-drafting" : ""}`} ref={hostRef} data-graph-ui="true" aria-label={`Roadmap: ${path.name}`}>
-    {switcher ? <div className="map-course-switch">{switcher}</div> : null}
+    {/* One header row that stays put while the course scrolls: Layout, the roadmap, the open lesson's tools, progress. */}
     <div className="map-course-head">
+      {switcher ? <span className="map-course-switch">{switcher}</span> : null}
       <span className="map-course-trail">
         {trail.map((item) => <button key={item.id} type="button" onClick={() => onGoTo(item.id)}>{item.name}<span aria-hidden="true"> ›</span></button>)}
         {titleMenu ?? <strong title={path.name}>{path.name}</strong>}
       </span>
+      {stepStrip ? <span className="map-course-step">{stepStrip}</span> : drafting ? null : <span className="map-course-legend" aria-hidden="true" title={legend ? "↘ on a lesson: it has its own roadmap" : undefined}><i className="is-done" />Done<i className="is-learning" />Learning<i className="is-optional" />Optional</span>}
       <span className="map-course-meter" aria-hidden="true"><span style={{ width: `${percent}%` }} /></span>
-      <span className="map-course-count">{path.finished} of {path.total} done</span>
+      <span className="map-course-count" title={`${path.finished} of ${path.total} done`}>{path.finished}/{path.total}</span>
       {headActions}
       {onClose ? <button type="button" className="map-course-close" aria-label="Turn the roadmap off" title="Turn the roadmap off" onClick={onClose}>×</button> : null}
       {drafting ? <span className="map-course-drafting" role="status" aria-live="polite">
         <span className="map-course-spinner" aria-hidden="true" /><span>{drafting.label}</span>
         <button type="button" onClick={drafting.onStop}>Stop</button>
       </span> : null}
-      {stepStrip ? <div className="map-course-step">{stepStrip}</div> : drafting ? null : <span className="map-course-legend" aria-hidden="true"><i className="is-done" />Done<i className="is-learning" />Learning<i className="is-optional" />Optional{legend ? <span>↘ Has its own roadmap</span> : null}</span>}
     </div>
     {path.steps.length ? <div className="map-course-board" style={{ height: layout.height }}>
       <svg className="map-course-lines" width={layout.width} height={layout.height} aria-hidden="true">
@@ -201,7 +202,11 @@ const STATUS_WORDS = { "not-started": "not started", learning: "learning", done:
 export { lessonSummary } from "../lib/roadmapStageDocument";
 
 /** Learn with no roadmap yet: say what Learn is and start one. */
-export function MapCourseEmpty({ onDraft, onNew, switcher }: { onDraft(goal: string): string | null; onNew(): void; switcher?: ReactNode }) {
+export function MapCourseEmpty({ onDraft, onNew, switcher, roadmaps = [], onOpenRoadmap }: { onDraft(goal: string): string | null; onNew(): void; switcher?: ReactNode;
+  /** Your roadmaps, to open one when the note you're on isn't in any. */
+  roadmaps?: { id: string; name: string; finished: number; total: number }[];
+  onOpenRoadmap?(id: string): void;
+}) {
   const [goal, setGoal] = useState("");
   const [error, setError] = useState<string | null>(null);
   return <div className="map-course is-empty" data-graph-ui="true">
@@ -215,6 +220,11 @@ export function MapCourseEmpty({ onDraft, onNew, switcher }: { onDraft(goal: str
       <div><button type="submit" className="is-primary" disabled={!goal.trim()}>✦ Draft a roadmap with AI</button>
         <button type="button" onClick={onNew}>Pick notes in order</button></div>
     </form>
+    {roadmaps.length && onOpenRoadmap ? <section className="map-course-roadmaps" aria-label="Your roadmaps">
+      <h3>Your roadmaps</h3>
+      {roadmaps.map((roadmap) => <button key={roadmap.id} type="button" onClick={() => onOpenRoadmap(roadmap.id)}>
+        <span>{roadmap.name}</span><em>{roadmap.finished}/{roadmap.total}</em></button>)}
+    </section> : null}
   </div>;
 }
 

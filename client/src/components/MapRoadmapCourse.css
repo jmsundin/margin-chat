@@ -138,3 +138,38 @@ button.map-course-stage.is-open { border-color: var(--accent); box-shadow: 0 0 0
   .map-mode-switch button { position: relative; }
   .map-mode-switch button::after { content: ""; position: absolute; inset: -8px 0; }
 }
+/* One header row (thread "Unify Map controls and roadmap layout"): Layout, the roadmap's name, the key or the open
+   lesson's tools, then progress and ×, wrapping only when the pane is narrow. */
+.map-course-head > .map-course-switch { display: inline-flex; align-items: center; gap: 8px; flex: 0 0 auto; padding: 0; }
+.map-course-head > .map-course-trail { flex: 0 1 auto; }
+.map-course-head > .map-course-legend { flex: 0 1 auto; flex-basis: auto; }
+.map-course-head > .map-course-step { flex: 0 1 auto; flex-basis: auto; padding: 0; margin: 0; border: 0; }
+.map-course-head > .map-course-meter { margin-left: auto; }
+.map-path-step.is-inline { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 0; border: 0; background: none; box-shadow: none; }
+.map-path-step.is-inline .map-path-actions { display: inline-flex; gap: 6px; margin: 0; padding: 0; }
+.map-path-step.is-inline .map-path-actions button, .map-path-step.is-inline select { min-height: 28px; padding: 2px 8px; white-space: nowrap; }
+.map-paths-menu > summary.map-paths-ai { color: var(--around-ai, var(--accent)); }
+@media (max-width: 760px) {
+  .map-course-head > .map-course-legend { display: none; }
+  .map-path-step.is-inline .map-path-optional { display: none; }
+}
+.map-course.is-empty > .map-course-switch { display: flex; align-items: center; gap: 8px; padding: 8px 14px 6px; }
+.map-course-roadmaps { max-width: 460px; margin: 18px auto 0; padding: 0 16px; }
+.map-course-roadmaps h3 { margin: 0 0 6px; color: var(--muted); font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
+.map-course-roadmaps button { display: flex; width: 100%; gap: 8px; align-items: center; padding: 7px 8px; border: 0; border-radius: 8px; background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.map-course-roadmaps button:hover { background: var(--button-surface); }
+.map-course-roadmaps button span { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.map-course-roadmaps button em { color: var(--muted); font-style: normal; font-variant-numeric: tabular-nums; }
+/* With a lesson's tools in the row, the count says the progress and the bar steps aside. */
+.map-course-head:has(> .map-course-step) > .map-course-meter { display: none; }
+.map-course-head:has(> .map-course-step) > .map-course-count { margin-left: auto; }
+.map-course-head > .map-course-trail { min-width: 60px; }
+.map-course-head > .map-course-trail strong { display: block; max-width: 220px; white-space: nowrap; text-overflow: ellipsis; }
+.map-course-head > .map-course-meter { flex: 0 1 80px; min-width: 40px; }
+/* While a lesson's tools are in the row, changing the whole roadmap waits until no lesson is picked. */
+.map-course-head:has(> .map-course-step) > .map-paths-menu { display: none; }
+.map-course-head:has(> .map-course-step) > .map-course-trail strong { max-width: 150px; }
+.map-course-head { gap: 6px 8px; }
+/* In a pane narrower than the row, Optional (set from the lesson's own roadmap note too) steps aside so × stays on the row. */
+.map-course { container-type: inline-size; }
+@container (max-width: 760px) { .map-path-step.is-inline .map-path-optional { display: none; } }

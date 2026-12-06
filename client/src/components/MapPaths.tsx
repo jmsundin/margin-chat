@@ -41,7 +41,9 @@ const PathIcon = () => <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5
  * The roadmap's name in Learn's header, as a menu: switch to another roadmap, see them all, change this
  * one with AI, or start one. It names the roadmap on screen, so it never reads as a switch left on.
  */
-export function MapPathsMenu({ paths, activeId, nameShownElsewhere = false, onPick, onNew, onDraft, onRevise, onShowAll, publicTopics = false }: {
+export function MapPathsMenu({ paths, activeId, nameShownElsewhere = false, actionsOnly = false, onPick, onNew, onDraft, onRevise, onShowAll, publicTopics = false }: {
+  /** No list of roadmaps to switch between (the roadmap follows the note you're on): just change it or start one. */
+  actionsOnly?: boolean;
   /** Public roadmaps: lessons are public topics, and drafts come from a goal (no links). */
   publicTopics?: boolean;
   paths: MapPathSummary[];
@@ -63,10 +65,12 @@ export function MapPathsMenu({ paths, activeId, nameShownElsewhere = false, onPi
   const close = (element: HTMLElement) => { element.closest("details")?.removeAttribute("open"); setDrafting(false); setError(null); };
   const link = roadmapDraftLink(goal);
   return <DismissibleDetails className={`map-paths-menu${active ? " is-title" : ""}`} onToggle={(event) => { if (!event.currentTarget.open) { setDrafting(false); setError(null); } }}>
-    <summary aria-label={active ? `Roadmap: ${active.name}. Switch or change roadmaps` : "Roadmaps"} title={active ? "Switch to another roadmap, or change this one" : "Roadmaps"}>
+    {actionsOnly ? <summary className="map-paths-ai" aria-label="Change this roadmap or start a new one" title="Change this roadmap with AI, or start a new one">
+      <span aria-hidden="true">✦</span>
+    </summary> : <summary aria-label={active ? `Roadmap: ${active.name}. Switch or change roadmaps` : "Roadmaps"} title={active ? "Switch to another roadmap, or change this one" : "Roadmaps"}>
       {active ? null : <PathIcon />}<span>{active && !nameShownElsewhere ? active.name : "Roadmaps"}</span>
       <svg className="map-paths-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
-    </summary>
+    </summary>}
     <div role="menu">
       {drafting === "change" && active && onRevise ? <form className="map-paths-draft" onSubmit={(event) => {
         event.preventDefault();
@@ -91,12 +95,12 @@ export function MapPathsMenu({ paths, activeId, nameShownElsewhere = false, onPi
         {error ? <p role="alert">{error}</p> : null}
         <div><button type="submit" disabled={!goal.trim()}>Draft roadmap</button><button type="button" onClick={() => { setDrafting(false); setError(null); }}>Back</button></div>
       </form> : <>
-        {paths.length ? paths.map((path) => <button key={path.id} type="button" role="menuitemradio" aria-checked={path.id === activeId}
+        {actionsOnly ? null : paths.length ? paths.map((path) => <button key={path.id} type="button" role="menuitemradio" aria-checked={path.id === activeId}
           onClick={(event) => { close(event.currentTarget); onPick(path.id === activeId ? null : path.id); }}>
           <PathIcon /><span>{path.name}</span><em>{path.finished}/{path.total}</em>
         </button>) : <p className="map-paths-empty">{publicTopics ? "No one has made a roadmap in Public yet." : "A roadmap is a path through your notes: steps in order, with what each needs first."}</p>}
-        <hr />
-        {onShowAll ? <button type="button" role="menuitem" onClick={(event) => { close(event.currentTarget); onShowAll(); }}>All roadmaps</button> : null}
+        {actionsOnly ? null : <hr />}
+        {onShowAll && !actionsOnly ? <button type="button" role="menuitem" onClick={(event) => { close(event.currentTarget); onShowAll(); }}>All roadmaps</button> : null}
         <button type="button" role="menuitem" onClick={(event) => { close(event.currentTarget); onNew(); }}>{publicTopics ? "+ New roadmap: tap topics in order" : "+ New roadmap: click notes in order"}</button>
         {active && onRevise ? <button type="button" role="menuitem" onClick={() => { setGoal(""); setDrafting("change"); }}>✦ Change this roadmap with AI…</button> : null}
         <button type="button" role="menuitem" onClick={() => { setGoal(""); setDrafting("new"); }}>✦ Draft a roadmap with AI…</button>
@@ -274,7 +278,9 @@ export function MapPathBar({ path, trail, conversations, currentDocId, actions, 
  * The lesson you're on: its status, what it needs first and unlocks, and AI. In Learn it is docked in
  * the course's header, so it never covers a lesson; on the map it sits above the path bar. × puts it away.
  */
-export function MapPathStepStrip({ path, step, conversations, actions, docked = false, onStep, onOpenStep, onGoIn, onMessage, onHide }: {
+export function MapPathStepStrip({ path, step, conversations, actions, docked = false, inline = false, onStep, onOpenStep, onGoIn, onMessage, onHide }: {
+  /** In the Roadmap layout's one header row: just status, Optional, Explain and Dive deeper (the lesson is lit in the course). */
+  inline?: boolean;
   path: MapPath;
   step: MapPathStep;
   conversations: Record<string, Conversation>;
@@ -292,11 +298,20 @@ export function MapPathStepStrip({ path, step, conversations, actions, docked = 
   const titleOf = (docId: string) => path.steps.find((item) => item.docId === docId)?.title ?? conversations[docId]?.title ?? "Untitled";
   const run = (reason: string | null) => onMessage(reason);
   const stepActions = <div className="map-path-actions">
-    {docked ? null : <button type="button" onClick={() => onOpenStep(step.docId)}>Open</button>}
+    {docked || inline ? null : <button type="button" onClick={() => onOpenStep(step.docId)}>Open</button>}
     <button type="button" disabled={writing} onClick={() => run(actions.onStepAI(path.id, step.docId, "explain", lessonContext(path, step)))}>{writing ? "AI is writing…" : "✦ Explain"}</button>
     {stepIsPath ? <button type="button" onClick={() => onGoIn(step.docId)}>Go into its roadmap ›</button>
       : <button type="button" onClick={() => { const reason = actions.onStepAI(path.id, step.docId, "deeper"); run(reason ?? "AI is breaking this step into a path of its own. When it's done, Go into its path."); }}>↘ Dive deeper</button>}
   </div>;
+  if (inline) return <span className="map-path-step is-inline" role="group" aria-label={`Lesson ${step.number}: ${step.title}`}>
+    <select aria-label={`Status of ${step.title}`} title={`${step.number}. ${step.title}`} value={step.status} onChange={(event) => run(actions.onChange(path.id, { kind: "status", nodeId: step.nodeId, status: event.target.value as RoadmapStatus }))}>
+      {ROADMAP_STATUSES.map((status) => <option key={status} value={status}>{ROADMAP_STATUS_LABELS[status]}</option>)}
+    </select>
+    <label className="map-path-optional" title="Optional lessons are drawn dashed and never marked next">
+      <input type="checkbox" checked={step.optional} onChange={(event) => run(actions.onChange(path.id, { kind: "optional", nodeId: step.nodeId, optional: event.target.checked }))} /> Optional
+    </label>
+    {stepActions}
+  </span>;
   return <section className={`map-path-step${docked ? " is-docked" : ""}`} aria-label={`Step ${step.number}: ${step.title}`} data-graph-ui="true">
     <header>
       <StatusMark status={step.status} />

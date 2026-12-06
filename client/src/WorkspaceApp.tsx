@@ -161,7 +161,6 @@ import RoadmapView from "./components/RoadmapView";
 import type { MapPathActions } from "./components/MapPaths";
 import { buildMapPath, createMapPath, isPathDocument, listMapPaths, pathNameFromGoal } from "./lib/mapPaths";
 import { getCurrentDocumentText } from "./lib/documentSources";
-import type { RoadmapTile } from "./components/RoadmapTiles";
 import { isStageDocumentId, missingLessonLines, stageDocumentId, stageDocumentMarkdown } from "./lib/roadmapStageDocument";
 import FlashcardReview from "./components/FlashcardReview";
 import { LanguageLibrary } from "./components/LanguageLibrary";
@@ -1660,15 +1659,6 @@ function WorkspaceAppContent({
   }, [flashcards.scheduled]);
   /** Which opt-in features are on (Settings → Features); every device of the account matches. */
   const features = useFeatures();
-  /** Tile view's Roadmaps tab, worked out only while it can be seen. */
-  const roadmapTiles = useMemo<RoadmapTile[]>(() => !isTileView || !features.roadmaps ? [] : listMapPaths(state.conversations).map((summary) => {
-    const path = buildMapPath(state.conversations[summary.id], state.conversations);
-    const parentId = state.conversations[summary.id]?.parentId;
-    const parentName = parentId && isPathDocument(state.conversations[parentId]) ? state.conversations[parentId].title : undefined;
-    return { id: summary.id, name: summary.name, finished: path.finished, total: path.total, stages: new Set(path.steps.map((step) => step.stageId)).size,
-      nextUp: path.steps.find((step) => step.docId === path.nextUpDocId)?.title ?? null, ...(parentName ? { parentName } : {}),
-      ...(pendingConversationIds[summary.id] ? { drafting: true } : {}) };
-  }), [isTileView, features.roadmaps, state.conversations, pendingConversationIds]);
   /** Write or Read as last picked per document, and the device's page view for documents never picked. */
   const documentModePicks = useDocumentModePicks();
   const deviceDocumentView = useSyncExternalStore(subscribeDocumentEditorPreference, readDocumentViewMode, () => "live" as const);
@@ -6621,18 +6611,13 @@ function WorkspaceAppContent({
     if (shownSheet.mode === "page") handleExpandSheet();
   }
 
-  /** Tile view's Roadmaps tab: a tile opens its roadmap's document with the roadmap beside it in Learn. */
+  /** Opens a roadmap's document with the roadmap beside it on the Map, in the Roadmap layout. */
   function handleOpenRoadmapFromTiles(pathId: string) {
     if (!state.conversations[pathId]) return;
     handleSelectConversation(pathId, { nextViewMode: "chat" });
     showRoadmapOnMap(pathId, true);
   }
 
-  /** Learn's All roadmaps: Tile view on its Roadmaps tab. */
-  function handleShowAllRoadmaps() {
-    setTileTab("roadmaps");
-    handleSetMainViewMode("tiles");
-  }
 
   /** The ⋯ menu's Show on map: a roadmap turns itself on; any other document opens the map around it. */
   function handleShowOnMap(conversationId: string) {
@@ -7991,13 +7976,6 @@ function WorkspaceAppContent({
                       handleSelectConversation(documentId, { nextViewMode: "chat" });
                     }}
                     onRemoveDocument={handleToggleSpaceDocument} /> }}
-                  roadmaps={features.roadmaps ? { tiles: roadmapTiles, onOpen: handleOpenRoadmapFromTiles,
-                    onDraft: (goal) => {
-                      const made = mapPathActions.onDraftPath(goal);
-                      if ("error" in made) return made.error;
-                      handleOpenRoadmapFromTiles(made.id);
-                      return null;
-                    } } : undefined}
                 />
               </WorkspaceView>
               {/* The sheet's edge: always there on a computer, so the page itself can be dragged aside to show the map. */}
@@ -8048,7 +8026,6 @@ function WorkspaceAppContent({
                     onSetRelation={handleSetMapRelation}
                     paths={features.roadmaps ? mapPathActions : undefined}
                     pathRequest={pathRequest}
-                    onShowAllRoadmaps={features.roadmaps ? handleShowAllRoadmaps : undefined}
                     viewToggle={showMapModal && !isMobileViewport ? renderViewToggle() : undefined}
                     onRemoveMapNote={handleRemoveMapNote}
                     onUndoMapEdit={handleUndoMapEdit}
