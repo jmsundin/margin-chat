@@ -302,29 +302,24 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
     return () => window.removeEventListener("storage", changed);
   }, []);
   function chooseAroundLayout(layout: AroundLayout) { setAroundLayoutState(layout); writeAroundLayout(layout); setSidePane(null); }
-  // Where Explore starts: your notes, Wikipedia, or a topic AI splits up. Follows the account too.
+  // Where Public's Tiles and Clusters start: Wikipedia, or a topic AI splits up. Follows the account too.
+  // ("My notes" was a choice here before Wikipedia and AI moved under Public; it reads as Wikipedia now.)
   const [exploreSource, setExploreSourceState] = useState<ExploreSource>(readExploreSource);
   useEffect(() => {
     const changed = (event: StorageEvent) => { if (event.key === null || event.key === "margin-chat:explore-source") setExploreSourceState(readExploreSource()); };
     window.addEventListener("storage", changed);
     return () => window.removeEventListener("storage", changed);
   }, []);
+  /** Walks Wikipedia or an AI topic: that is Public's Tiles or Clusters (its Canvas is the shared graph). */
   function chooseExploreSource(source: ExploreSource) {
     setExploreSourceState(source); writeExploreSource(source); setSidePane(null);
-    // Public sources open in Tiles or Clusters; the free Canvas is your own map.
-    if (source.kind !== "notes" && exploreLayout === "canvas") chooseExploreLayout("tiles");
+    if (source.kind === "notes") return;
+    chooseSpace("public"); choosePublicMode("explore");
+    if (publicLayout === "canvas") choosePublicLayout("tiles");
   }
-  /** The article or topic Explore is on, so Canvas can grow a graph from it. */
+  /** The article or topic Public's Tiles or Clusters is on, so its Canvas can open there. */
   const publicPlace = useRef<string | undefined>(undefined);
-  function chooseExploreLayout(layout: ExploreLayout) {
-    // On Wikipedia or an AI topic, Canvas is the topic graph, grown from where you are.
-    if (layout === "canvas" && exploreSource.kind !== "notes") {
-      setExploringFrom(publicPlace.current ?? (exploreSource.kind === "ai" ? exploreSource.topic : undefined));
-      setExploring(true); setSelectedPreview(null); setHistoryOpen(false); setSourcesFor(null); setConnectingId(null);
-      return;
-    }
-    setExploreLayoutState(layout); writeExploreLayout(layout);
-  }
+  function chooseExploreLayout(layout: ExploreLayout) { setExploreLayoutState(layout); writeExploreLayout(layout); }
   // Beside Tiles or Clusters: a Wikipedia article, Topic details, or a note you made from a topic.
   const [sidePane, setSidePane] = useState<{ kind: "wikipedia"; title: string } | { kind: "details"; node: BrowseNode } | { kind: "document"; id: string } | null>(null);
   const setReaderTitle = (title: string | null) => setSidePane(title ? { kind: "wikipedia", title } : null);
@@ -401,8 +396,7 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
   // In Public, Tiles and Clusters start from Wikipedia or an AI topic; picking My notes goes back to your own map.
   const publicSource = exploreSource.kind === "notes" ? { kind: "wikipedia" as const } : exploreSource;
   const renderPublicSourceMenu = (onTop: () => void) => <ExploreSourceMenu value={publicSource} canAsk={Boolean(publicMapAccount?.canAsk)} onTop={onTop}
-    onChange={(source) => { if (source.kind === "notes") chooseSpace("notes"); chooseExploreSource(source); }} />;
-  const renderSourceMenu = (onTop: () => void) => <ExploreSourceMenu value={exploreSource} canAsk={Boolean(publicMapAccount?.canAsk)} onChange={chooseExploreSource} onTop={onTop} />;
+    onChange={chooseExploreSource} />;
   const mapMode: "learn" | "explore" = (activePath && pathLayout === "list") || (learnEmpty && !activePath) ? "learn" : "explore";
   // A lesson opened from the course stays a lesson, even when it has its own roadmap (↘ goes into that).
   const openedFromCourse = useRef<string | null>(null);
@@ -615,7 +609,10 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
       if (layout === "rings") return;
       setSidePane(null);
       if (layout === "roadmap") { choosePublicMode("learn"); return; }
-      choosePublicMode("explore"); choosePublicLayout(layout);
+      choosePublicMode("explore");
+      // From an article or AI topic, the shared graph opens on it.
+      if (layout === "canvas" && publicLayout !== "canvas" && publicPlace.current) setPublicRequest({ query: publicPlace.current, requestId: ++counter.current });
+      choosePublicLayout(layout);
     }} />;
   const spaceSwitch = <MapSpaceSwitch space={publicSpace ? "public" : "notes"} onChange={chooseSpace} />;
   // The Roadmap layout keeps the same row: on a phone My notes | Public rides along before the Layout menu.
@@ -717,6 +714,7 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
         layoutMenu={publicLayoutMenu} onShowGraph={() => choosePublicLayout("canvas")} mode={pathActions ? publicMode : "explore"} onModeChange={choosePublicMode}
         browse={publicLayout === "canvas" ? undefined : <ExplorePublic source={publicSource} layout={publicLayout} sourceMenu={renderPublicSourceMenu}
           leading={<>{publicLayoutMenu}<ExploreTopicSearch canAsk={Boolean(publicActions.ask)} onAskAI={onOpenAskAI} onPick={(topic, via) => openPublicTopic(topic, via)} /></>}
+          onPlace={(place) => { publicPlace.current = place; }}
           actions={publicActions} reader={readerPane} />}
         reader={publicLayout === "canvas" ? readerPane : undefined} canExpandWithAI={Boolean(publicAccountId && publicMapAccount?.canAsk)} signedIn={Boolean(publicAccountId)} canHide={Boolean(publicAccountId && publicMapAccount?.isAdmin)}
         noteFor={(label) => noteFor(label)}
@@ -786,17 +784,12 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
         // A roadmap lit on the map is the Canvas; another layout puts the roadmap away.
         exploreLayout={picking || activePath ? "canvas" : exploreLayout}
         onExploreLayoutChange={picking ? undefined : (layout) => { if (activePath && layout !== "canvas") setActivePath(null); if (layout !== "canvas" || !activePath) chooseExploreLayout(layout); }}
-        exploreSourceMenu={renderSourceMenu}
         aroundLayout={aroundLayout} onAroundLayoutChange={chooseAroundLayout}
         renderAround={({ centerId, neighbours, leading, select }) => <AroundRings center={{ id: centerId, title: conversations[centerId]?.title?.trim() || "Untitled" }}
           neighbours={neighbours} titleOf={(id) => conversations[id]?.title?.trim() || "Untitled"}
           textOf={(id) => conversations[id] ? getCurrentDocumentText(conversations[id]).slice(0, 20000) : ""}
           notesAbout={notesAbout}
           leading={leading} actions={publicActions} reader={readerPane} onAskAI={onOpenAskAI} onSelect={(id) => { setSidePane(null); select(id); }} />}
-        renderPublicExplore={exploreSource.kind === "notes" ? undefined : (layout, leading) => <ExplorePublic source={exploreSource} layout={layout} leading={leading} sourceMenu={renderSourceMenu}
-          onPlace={(place) => { publicPlace.current = place; }}
-          actions={publicActions}
-          reader={readerPane} />}
         // Roadmaps are reached from Tile view's Roadmaps tab and Learn; Learn's header names the roadmap on screen, as a menu.
         menuItems={menuActions} menuFooter={moreFeatures} scopeRequest={scopeRequest}
         focusRequest={personalProps.focusRequest ?? personalFocus}

@@ -15,7 +15,7 @@ function remember(topic: string) {
 export const sourceName = (source: ExploreSource) => source.kind === "notes" ? "My notes" : source.kind === "wikipedia" ? "Wikipedia" : source.topic;
 
 /**
- * The first breadcrumb in Explore: where the walk starts. My notes, Wikipedia, or a topic AI
+ * The first breadcrumb in Public's Tiles and Clusters: where the walk starts. Wikipedia, or a topic AI
  * splits into sub-topics. Picking the source you are already in goes back to its top.
  */
 export default function ExploreSourceMenu({ value, canAsk, onChange, onTop }: {
@@ -47,9 +47,6 @@ export default function ExploreSourceMenu({ value, canAsk, onChange, onTop }: {
       {value.kind === "ai" ? <span className="explore-source-ai" aria-hidden="true">✦</span> : null}{sourceName(value)}<span aria-hidden="true">▾</span>
     </summary>
     <div role="menu" aria-label="Start from">
-      <button type="button" role="menuitemradio" aria-checked={value.kind === "notes"} onClick={(event) => pick(event.currentTarget, { kind: "notes" })}>
-        My notes<small>Your notes, in the sections the Map sorts them into</small>
-      </button>
       <button type="button" role="menuitemradio" aria-checked={value.kind === "wikipedia"} onClick={(event) => pick(event.currentTarget, { kind: "wikipedia" })}>
         Wikipedia<small>Walk in from its main sections, like the aisles of a library</small>
       </button>
