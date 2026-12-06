@@ -23,6 +23,7 @@ import ExploreTopicSearch, { type TopicVia } from "./ExploreTopicSearch";
 import type { Conversation } from "../types";
 import { MapCourseEmpty, MapRoadmapCourse } from "./MapRoadmapCourse";
 import { draftingLabel, MapPathBar, MapPathLayer, MapPathStepStrip, MapPathPickBanner, MapPathPicker, MapPathsMenu, MapRoadmapFlags, type MapPathActions } from "./MapPaths";
+import { getRoadmap } from "../lib/roadmap";
 import { buildMapPath, isPathDocument, withDraftPreview, listMapPaths, readActivePath, readPathLayout, rememberActivePath, rememberPathLayout } from "../lib/mapPaths";
 import type { MapSpotlight } from "../lib/mapSpotlight";
 import { readExploreLayout, readPublicLayout, writeExploreLayout, writePublicLayout, type ExploreLayout } from "../lib/exploreLibrary";
@@ -270,12 +271,33 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
   function setPathLayout(layout: "map" | "list") { setPathLayoutState(layout); rememberPathLayout(layout); }
   // Learn shows a roadmap as a course ("list" is its stored name); Explore is the map itself.
   const [learnEmpty, setLearnEmpty] = useState(false);
+  /** The roadmaps each note is a lesson in, newest roadmap first: the Roadmap layout shows the one of the note you're on. */
+  const roadmapsOfDoc = useMemo(() => {
+    const index = new Map<string, string[]>();
+    for (const summary of pathSummaries) {
+      const note = conversations[summary.id];
+      if (!note) continue;
+      for (const node of getRoadmap(note).nodes) {
+        const list = index.get(node.target.docId) ?? [];
+        if (!list.includes(summary.id)) { list.push(summary.id); index.set(node.target.docId, list); }
+      }
+    }
+    return index;
+  }, [pathSummaries, conversations]);
+  /** The roadmap a note belongs to: itself when it is one, else the roadmap it is a lesson in. */
+  const roadmapOf = useCallback((docId: string | null | undefined) => {
+    if (!docId) return null;
+    if (isPathDocument(conversations[docId])) return docId;
+    return roadmapsOfDoc.get(docId)?.[0] ?? null;
+  }, [conversations, roadmapsOfDoc]);
   function chooseMapMode(next: "learn" | "explore") {
     if (next === "explore") { setLearnEmpty(false); setPathLayout("map"); return; }
     setPathLayout("list");
+    // No roadmap menu: the roadmap is the one of the note you're on (thread "Unify Map controls and roadmap layout").
+    const own = roadmapOf(personalProps.activeConversationId) ?? roadmapOf(mapSelection);
+    if (own && own !== activePathId) { setPicking(null); setActivePath(own); return; }
     if (activePath) return;
-    const first = pathSummaries[0];
-    if (first) { setPicking(null); setActivePath(first.id); } else setLearnEmpty(true);
+    setLearnEmpty(true);
   }
   // Explore draws the same notes as Tiles, Clusters or the free Canvas; the choice follows the account.
   const [exploreLayout, setExploreLayoutState] = useState<ExploreLayout>(readExploreLayout);
@@ -406,6 +428,14 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
     setPicking(null); setActivePath(pathRequest.id);
     if (pathRequest.learn) setPathLayout("list");
   }, [pathRequest?.requestId]);
+  // In the Roadmap layout, opening a note from another roadmap shows that roadmap; lessons of this one keep it.
+  useEffect(() => {
+    if (mapMode !== "learn" || !activePath) return;
+    const docId = personalProps.activeConversationId;
+    if (!docId || docId === activePath.id || activePath.steps.some((step) => step.docId === docId)) return;
+    const own = roadmapOf(docId);
+    if (own && own !== activePath.id && !pathTrail.includes(own)) setActivePath(own);
+  }, [personalProps.activeConversationId]);
   // A path that was deleted turns itself off.
   useEffect(() => { if (activePathId && conversations[activePathId] && !isPathDocument(conversations[activePathId])) setActivePath(null); }, [activePathId, conversations]);
   const pathSpotlight = useMemo<MapSpotlight | null>(() => activePath?.steps.length ? {
@@ -574,8 +604,17 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
     </>;
   }
 
+  /** Explain and Dive deeper work on any note, in every layout, not only inside a roadmap. */
+  function noteAI(conversation: Conversation, action: "explain" | "deeper") {
+    if (!pathActions) return;
+    const reason = pathActions.onStepAI(roadmapOf(conversation.id) ?? "", conversation.id, action);
+    setExploreMessage(reason ? { text: reason, error: true }
+      : { text: action === "explain" ? `AI is explaining ${conversation.title || "this note"} in the note.` : `AI is breaking ${conversation.title || "this note"} into a roadmap of its own, in the note.`, error: false });
+  }
   function renderMenuActions(conversation: Conversation) {
     return <>
+          {pathActions ? <button type="button" onClick={(event) => { event.currentTarget.closest("details")?.removeAttribute("open"); noteAI(conversation, "explain"); }}>✦ Explain with AI</button> : null}
+          {pathActions ? <button type="button" onClick={(event) => { event.currentTarget.closest("details")?.removeAttribute("open"); noteAI(conversation, "deeper"); }}>↘ Dive deeper</button> : null}
           {onAddTopicConnections && publicMapAccount ? <button type="button" onClick={(event) => { event.currentTarget.closest("details")?.removeAttribute("open"); setConnectingId(null); openSources(conversation.id); }}>Wikipedia and AI…</button> : null}
           <button type="button" onClick={(event) => { event.currentTarget.closest("details")?.removeAttribute("open"); showAround(conversation.id); }}>Show what's around it</button>
           {onAddChildNote ? <button type="button" onClick={(event) => { event.currentTarget.closest("details")?.removeAttribute("open"); onAddChildNote(conversation.id); }}>Add child note</button> : null}
@@ -657,7 +696,7 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
   // Roadmaps left the bar: all of them are a tab of Tile view, and a new one by hand is picked here on the map.
   const roadmapActions = pathActions ? <>
     <span className="graph-map-menu-label">Roadmaps</span>
-    {onShowAllRoadmaps ? <button type="button" onClick={(event) => { closeMenu(event.currentTarget); onShowAllRoadmaps(); }}>All roadmaps</button> : null}
+    <button type="button" onClick={(event) => { closeMenu(event.currentTarget); setActivePath(null); setLearnEmpty(true); setPathLayout("list"); }}>✦ New roadmap with AI…</button>
     <button type="button" onClick={(event) => { closeMenu(event.currentTarget); startPicking(); }}>New roadmap: click notes in order</button>
   </> : null;
   const menuActions = !mapTools ? <><button type="button" onClick={(event) => { closeMenu(event.currentTarget); onCreateMapNote({}); }}>New note</button>{roadmapActions}</> : <>
@@ -802,7 +841,7 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
         if ("error" in made) { setPathMessage(made.error); return; }
         setPicking(null); setActivePath(made.id);
       }} /> : null}
-      {!publicSpace && !exploring && !picking && !activePath && learnEmpty && pathActions ? <MapCourseEmpty switcher={learnLeading} onNew={() => { setLearnEmpty(false); startPicking(); }}
+      {!publicSpace && !exploring && !picking && !activePath && learnEmpty && pathActions ? <MapCourseEmpty switcher={learnLeading} roadmaps={pathSummaries} onOpenRoadmap={(id) => setActivePath(id)} onNew={() => { setLearnEmpty(false); startPicking(); }}
         onDraft={(goal) => {
           const made = pathActions.onDraftPath(goal);
           if ("error" in made) return made.error;
@@ -813,7 +852,7 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
           drafting={activePathDrafting ? { label: draftingLabel(pathActions.progress[activePath.id], coursePath ?? activePath), onStop: () => pathActions.onStopDraft(activePath.id) } : null}
           stepStrip={(() => {
             const step = activePath.steps.find((item) => item.docId === mapSelection && !item.drafting);
-            return step && stepHiddenFor !== step.docId ? <MapPathStepStrip docked path={activePath} step={step} conversations={conversations} actions={pathActions}
+            return step ? <MapPathStepStrip inline path={activePath} step={step} conversations={conversations} actions={pathActions}
               onStep={stepTo} onOpenStep={(id) => personalProps.onOpenConversation(id)} onGoIn={(id) => setActivePath(id, [...pathTrail, activePath.id])}
               onMessage={setPathMessage} onHide={() => setStepHiddenFor(step.docId)} /> : null;
           })()}
@@ -823,7 +862,7 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
             stepTo(id); personalProps.onOpenConversation(id);
           }}
           onOpenStage={(stageId) => pathActions.onOpenStage?.(activePath.id, stageId)}
-          titleMenu={<MapPathsMenu paths={pathSummaries} activeId={activePath ? activePathId : null} onShowAll={onShowAllRoadmaps}
+          headActions={<MapPathsMenu actionsOnly paths={pathSummaries} activeId={activePath ? activePathId : null}
           onPick={(id) => { setPicking(null); setActivePath(id); }} onNew={startPicking}
           onDraft={(goal) => {
             const made = pathActions.onDraftPath(goal);
