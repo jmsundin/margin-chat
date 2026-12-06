@@ -58,6 +58,12 @@ for (const doc of docs) {
 
 // The first note links to a few others, so Around shows linked notes as well as similar ones.
 conversations.d0.linkedConversationIds = ["d1", "d5", "d9", "d14"].filter((id) => conversations[id]);
+// ?links=1: about one note in six also links into a nearby topic, so Canvas shows curves between topics.
+if (params.get("links") === "1") docs.forEach((doc, index) => {
+  if (index % 6) return;
+  const other = docs.find((candidate, at) => at > index && candidate.topic !== doc.topic && Math.abs(candidate.topic - doc.topic) <= 3 + (index % 5));
+  if (other) conversations[doc.id].linkedConversationIds.push(other.id);
+});
 
 // Each document's vector mixes its theme, topic and block with a part of its own: documents in one
 // block score about 0.62, in one topic 0.42, in one theme 0.2.

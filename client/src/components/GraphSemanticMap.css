@@ -439,3 +439,23 @@
 .graph-territory:is(:hover, :focus-visible) .graph-territory-label > span { display: inline; }
 .canvas-group-boxes.is-themes-closed .canvas-theme-name:is(:hover, :focus-visible) > span,
 .canvas-group-boxes.is-collapsed .canvas-group-box-name:is(:hover, :focus-visible) > span { display: block; }
+
+/* Canvas zoomed out: a landscape of glowing note dots. Places are bare names on open ground,
+   sized by how much they hold; counts show only on hover. */
+.canvas-dot-field { position: absolute; inset: 0; pointer-events: none; }
+.canvas-dot-field canvas { display: block; width: 100%; height: 100%; }
+.canvas-group-boxes.is-dotted .canvas-group-box,
+.canvas-group-boxes.is-dotted .canvas-group-box.is-none,
+.canvas-group-boxes.is-dotted .canvas-theme-box { border-color: transparent; background: transparent; box-shadow: none; }
+.canvas-group-boxes.is-dotted :is(.canvas-group-box-name, .canvas-theme-name) { border-color: transparent; background: transparent; color: color-mix(in srgb, var(--group-color) 30%, var(--ink)); text-shadow: 0 0 4px var(--graph-canvas-bg, var(--bg-deep)), 0 0 10px var(--graph-canvas-bg, var(--bg-deep)), 0 1px 2px var(--graph-canvas-bg, var(--bg-deep)); }
+.canvas-group-boxes.is-dotted :is(.canvas-group-box-name, .canvas-theme-name) em { display: none !important; }
+.canvas-group-boxes.is-dotted :is(.canvas-group-box-name, .canvas-theme-name):hover { background: transparent; color: var(--ink); }
+.canvas-group-boxes.is-dotted .canvas-group-box-name strong { font-weight: 650; }
+/* Open ground has no tile edge to fit inside: a small place's name may spill past its dots, but never breaks mid-word. */
+.canvas-group-boxes.is-dotted .canvas-theme-name { overflow: visible; }
+.canvas-group-boxes.is-dotted .canvas-theme-name strong { overflow-wrap: normal; word-break: keep-all; hyphens: none; }
+.canvas-group-boxes.is-dotted :is(.canvas-theme-box, .canvas-group-box).is-crowded > button strong { visibility: hidden; }
+.canvas-group-boxes.is-dotted :is(.canvas-theme-box, .canvas-group-box).is-crowded > button:is(:hover, :focus-visible) strong { visibility: visible; }
+/* A theme's name sits at its middle at its own width, rather than squeezed into the theme's tile word by word. */
+.canvas-group-boxes.is-dotted.is-themes-closed .canvas-theme-name { inset: auto; left: 50%; top: 50%; width: max-content; max-width: 9em; padding: 2px 4px; transform: translate(-50%, -50%); }
+.canvas-group-boxes.is-dotted.is-themes-closed .canvas-theme-box.is-narrow .canvas-theme-name { left: 50%; max-width: 9em; padding: 2px 4px; }
