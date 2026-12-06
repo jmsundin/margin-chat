@@ -11,7 +11,9 @@
 }
 /* Learn and Explore ride along in Explore's own row only where the map's bar is hidden, so they show once. */
 /* Explore's own row lays its spans out as flex, so the hidden copy needs as much weight as that rule to stay hidden. */
-.explore-leading-docked, .explore-library-crumbs > .explore-leading-docked, .map-course-switch { display: none; }
+.explore-leading-docked, .explore-library-crumbs > .explore-leading-docked { display: none; }
+/* The Roadmap layout keeps its Layout menu in its own row, like the other layouts (My notes | Public rides along only on a phone). */
+.map-course-switch { display: flex; }
 .workspace-view.is-docked.is-narrow .explore-leading-docked { display: contents; }
 .workspace-view.is-docked.is-narrow .map-course-switch { display: flex; }
 .workspace-view.is-docked.is-narrow .map-course { top: 0; }
@@ -20,15 +22,12 @@
   .workspace-view.is-docked .map-course-switch { display: flex; }
   .workspace-view.is-docked .map-course { top: 0; }
 }
-/* A roadmap drawn on the map (Explore with a roadmap open) keeps the same row on a phone, above its bar. */
-.map-path-leading { display: none; }
-.workspace-view.is-docked.is-narrow .map-path-leading { position: absolute; top: 0; left: 0; right: 0; z-index: 9; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; padding: 8px 15px; background: var(--graph-canvas-bg, var(--bg)); }
-.workspace-view.is-docked.is-narrow .map-path-leading ~ .map-path-dock { top: 64px; }
+/* A roadmap drawn on the map beside a document on a phone: the Layout row stays on top, so the roadmap's bar sits at the bottom. */
+.workspace-view.is-docked.is-narrow .map-path-dock { top: auto; bottom: 8px; flex-direction: column; }
 @media (max-width: 900px) {
-  .workspace-view.is-docked .map-path-leading { position: absolute; top: 0; left: 0; right: 0; z-index: 9; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; padding: 8px 15px; background: var(--graph-canvas-bg, var(--bg)); }
-  .workspace-view.is-docked .map-path-leading ~ .map-path-dock { top: 64px; }
+  .workspace-view.is-docked .map-path-dock { top: auto; bottom: 8px; flex-direction: column; }
 }
-.map-course-switch { padding: 8px 15px 12px; gap: 8px; flex-wrap: wrap; align-items: center; }
+.map-course-switch { padding: 8px 14px 6px; gap: 8px; flex-wrap: wrap; align-items: center; }
 /* Public lines up with Explore on a phone: the same row in the same place, and no extra sidebar button
    (the app header already has one). */
 .workspace-view.is-docked.is-narrow .public-graph-header { padding: 8px 15px; }

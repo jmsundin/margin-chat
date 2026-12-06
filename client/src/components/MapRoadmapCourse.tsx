@@ -96,7 +96,7 @@ export function MapRoadmapCourse({ path, trail, conversations, currentDocId, ste
   onClose?(): void;
   /** The roadmap's name as a menu: switch roadmaps, see them all, change this one. */
   titleMenu?: ReactNode;
-  /** Learn | Explore, shown on top where the map's own bar is hidden (beside a document on a phone). */
+  /** The Layout menu (and on a phone My notes | Public), on top of the course as the other layouts have it. */
   switcher?: ReactNode;
 }) {
   const hostRef = useRef<HTMLDivElement>(null);

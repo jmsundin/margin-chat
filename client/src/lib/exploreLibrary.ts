@@ -27,6 +27,17 @@ export function writeExploreLayout(layout: ExploreLayout) {
   writeSyncedSetting(LAYOUT_SETTING, layout);
 }
 
+// The Public space keeps its own layout, starting on Canvas: its shared graph of public topics.
+const PUBLIC_LAYOUT_SETTING = "margin-chat:public-map-layout" as const;
+export function readPublicLayout(): ExploreLayout {
+  let value: string | null = null;
+  try { value = localStorage.getItem(PUBLIC_LAYOUT_SETTING); } catch { /* Private windows start on the shared graph. */ }
+  return value && (EXPLORE_LAYOUTS as readonly string[]).includes(value) ? value as ExploreLayout : "canvas";
+}
+export function writePublicLayout(layout: ExploreLayout) {
+  writeSyncedSetting(PUBLIC_LAYOUT_SETTING, layout);
+}
+
 export interface LibrarySection {
   id: string;
   label: string;
