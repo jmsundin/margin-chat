@@ -101,3 +101,11 @@
 .public-graph-pick { position: absolute; top: -9px; left: calc(50% + 4px); display: grid; place-items: center; min-width: 18px; height: 18px; padding: 0 4px; box-sizing: border-box;
   border-radius: 9px; background: var(--accent); color: var(--panel-bg, #fff); font-size: 11px; font-weight: 700; line-height: 1; transform: scale(calc(1 / var(--pg-k, 1))); }
 .public-graph-header > .map-mode-switch:not(.map-space-switch) { flex: 0 0 auto; }
+
+/* Phone: a notice or the roadmap pick banner sits left of the Center button instead of over it. */
+@media (max-width: 640px) {
+  .public-graph-status:has(~ .public-graph-center) { left: 12px; transform: none; width: calc(100% - 12px - 70px); }
+}
+@media (pointer: coarse) {
+  .public-graph-status .map-path-pick-banner :is(input, button) { min-height: 40px; }
+}
