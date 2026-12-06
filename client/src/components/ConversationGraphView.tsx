@@ -1963,6 +1963,12 @@ export default function ConversationGraphView({
     // Clusters there widens it to All, where the library has sections to show.
     ? <ExploreLayoutMenu value={scope.kind === "focus" ? ringsActive ? "rings" : "canvas" : exploreLayout} publicSource={Boolean(renderPublicExplore)}
       layouts={scope.kind === "focus" && aroundRingsOffered ? ["rings", "canvas", "tiles", "clusters"] : undefined}
+      // The Canvas's Around / Topic / All live under Canvas in this menu, so the bar is the same in every layout.
+      canvasOptions={() => <><span>Show</span><MapScopeSwitch value={scopeChoice} onChange={(next) => {
+        // Around one note the Canvas may be on while All is drawn as Tiles; widening keeps it the Canvas.
+        if (next !== "around" && next !== "note" && exploreLayout !== "canvas") onExploreLayoutChange("canvas");
+        chooseScope(next);
+      }} /></>}
       onChange={(layout) => {
         if (layout === "rings" || (layout === "canvas" && scope.kind === "focus" && aroundRingsOffered)) { onAroundLayoutChange?.(layout); return; }
         if (scope.kind === "focus") chooseScope("all");
@@ -4535,7 +4541,7 @@ export default function ConversationGraphView({
             <button type="button" onClick={openExplorer}>View all results · {sourceItems.length}</button>
           </div> : null}
         </div>
-        {scopeHidden || libraryActive ? null : <><MapScopeSwitch value={scopeChoice} onChange={chooseScope} />
+        {scopeHidden || libraryActive || layoutMenuOnly ? null : <><MapScopeSwitch value={scopeChoice} onChange={chooseScope} />
         <span className="graph-map-scope-count" title={scopeLabel}>{scopedIds.size} note{scopedIds.size === 1 ? "" : "s"}</span></>}
         {/* Read out where the map is; the switch and the count show it on screen. */}
         <span className="graph-map-scope public-map-visually-hidden" aria-live="polite">{focusedTerritory ? `${focusedTerritory.label} · ${focusedTerritory.nodes.length} sources` : `${scopeLabel} · ${scopedIds.size} of ${Object.keys(conversations).length} sources`}</span>
@@ -4680,7 +4686,10 @@ export default function ConversationGraphView({
             : libraryRoot && exploreLayout && exploreLayout !== "canvas" ? <ExploreLibrary root={libraryRoot} layout={exploreLayout} conversations={conversations}
               links={documentConnections} selectedId={selectedConversationId} leading={exploreBar} sourceMenu={exploreSourceMenu} onOpenNote={selectConversation} />
             // On the Canvas the Layout menu and the topic search float in the top left corner rather than taking a row.
-            : exploreBar ? <div className="explore-layout-float" data-graph-ui="true">{exploreBar}</div> : null}
+            // It keeps the same pieces as Tiles and Clusters: where Explore starts, and how many notes are on screen.
+            : exploreBar ? <div className="explore-layout-float" data-graph-ui="true">{exploreBar}
+              {exploreSourceMenu ? exploreSourceMenu(() => chooseScope("all")) : null}
+              <small className="explore-layout-bar-count" title={scopeLabel}>{scopedIds.size} note{scopedIds.size === 1 ? "" : "s"}</small></div> : null}
           {panelView ? <div className="graph-mode-panel" data-graph-ui="true">
             {viewMode === "evidence" || navigation.state.contentLens === "concepts" ? <>
               <GraphEvidenceView concepts={concepts} conversations={conversations}

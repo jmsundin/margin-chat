@@ -25,7 +25,7 @@ import { MapCourseEmpty, MapModeSwitch, MapRoadmapCourse } from "./MapRoadmapCou
 import { draftingLabel, MapPathBar, MapPathLayer, MapPathStepStrip, MapPathPickBanner, MapPathPicker, MapPathsMenu, MapRoadmapFlags, type MapPathActions } from "./MapPaths";
 import { buildMapPath, isPathDocument, withDraftPreview, listMapPaths, readActivePath, readPathLayout, rememberActivePath, rememberPathLayout } from "../lib/mapPaths";
 import type { MapSpotlight } from "../lib/mapSpotlight";
-import { readExploreLayout, writeExploreLayout, type ExploreLayout } from "../lib/exploreLibrary";
+import { readExploreLayout, readPublicLayout, writeExploreLayout, writePublicLayout, type ExploreLayout } from "../lib/exploreLibrary";
 import { readAroundLayout, writeAroundLayout, type AroundLayout } from "../lib/aroundRings";
 import { getCurrentDocumentText } from "../lib/documentSources";
 import { bestResultPerDocument, searchGraphSources } from "../lib/graphExploration";
@@ -33,6 +33,7 @@ import AroundRings from "./AroundRings";
 import ExploreReaderResize from "./ExploreReaderResize";
 import { readExploreSource, writeExploreSource, type BrowseNode, type ExploreSource } from "../lib/exploreSources";
 import ExploreSourceMenu from "./ExploreSourceMenu";
+import ExploreLayoutMenu from "./ExploreLayoutMenu";
 import ExplorePublic from "./ExplorePublic";
 import PublicGraph, { MapSpaceSwitch, readMapSpace, writeMapSpace, type PublicGraphOpenRequest } from "./PublicGraph";
 import { publicGraphNoteContent } from "../lib/publicGraphApi";
@@ -138,7 +139,7 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
     if (space === "public") { setExploring(false); setTopicWalk(null); setSidePane(null); }
   }
   function openPublic(wanted: { wikidataId?: string; id?: string; query?: string; expand?: "ai" }) {
-    chooseSpace("public");
+    chooseSpace("public"); choosePublicLayout("canvas");
     setPublicRequest({ ...wanted, requestId: ++counter.current });
   }
   const openPublicTopic = (topic: { id: string; label: string }, via?: "wikipedia" | "ai") => {
@@ -282,6 +283,14 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
     window.addEventListener("storage", changed);
     return () => window.removeEventListener("storage", changed);
   }, []);
+  // Public has the same Layout menu: Canvas is its shared graph, Tiles and Clusters walk Wikipedia or an AI topic.
+  const [publicLayout, setPublicLayoutState] = useState<ExploreLayout>(readPublicLayout);
+  useEffect(() => {
+    const changed = (event: StorageEvent) => { if (event.key === null || event.key === "margin-chat:public-map-layout") setPublicLayoutState(readPublicLayout()); };
+    window.addEventListener("storage", changed);
+    return () => window.removeEventListener("storage", changed);
+  }, []);
+  function choosePublicLayout(layout: ExploreLayout) { setPublicLayoutState(layout); writePublicLayout(layout); }
   // Around one note: Rings (the note in the middle) or the Canvas. Follows the account too.
   const [aroundLayout, setAroundLayoutState] = useState<AroundLayout>(readAroundLayout);
   useEffect(() => {
@@ -386,6 +395,10 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
     setActivePath(made.id);
     return null;
   }
+  // In Public, Tiles and Clusters start from Wikipedia or an AI topic; picking My notes goes back to your own map.
+  const publicSource = exploreSource.kind === "notes" ? { kind: "wikipedia" as const } : exploreSource;
+  const renderPublicSourceMenu = (onTop: () => void) => <ExploreSourceMenu value={publicSource} canAsk={Boolean(publicMapAccount?.canAsk)} onTop={onTop}
+    onChange={(source) => { if (source.kind === "notes") chooseSpace("notes"); chooseExploreSource(source); }} />;
   const renderSourceMenu = (onTop: () => void) => <ExploreSourceMenu value={exploreSource} canAsk={Boolean(publicMapAccount?.canAsk)} onChange={chooseExploreSource} onTop={onTop} />;
   const mapMode: "learn" | "explore" = (activePath && pathLayout === "list") || (learnEmpty && !activePath) ? "learn" : "explore";
   // A lesson opened from the course stays a lesson, even when it has its own roadmap (↘ goes into that).
@@ -592,6 +605,8 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
       <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M9 4v16" /></svg>
     </button>
   </div> : null;
+  const publicLayoutMenu = <ExploreLayoutMenu value={publicLayout} canvasDescription="The shared graph of public topics that everyone grows"
+    onChange={(layout) => { if (layout !== "rings") { choosePublicLayout(layout); setSidePane(null); } }} />;
   const spaceSwitch = <MapSpaceSwitch space={publicSpace ? "public" : "notes"} onChange={chooseSpace} />;
   // Learn keeps Explore's row on a phone: My notes | Public, then Learn | Explore, in the same place.
   const learnLeading = <>{spaceSwitch}<MapModeSwitch mode={mapMode} onChange={chooseMapMode} /></>;
@@ -681,7 +696,11 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
     {topicExpansionError ? <div className="map-workspace-notice is-error" role="alert"><span>{topicExpansionError.message}</span>{conversations[topicExpansionError.conversationId] ? <button type="button" disabled={Boolean(expandingTopicId)} onClick={() => onExpandTopicWithAI?.(topicExpansionError.conversationId)}>Retry AI expansion</button> : null}<button type="button" onClick={onDismissTopicExpansionError}>Dismiss</button></div> : null}
     <div className={`knowledge-map-panel${exploring || publicSpace ? " is-exploring" : ""}`} ref={panelRef}>
       {publicSpace && !exploring ? <PublicGraph leading={<>{sidebarToggle}{sidebarToggle ? viewToggle : null}{spaceSwitch}</>} onAskAI={onOpenAskAI} request={publicRequest}
-        reader={readerPane} canExpandWithAI={Boolean(publicAccountId && publicMapAccount?.canAsk)} signedIn={Boolean(publicAccountId)} canHide={Boolean(publicAccountId && publicMapAccount?.isAdmin)}
+        layoutMenu={publicLayoutMenu} onShowGraph={() => choosePublicLayout("canvas")}
+        browse={publicLayout === "canvas" ? undefined : <ExplorePublic source={publicSource} layout={publicLayout} sourceMenu={renderPublicSourceMenu}
+          leading={<>{publicLayoutMenu}<ExploreTopicSearch canAsk={Boolean(publicActions.ask)} onAskAI={onOpenAskAI} onPick={(topic, via) => openPublicTopic(topic, via)} /></>}
+          actions={publicActions} reader={readerPane} />}
+        reader={publicLayout === "canvas" ? readerPane : undefined} canExpandWithAI={Boolean(publicAccountId && publicMapAccount?.canAsk)} signedIn={Boolean(publicAccountId)} canHide={Boolean(publicAccountId && publicMapAccount?.isAdmin)}
         noteFor={(label) => noteFor(label)}
         onAddToVault={(node) => {
           const id = onCreateExploreDocument?.({ title: node.label.slice(0, 200), content: publicGraphNoteContent(node) });

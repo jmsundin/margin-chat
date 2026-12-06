@@ -109,3 +109,9 @@
 @media (pointer: coarse) {
   .public-graph-status .map-path-pick-banner :is(input, button) { min-height: 40px; }
 }
+/* Layout and the topic search, in the same second row My notes has (thread "Unify Map controls and roadmap layout"). */
+.public-graph-bar { flex: 0 0 auto; display: flex; align-items: center; gap: 6px; padding: 8px 14px 6px; position: relative; z-index: 5; }
+.public-graph-bar > .public-graph-search { flex: 1 1 auto; max-width: 460px; }
+@media (max-width: 640px) { .public-graph-bar { flex-wrap: wrap; } .public-graph-bar > .public-graph-search { flex: 1 1 100%; max-width: none; } }
+/* Tiles or Clusters of public topics fill the space under the header, as they fill the map in My notes. */
+.public-graph-browse { position: relative; flex: 1 1 auto; min-height: 0; }

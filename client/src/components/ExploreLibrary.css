@@ -178,8 +178,9 @@
 
 /* The Layout pill floats at the top left, in the breadcrumb row or over Canvas, with no row of its own. */
 .explore-library-crumbs > .explore-layout-menu { flex: 0 0 auto; margin-right: 4px; }
-.explore-layout-float { position: absolute; top: 8px; left: 10px; z-index: 31; display: flex; align-items: center; gap: 6px; width: min(460px, calc(100% - 20px)); }
+.explore-layout-float { position: absolute; top: 8px; left: 10px; z-index: 31; display: flex; align-items: center; gap: 6px; width: min(640px, calc(100% - 20px)); }
 .explore-layout-float .explore-topic-search { flex: 1 1 auto; }
+.explore-layout-float { font-size: 13px; color: var(--muted); }
 
 /* Topic details beside Explore. */
 .topic-details-body p, .topic-details-body li { margin: 12px 0; line-height: 1.55; font-size: 14.5px; }
@@ -315,3 +316,7 @@
   .explore-layout-float { flex-wrap: wrap; }
   .explore-layout-float .explore-topic-search { flex: 1 1 100%; }
 }
+/* Canvas's own choice (how much of the map) sits under its entry in the Layout menu, so the bar stays the same in every layout. */
+.explore-layout-canvas-options { display: flex; align-items: center; gap: 8px; margin: 2px 8px 6px 36px; color: var(--muted); font-size: 12px; }
+.explore-layout-menu .explore-layout-canvas-options button { display: inline-flex; width: auto; padding: 3px 10px; }
+.explore-layout-bar-count { flex: 0 0 auto; color: var(--muted); font-size: 12px; white-space: nowrap; }
