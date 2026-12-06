@@ -178,3 +178,36 @@ describe("off-site backups", () => {
       .rejects.toThrow(/Couldn't open the off-site bucket .*Check the OFFSITE_BACKUP_S3_\* secrets/);
   });
 });
+
+describe("Blob responses without a length", () => {
+  test("a body sent without Content-Length (size 0) is still copied and checked by its digest", async () => {
+    const production = vercelBlobFake();
+    const vault = createVaultService({ storage: createBlobVaultStorage({ BLOB_READ_WRITE_TOKEN: sourceToken }, production), env: {} });
+    await vault.commit("jon", [{ path: "Big.md", content: "# Big\n\n" + "x".repeat(5000), baseRevision: null }]);
+    const chunked = { ...production, async get(pathname: string) {
+      const result = await production.get(pathname);
+      return result && { ...result, blob: { ...result.blob, size: 0 } };
+    } };
+    const bucket = fakeBucket();
+    try {
+      const result = await runOffsiteBackup({ env: bucket.env, sdk: chunked, backupSdk: bucket.sdk(), now: () => new Date("2026-12-06T07:23:00Z") });
+      expect(result.objectCount).toBe(production.objects.size);
+    } finally { bucket.server.stop(true); }
+  });
+
+  test("a real length mismatch names the store and the kind of object, not its path", async () => {
+    const production = vercelBlobFake();
+    const vault = createVaultService({ storage: createBlobVaultStorage({ BLOB_READ_WRITE_TOKEN: sourceToken }, production), env: {} });
+    await vault.commit("jon", [{ path: "Short.md", content: "# Short", baseRevision: null }]);
+    const wrong = { ...production, async get(pathname: string) {
+      const result = await production.get(pathname);
+      return result && { ...result, blob: { ...result.blob, size: result.blob.size + 1 } };
+    } };
+    const bucket = fakeBucket();
+    try {
+      const error = await runOffsiteBackup({ env: bucket.env, sdk: wrong, backupSdk: bucket.sdk(), now: () => new Date("2026-12-06T07:23:00Z") }).catch((caught) => caught);
+      expect(error.message).toMatch(/^Blob object length verification failed: expected \d+ bytes, received \d+ \(vault (manifest|files|history|shards|index)\)/);
+      expect(error.message).not.toContain("jon");
+    } finally { bucket.server.stop(true); }
+  });
+});

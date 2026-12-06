@@ -4,12 +4,28 @@ Every day at 07:23 UTC, the **Off-site backup** workflow copies the production v
 
 Each run is a complete, verified backup in the same format as a release backup: every user's manifest is captured once, the files it refers to are copied and checked, and an inventory is saved last. A file unchanged since an earlier backup (same Blob ETag) points at that backup's copy instead of being copied again, so a day with few edits uploads little. Nothing is ever deleted or overwritten in the bucket. The workflow only reads the production store.
 
-The same run also copies the Postgres database (accounts, billing ledger, chats, search index) with `pg_dump` into `postgres/<timestamp>.dump` in the same bucket, after checking that `pg_restore` can read every table in it. That step runs even if the vault copy failed. Without it, the database's only copies are Neon's own restore window and the release recovery branches.
+The same run also copies the Postgres database (accounts, billing ledger, chats, search index) with `pg_dump` into `postgres/<timestamp>.dump` in the same bucket, after checking that `pg_restore` can read every table in it. That step runs even if the vault copy failed. The month's first dump is also saved as `postgres-monthly/<yyyymm>.dump`. Without these copies, the database's only copies are Neon's own restore window and the release recovery branches.
+
+## Checks and alerts
+
+- **Failure alert.** When a daily backup or a weekly restore check fails, the run opens an issue named "Backup failing: …" assigned to the repository owner (GitHub emails the assignee) or comments on the one already open. The next good run closes it.
+- **Weekly restore check.** Every Sunday the **Backup restore check** workflow downloads the newest database dump, restores it into a throwaway Postgres 17 database with pgvector, and checks that every dumped table came back and that `marginchat_users` has rows. It also restores the newest vault backup into a scratch folder, which checks every file's size and SHA-256. Either check fails if its newest backup is more than 36 hours old, which catches a daily job that quietly stopped. The run's summary page lists what was restored. It never connects to production.
+- GitHub turns off scheduled workflows in a public repository after 60 days without a commit. If that ever happens, GitHub emails the owner; re-enable both workflows under **Actions**.
+
+## Retention
+
+| What | Kept for | How |
+| --- | --- | --- |
+| Daily database dumps (`postgres/`) | 35 days | Bucket lifecycle rule |
+| Monthly database dumps (`postgres-monthly/`) | 1 year | Bucket lifecycle rule |
+| Vault backups (`releases/`) | Forever | No rule: newer backups point at files saved by older ones |
+| Every object | At least 30 days, undeletable | Bucket lock rule |
+| Neon's own history | Free plan 6 hours; Launch up to 7 days; Scale up to 30 days | Neon project settings |
 
 ## Setting it up (Cloudflare R2)
 
 1. In the Cloudflare dashboard, open **R2 Object Storage** and create a bucket, for example `margin-chat-backups`.
-2. In the bucket's **Settings**, add a **Bucket lock rule** for all objects (no prefix) that retains objects for **30 days**. Nobody can delete or replace a backup during that time, not even with a leaked key.
+2. In the bucket's **Settings**, add a **Bucket lock rule** for all objects (no prefix) that retains objects for **30 days**. Nobody can delete or replace a backup during that time, not even with a leaked key. Under **Object lifecycle rules**, add two rules: prefix `postgres/` deletes objects after **35 days**, and prefix `postgres-monthly/` deletes objects after **365 days**. Add no rule for `releases/`.
 3. Back in R2, open **Manage API tokens** and create a token with **Object Read & Write** permission, applied to that bucket only. Copy the **Access Key ID**, the **Secret Access Key** and the **S3 endpoint** (`https://<account id>.r2.cloudflarestorage.com`).
 4. In GitHub, open the repository's **Settings → Environments → production** and add these secrets (repository secrets work too):
 
@@ -38,7 +54,7 @@ Download a dump from the bucket's `postgres/` folder, then restore it into an em
 pg_restore --no-owner --no-privileges --dbname="postgresql://…new database…" 20261025072300.dump
 ```
 
-Use `pg_restore` 17 or newer. Check a restore once a month: open the restored database and count `marginchat_users`.
+Use `pg_restore` 17 or newer. The weekly restore check does exactly this into a throwaway database; its run summary shows the last good restore. To restore the production database itself to a recent moment, use Neon's own restore (Branches → the production branch → Restore) within its history window first: it is faster and keeps everything up to that second.
 
 ### The vault store
 
