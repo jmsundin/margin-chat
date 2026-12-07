@@ -107,7 +107,7 @@ window.fetch = (input, init) => {
   }
   return realFetch(input, init);
 };
-const startLayout = (["tiles", "clusters", "canvas"] as const).find((layout) => layout === params.get("layout"));
+const startLayout = (["tiles", "clusters", "canvas", "space"] as const).find((layout) => layout === params.get("layout"));
 // ?source=wikipedia or ?source=ai:Longevity starts Explore from a public source. AI answers are made up here.
 const fakeTopics = (label: string) => ["Causes", "Treatments", "Measuring it", "History", "Open questions"].map((part, at) => ({
   id: `Q${9000 + at + label.length * 10}`, aliases: [], label: `${label}: ${part}`, description: `What is known about ${part.toLowerCase()} of ${label}.`,

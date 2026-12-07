@@ -7,12 +7,15 @@
  */
 import { writeSyncedSetting } from "./interfaceSettings";
 
-export type ExploreLayout = "tiles" | "clusters" | "canvas";
-export const EXPLORE_LAYOUTS: readonly ExploreLayout[] = ["tiles", "clusters", "canvas"];
+export type ExploreLayout = "tiles" | "clusters" | "canvas" | "space";
+export const EXPLORE_LAYOUTS: readonly ExploreLayout[] = ["tiles", "clusters", "canvas", "space"];
+/** The Public space has no 3D yet: its shared graph is drawn by the server. */
+export const PUBLIC_LAYOUTS: readonly ExploreLayout[] = ["tiles", "clusters", "canvas"];
 export const EXPLORE_LAYOUT_LABELS: Record<ExploreLayout, { name: string; description: string }> = {
   tiles: { name: "Tiles", description: "Sections as rooms, sized by what's inside" },
   clusters: { name: "Clusters", description: "A graph that splits into sections as you zoom" },
   canvas: { name: "Canvas", description: "Every note on one board you can arrange" },
+  space: { name: "3D", description: "Your notes in space, near the ones alike in meaning. Drag to turn" },
 };
 const LAYOUT_SETTING = "margin-chat:explore-layout" as const;
 
@@ -32,7 +35,7 @@ const PUBLIC_LAYOUT_SETTING = "margin-chat:public-map-layout" as const;
 export function readPublicLayout(): ExploreLayout {
   let value: string | null = null;
   try { value = localStorage.getItem(PUBLIC_LAYOUT_SETTING); } catch { /* Private windows start on the shared graph. */ }
-  return value && (EXPLORE_LAYOUTS as readonly string[]).includes(value) ? value as ExploreLayout : "canvas";
+  return value && (PUBLIC_LAYOUTS as readonly string[]).includes(value) ? value as ExploreLayout : "canvas";
 }
 export function writePublicLayout(layout: ExploreLayout) {
   writeSyncedSetting(PUBLIC_LAYOUT_SETTING, layout);
