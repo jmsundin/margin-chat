@@ -12,7 +12,6 @@ import { titleWords, type DocumentSimilarity } from "./similarityBlocks";
 
 export type MapZoomLevel = "themes" | "topics" | "blocks" | "notes" | "previews";
 export const MAP_ZOOM_LEVELS: readonly MapZoomLevel[] = ["themes", "topics", "blocks", "notes", "previews"];
-export const MAP_ZOOM_LEVEL_LABELS: Record<MapZoomLevel, string> = { themes: "Themes", topics: "Topics", blocks: "Blocks", notes: "Notes", previews: "Previews" };
 
 /** Fewer topics than this are easy to take in at once; themes would only add a step. */
 export const MIN_TOPICS_FOR_THEMES = 6;
