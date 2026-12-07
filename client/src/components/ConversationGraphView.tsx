@@ -1929,7 +1929,7 @@ export default function ConversationGraphView({
   [showCanvasGroupBoxes, topicsGrouping, canvasTopicList, boxSimilarity]);
   const canvasGroupLayout = useMemo(() => showCanvasGroupBoxes ? layoutCanvasGroupBoxes({ nodes: unfocusedScene.nodes, conversations, groups: boxGroups,
     noGroupLabel: topicsGrouping ? groupBySubject ? "Unfiled" : "Unlinked" : canvasGrouping === "muse" ? "Not sorted" : "No group",
-    similarity: boxSimilarity, screenAspect: boxScreenAspect, themes: mapThemes }) : null,
+    similarity: boxSimilarity, screenAspect: boxScreenAspect, themes: mapThemes, clusters: true }) : null,
     [showCanvasGroupBoxes, unfocusedScene.nodes, conversations, boxGroups, topicsGrouping, canvasGrouping, groupBySubject, boxSimilarity, boxScreenAspect, mapThemes]);
   const canvasGroupBoxes = canvasGroupLayout?.boxes ?? EMPTY_GROUP_BOXES;
   const layoutThemeBoxes = canvasGroupLayout?.themes.length ? canvasGroupLayout.themes : EMPTY_THEME_BOXES;
@@ -4687,6 +4687,7 @@ export default function ConversationGraphView({
         <div
           className={`conversation-graph-viewport${panelView ? " is-analysis-view" : ""}${isPanning ? " is-panning" : ""}${returningFromDocument ? " is-returning-from-document" : ""}${showThemeOverview ? " is-theme-overview" : ""}${movingNodePosition ? " is-moving-nodes" : ""}`}
           aria-label="Personal map canvas"
+          data-canvas-level={showCanvasGroupBoxes && zoomLevel ? zoomLevel : undefined}
           aria-describedby={keyboardHintId}
           tabIndex={0}
           onKeyDown={handleCanvasKeyDown}
@@ -4873,6 +4874,16 @@ export default function ConversationGraphView({
               width={scene.width}
             >
               <title>Chat branch relationships</title>
+              {/* Inside a cluster, each document's curve to its parent: the family's own branch lines when those are on, else the parent it is most like. */}
+              {canvasGroupsCollapsed ? null : canvasGroupBoxes.flatMap((box) => (box.blocks ?? []).flatMap((block) => (block.parents ?? []).flatMap(([parentId, childId]) => {
+                if (block.kind === "family" && showBranches) return [];
+                if (hiddenConversationIds.has(parentId) || hiddenConversationIds.has(childId)) return [];
+                const from = lineScenePlacement(parentId), to = lineScenePlacement(childId);
+                if (!from || !to) return [];
+                const geometry = curvedGraphConnection({ startX: from.x + from.width / 2, startY: from.y + from.height / 2, endX: to.x + to.width / 2, endY: to.y + to.height / 2 });
+                return [<path key={`spoke-${block.id}-${childId}`} className="canvas-cluster-spoke" d={geometry.path} style={{ "--group-color": box.color } as CSSProperties}
+                  data-lens-dimmed={lensDimmed(parentId) || lensDimmed(childId) || undefined} data-relation-faded={lineFaded(parentId, childId) || undefined} />];
+              })))}
               {linkBundles.map((bundle) => <g key={bundle.id} className="graph-map-bundle" data-bundle-count={bundle.count} data-relation-faded={relationFocusIds.size > 0 || !!linkLens || undefined}>
                 <path d={curvedGraphConnection({ startX: bundle.from.x, startY: bundle.from.y, endX: bundle.to.x, endY: bundle.to.y }).path}
                   style={{ strokeWidth: Math.min(14, 1.5 + Math.log2(bundle.count) * 1.6) / viewport.scale }} />

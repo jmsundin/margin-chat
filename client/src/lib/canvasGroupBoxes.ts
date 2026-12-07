@@ -1,4 +1,5 @@
 import type { ConversationGraphNodePlacement } from "./conversationGraph";
+import { layoutClusterBox } from "./canvasClusters";
 import { similarityBlocks, type DocumentSimilarity } from "./similarityBlocks";
 import { getConversationRootId } from "./tree";
 import type { Conversation, ConversationGroup } from "../types";
@@ -32,6 +33,9 @@ export interface CanvasBlock {
   width: number;
   height: number;
   conversationIds: string[];
+  /** With clusters on: the document in the block's middle, and the parent of each other document. */
+  hubId?: string;
+  parents?: Array<[parentId: string, childId: string]>;
 }
 
 /** A broad theme: a frame around the topic boxes it holds. */
@@ -86,7 +90,7 @@ export function canvasGroupOf(conversations: Record<string, Conversation>, group
  * a main document with its children to its right, so a box's size follows what it holds. Boxes
  * are packed in rows in sidebar order, with documents in no group last, so they never overlap.
  */
-export function layoutCanvasGroupBoxes({ nodes, conversations, groups, noGroupLabel = "No group", similarity, aspect = BOX_ASPECT, screenAspect, themes }: {
+export function layoutCanvasGroupBoxes({ nodes, conversations, groups, noGroupLabel = "No group", similarity, aspect = BOX_ASPECT, screenAspect, themes, clusters = false }: {
   nodes: ConversationGraphNodePlacement[];
   conversations: Record<string, Conversation>;
   groups: Record<string, ConversationGroup>;
@@ -104,6 +108,11 @@ export function layoutCanvasGroupBoxes({ nodes, conversations, groups, noGroupLa
   screenAspect?: number;
   /** Broad themes, each a list of group ids: their boxes sit together inside a frame of their own. */
   themes?: ReadonlyArray<{ id: string; label: string; groupIds: readonly string[] }>;
+  /**
+   * Inside each box, documents gather into clusters (a parent in the middle, its children around it)
+   * with clear ground between them, instead of rows and columns. See canvasClusters.ts.
+   */
+  clusters?: boolean;
 }): { boxes: CanvasGroupBox[]; nodes: ConversationGraphNodePlacement[]; themes: CanvasThemeBox[] } {
   const index = groupIndex(groups);
   const byId = new Map(nodes.map((node) => [node.conversationId, node]));
@@ -133,6 +142,19 @@ export function layoutCanvasGroupBoxes({ nodes, conversations, groups, noGroupLa
   const alikeCache = new Map<string, ReturnType<typeof similarityBlocks>>();
   const themeOf = new Map<string, number>();
   (themes ?? []).forEach((theme, at) => { for (const id of theme.groupIds) if (!themeOf.has(id)) themeOf.set(id, at); });
+  /** A cluster's middle and parent links, when the block is a cluster. */
+  const clusterOf = (block: object): Pick<CanvasBlock, "hubId" | "parents"> => {
+    const { hubId, parents } = block as Pick<CanvasBlock, "hubId" | "parents">;
+    return hubId ? { hubId, parents } : {};
+  };
+  /** A box's documents as clusters, in the same shape layoutFamilyTrees returns. */
+  const clusterCells = (ids: string[], shape: number, blocksOf?: (singles: string[]) => ReturnType<typeof similarityBlocks>) => {
+    const laid = layoutClusterBox(ids, conversations, cellHeight / cellWidth, { similarity, aspect: shape, blocksOf });
+    return { cells: laid.cells, columns: laid.columns, rows: laid.rows,
+      blocks: laid.clusters.filter((cluster) => cluster.kind !== "loose").map((cluster) => ({
+        kind: cluster.kind as "alike" | "family", ids: cluster.ids, column: cluster.column, row: cluster.row, columns: cluster.columns, rows: cluster.rows,
+        hubId: cluster.hubId, parents: [...cluster.parentOf].map(([childId, parentId]) => [parentId, childId] as [string, string]) })) };
+  };
   /** Rows about as wide as the whole arrangement is tall, so Fit fills a screen. */
   const pack = <T extends { width: number; height: number }>(items: T[], shape: number, gap: number) => {
     const area = items.reduce((sum, item) => sum + (item.width + gap) * (item.height + gap), 0);
@@ -157,7 +179,8 @@ export function layoutCanvasGroupBoxes({ nodes, conversations, groups, noGroupLa
         if (!found) alikeCache.set(key, found = similarityBlocks(singles, similarity));
         return found;
       });
-      const { cells, columns, rows, blocks } = layoutFamilyTrees(ids, conversations, cellHeight / cellWidth, { similarity, aspect: shape, blocksOf: blocksOf || undefined });
+      const { cells, columns, rows, blocks } = clusters ? clusterCells(ids, shape, blocksOf || undefined)
+        : layoutFamilyTrees(ids, conversations, cellHeight / cellWidth, { similarity, aspect: shape, blocksOf: blocksOf || undefined });
       return { ...box, ids, cells, blocks,
         width: columns * cellWidth - CELL_GAP_X + BOX_PADDING * 2,
         height: rows * cellHeight - CELL_GAP_Y + BOX_PADDING_TOP + BOX_PADDING };
@@ -193,7 +216,8 @@ export function layoutCanvasGroupBoxes({ nodes, conversations, groups, noGroupLa
           ...(theme ? { themeId: theme.id } : {}),
           ...(box.blocks.length ? { blocks: box.blocks.map((block) => ({ id: `${box.id}\n${block.ids[0]}`, kind: block.kind, conversationIds: block.ids,
             x: x + BOX_PADDING + block.column * cellWidth - CELL_GAP_X / 2, y: y + BOX_PADDING_TOP + block.row * cellHeight - CELL_GAP_Y / 2,
-            width: block.columns * cellWidth, height: block.rows * cellHeight })) } : {}) });
+            width: block.columns * cellWidth, height: block.rows * cellHeight,
+            ...clusterOf(block) })) } : {}) });
         for (const id of box.ids) {
           const node = byId.get(id)!, cell = box.cells.get(id)!;
           placed.push({ ...node, x: x + BOX_PADDING + cell.column * cellWidth, y: y + BOX_PADDING_TOP + cell.row * cellHeight });
