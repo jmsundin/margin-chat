@@ -334,3 +334,8 @@
 .workspace-view.is-docked.is-narrow .explore-around-bar.is-docked-only { display: flex; }
 @media (max-width: 900px) { .workspace-view.is-docked .explore-around-bar.is-docked-only { display: flex; } }
 .explore-library-crumbs .map-search-button, .explore-layout-float .map-search-button { border: 1px solid var(--line); background: var(--panel-bg); color: var(--muted); }
+/* Layout sits at the right of the Map's bar (and Public's header), so its menu opens leftward, and keeps its own look there. */
+:is(.graph-map-navigation, .public-graph-header) .explore-layout-menu > div { left: auto; right: 0; }
+.graph-map-navigation .explore-layout-menu > div button { min-height: 0; padding: 8px; border: 0; border-radius: 8px; background: none; font-size: 14px; }
+.graph-map-navigation .explore-layout-menu > div button:hover { background: var(--button-surface); }
+.graph-map-navigation .explore-layout-menu > div button[aria-checked="true"] { background: var(--button-active-surface); }

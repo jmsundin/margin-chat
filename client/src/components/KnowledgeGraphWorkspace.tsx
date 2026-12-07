@@ -28,7 +28,6 @@ import { getRoadmap } from "../lib/roadmap";
 import { buildMapPath, isPathDocument, withDraftPreview, listMapPaths, readActivePath, readPathLayout, rememberActivePath, rememberPathLayout } from "../lib/mapPaths";
 import type { MapSpotlight } from "../lib/mapSpotlight";
 import { readExploreLayout, readPublicLayout, writeExploreLayout, writePublicLayout, type ExploreLayout } from "../lib/exploreLibrary";
-import { readAroundLayout, writeAroundLayout, type AroundLayout } from "../lib/aroundRings";
 import { getCurrentDocumentText } from "../lib/documentSources";
 import { bestResultPerDocument, searchGraphSources } from "../lib/graphExploration";
 import AroundRings from "./AroundRings";
@@ -325,14 +324,6 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
   function choosePublicLayout(layout: ExploreLayout) { setPublicLayoutState(layout); writePublicLayout(layout); }
   const [publicMode, setPublicMode] = useState<"learn" | "explore">(readPublicMapMode);
   function choosePublicMode(mode: "learn" | "explore") { setPublicMode(mode); rememberPublicMapMode(mode); }
-  // Around one note: Rings (the note in the middle) or the Canvas. Follows the account too.
-  const [aroundLayout, setAroundLayoutState] = useState<AroundLayout>(readAroundLayout);
-  useEffect(() => {
-    const changed = (event: StorageEvent) => { if (event.key === null || event.key === "margin-chat:explore-around-layout") setAroundLayoutState(readAroundLayout()); };
-    window.addEventListener("storage", changed);
-    return () => window.removeEventListener("storage", changed);
-  }, []);
-  function chooseAroundLayout(layout: AroundLayout) { setAroundLayoutState(layout); writeAroundLayout(layout); setSidePane(null); }
   // Where Public's Tiles and Clusters start: Wikipedia, or a topic AI splits up. Follows the account too.
   // ("My notes" was a choice here before Wikipedia and AI moved under Public; it reads as Wikipedia now.)
   const [exploreSource, setExploreSourceState] = useState<ExploreSource>(readExploreSource);
@@ -837,12 +828,7 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
         // A roadmap lit on the map is the Canvas; another layout puts the roadmap away.
         exploreLayout={picking || activePath ? "canvas" : exploreLayout}
         onExploreLayoutChange={picking ? undefined : (layout) => { if (activePath && layout !== "canvas") setActivePath(null); if (layout !== "canvas" || !activePath) chooseExploreLayout(layout); }}
-        aroundLayout={aroundLayout} onAroundLayoutChange={chooseAroundLayout}
-        renderAround={({ centerId, neighbours, leading, select }) => <AroundRings search={!onOpenSearch} center={{ id: centerId, title: conversations[centerId]?.title?.trim() || "Untitled" }}
-          neighbours={neighbours} titleOf={(id) => conversations[id]?.title?.trim() || "Untitled"}
-          textOf={(id) => conversations[id] ? getCurrentDocumentText(conversations[id]).slice(0, 20000) : ""}
-          notesAbout={notesAbout}
-          leading={leading} actions={publicActions} reader={readerPane} onAskAI={onOpenAskAI} onSelect={(id) => { setSidePane(null); select(id); }} />}
+        // Around a note is the Canvas's Around (Layout → Canvas → Show Around); the Rings layout is gone (Jon 12-07).
         // Roadmaps are reached from Tile view's Roadmaps tab and Learn; Learn's header names the roadmap on screen, as a menu.
         menuItems={menuActions} menuFooter={moreFeatures} scopeRequest={scopeRequest}
         focusRequest={personalProps.focusRequest ?? personalFocus}
