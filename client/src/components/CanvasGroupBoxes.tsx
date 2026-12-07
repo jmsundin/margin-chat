@@ -75,7 +75,7 @@ function boxFrame(box: { x: number; y: number; width: number; height: number }, 
  * only now and then. The boxes follow the same camera through `subscribeCamera`, so they move with
  * the cards instead of jumping to catch up each time React hears where the camera is.
  */
-export default function CanvasGroupBoxes({ boxes, themes = NO_THEMES, level, collapsed, viewport, cardHeight = 96, summaries, blockNames, onOpen, onOpenTheme, onOpenBlock, subscribeCamera, liveCamera }: {
+export default function CanvasGroupBoxes({ boxes, themes = NO_THEMES, level, collapsed, dotted = false, viewport, cardHeight = 96, summaries, blockNames, onOpen, onOpenTheme, onOpenBlock, subscribeCamera, liveCamera }: {
   boxes: CanvasGroupBox[];
   themes?: CanvasThemeBox[];
   /** The zoom level the map is at; without it, `collapsed` alone says whether boxes are tiles. */
@@ -84,6 +84,8 @@ export default function CanvasGroupBoxes({ boxes, themes = NO_THEMES, level, col
   /** The camera right now; a render that React commits late must not put the boxes back where the camera was. */
   liveCamera?: () => GraphViewport;
   collapsed: boolean;
+  /** Zoomed out, the notes are drawn as dots under the boxes (CanvasDotField): tiles turn into bare names. */
+  dotted?: boolean;
   /** A card's height on the map, to place block names above their circles. */
   cardHeight?: number;
   /** One sentence for a theme or a box, by id. */
@@ -102,8 +104,8 @@ export default function CanvasGroupBoxes({ boxes, themes = NO_THEMES, level, col
   const blocks = useMemo(() => level === "themes" || level === "topics" || collapsed || !blockNames?.size ? NO_BLOCKS
     : boxes.flatMap((box) => (box.blocks ?? []).filter((block) => block.kind === "alike" && blockNames.has(block.id))
       .map((block) => ({ block, color: box.color, name: blockNames.get(block.id)! }))), [boxes, blockNames, level, collapsed]);
-  const propsRef = useRef({ boxes, themes, blocks, collapsed, themesClosed, summaries, cardHeight });
-  propsRef.current = { boxes, themes, blocks, collapsed, themesClosed, summaries, cardHeight };
+  const propsRef = useRef({ boxes, themes, blocks, collapsed, themesClosed, summaries, cardHeight, dotted });
+  propsRef.current = { boxes, themes, blocks, collapsed, themesClosed, summaries, cardHeight, dotted };
   /** What the boxes were last laid out for, one by one. */
   const placedRef = useRef<{ camera: GraphViewport; props: typeof propsRef.current; width: number; height: number } | null>(null);
   /**
@@ -122,7 +124,7 @@ export default function CanvasGroupBoxes({ boxes, themes = NO_THEMES, level, col
     // browser lay out the page in the middle of every frame.
     if (placed && placed.width > 0 && placed.height > 0 && placed.camera.scale === camera.scale
       && placed.props.boxes === current.boxes && placed.props.themes === current.themes && placed.props.blocks === current.blocks
-      && placed.props.collapsed === current.collapsed && placed.props.themesClosed === current.themesClosed && placed.props.summaries === current.summaries) {
+      && placed.props.collapsed === current.collapsed && placed.props.themesClosed === current.themesClosed && placed.props.summaries === current.summaries && placed.props.dotted === current.dotted) {
       const dx = camera.x - placed.camera.x, dy = camera.y - placed.camera.y;
       if (Math.abs(dx) < placed.width && Math.abs(dy) < placed.height) {
         host.style.transform = dx || dy ? `translate(${dx}px, ${dy}px)` : "";
@@ -161,8 +163,12 @@ export default function CanvasGroupBoxes({ boxes, themes = NO_THEMES, level, col
       // word fits the tile's width, instead of turning it sideways or cutting it off.
       const longestWord = Math.max(4, ...theme.label.split(/\s+/).map((word) => word.length));
       const fitsWidth = (frame.width - 16) / (longestWord * 0.6);
-      element.style.setProperty("--label-size", `${Math.round(Math.max(9, Math.min(24, fitsWidth, Math.max(13, Math.min(frame.height * 0.16, frame.width * 0.085)))))}px`);
+      // On open ground a name needn't fit inside a tile: it grows with how much its place holds.
+      const size = current.dotted && current.themesClosed ? Math.max(10, Math.min(24, frame.width * 0.11, Math.max(11, frame.height * 0.16)))
+        : Math.max(9, Math.min(24, fitsWidth, Math.max(13, Math.min(frame.height * 0.16, frame.width * 0.085))));
+      element.style.setProperty("--label-size", `${Math.round(size)}px`);
     });
+
     const shownBoxes = current.themesClosed ? current.boxes.filter((box) => !box.themeId) : current.boxes;
     const labels = current.collapsed ? planCollapsedLabels(shownBoxes, camera) : null;
     const boxElements = boxLayerRef.current?.children;
@@ -185,6 +191,20 @@ export default function CanvasGroupBoxes({ boxes, themes = NO_THEMES, level, col
         name.style.setProperty("--label-size", `${summary ? Math.min(label.fontSize, 18) : label.fontSize}px`);
       } else { name.style.removeProperty("--label-width"); name.style.removeProperty("--label-size"); }
     });
+    // On open ground, names that would run into a bigger place's name step aside until you zoom in.
+    const named: { host: HTMLElement; weight: number }[] = [];
+    if (current.dotted && current.collapsed) {
+      current.themes.forEach((theme, index) => {
+        const host = themeElements?.[index] as HTMLElement | undefined;
+        if (host) named.push({ host, weight: theme.conversationIds.length });
+      });
+      current.boxes.forEach((box, index) => {
+        const host = boxElements?.[index] as HTMLElement | undefined;
+        if (host && !(current.themesClosed && box.themeId)) named.push({ host, weight: box.conversationIds.length });
+      });
+    }
+    if (named.length) hideCrowdedNames(named);
+    else for (const layer of [themeElements, boxElements]) for (const element of layer ?? []) element.classList.remove("is-crowded");
     const blockElements = blockLayerRef.current?.children;
     current.blocks.forEach(({ block, name }, index) => {
       const element = blockElements?.[index] as HTMLElement | undefined;
@@ -207,13 +227,13 @@ export default function CanvasGroupBoxes({ boxes, themes = NO_THEMES, level, col
     place(liveCamera?.() ?? viewport);
   });
   useEffect(() => subscribeCamera?.(place), [subscribeCamera, place]);
-  return <div ref={hostRef} className={`canvas-group-boxes${collapsed ? " is-collapsed" : ""}${themesClosed ? " is-themes-closed" : ""}${level ? ` is-level-${level}` : ""}`} aria-label="Map boxes">
+  return <div ref={hostRef} className={`canvas-group-boxes${collapsed ? " is-collapsed" : ""}${dotted && collapsed ? " is-dotted" : ""}${themesClosed ? " is-themes-closed" : ""}${level ? ` is-level-${level}` : ""}`} aria-label="Map boxes">
     <div ref={themeLayerRef} className="canvas-theme-boxes">
       {themes.map((theme) => {
         const count = `${countOf(theme)} · ${plural(theme.boxIds.length, "topic", "topics")}`, summary = summaries?.get(theme.id);
         return <div key={theme.id} className="canvas-theme-box" data-theme-id={theme.id} style={{ "--group-color": theme.color } as CSSProperties}>
           <button type="button" data-graph-ui="true" className="canvas-theme-name"
-            aria-label={`Zoom to ${theme.label}, ${count}${summary ? `. ${summary}` : ""}`} title={summary ? `${theme.label}: ${summary}` : `Zoom to ${theme.label}`}
+            aria-label={`Zoom to ${theme.label}, ${count}${summary ? `. ${summary}` : ""}`} title={summary ? `${theme.label} · ${count}: ${summary}` : `${theme.label} · ${count}`}
             onPointerDown={(event) => event.stopPropagation()}
             onClick={(event) => { event.stopPropagation(); onOpenTheme?.(theme); }}>
             <strong>{theme.label}</strong><span>{count}</span>
@@ -252,4 +272,23 @@ export default function CanvasGroupBoxes({ boxes, themes = NO_THEMES, level, col
 const THEME_TAB_ROOM = 28;
 
 const NO_THEMES: CanvasThemeBox[] = [];
+/**
+ * Hides the names that overlap a bigger place's name, biggest places first. Runs only when the
+ * boxes are laid out again (a zoom, not a pan), so measuring here costs one layout per zoom.
+ */
+function hideCrowdedNames(items: { host: HTMLElement; weight: number }[]) {
+  for (const item of items) item.host.classList.remove("is-crowded");
+  const measured = items.filter((item) => item.host.style.display !== "none")
+    .map((item) => ({ ...item, rect: item.host.querySelector<HTMLElement>(":scope > button strong")?.getBoundingClientRect() }))
+    .sort((a, b) => b.weight - a.weight);
+  const shown: DOMRect[] = [];
+  for (const item of measured) {
+    const rect = item.rect;
+    if (!rect || !rect.width) continue;
+    const crowded = shown.some((other) => rect.left < other.right + 4 && rect.right > other.left - 4 && rect.top < other.bottom + 2 && rect.bottom > other.top - 2);
+    item.host.classList.toggle("is-crowded", crowded);
+    if (!crowded) shown.push(rect);
+  }
+}
+
 const NO_BLOCKS: Array<{ block: CanvasBlock; color: string; name: string }> = [];

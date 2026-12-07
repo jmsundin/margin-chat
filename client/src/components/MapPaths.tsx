@@ -156,6 +156,8 @@ export function MapPathLayer({ context, path, currentDocId }: { context: MapOver
 
 /** With no roadmap on, each roadmap wears a small flag at its first step: its name and progress. Click to turn it on. */
 export function MapRoadmapFlags({ context, starts, onPick }: { context: MapOverlayContext; starts: (MapPathSummary & { docId: string })[]; onPick(id: string): void }) {
+  // Zoomed out to themes or topics, notes are not shown, so neither are the flags that mark them.
+  if (context.zoomedOut) return null;
   const used = new Set<string>();
   return <div className="map-roadmap-flags" data-graph-ui="true">
     {starts.map((start) => {

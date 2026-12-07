@@ -72,6 +72,8 @@ import { GraphLandscapeLayer, type LandscapeLabel } from "./GraphLandscapeLayer"
 import { fitNetworkMapViewport } from "../lib/networkMapLayout";
 import MapLensBar from "./MapLensBar";
 import CanvasGroupBoxes, { blockLabelFrame } from "./CanvasGroupBoxes";
+import CanvasDotField from "./CanvasDotField";
+import { canvasDotPlaces, canvasPlaceLinks, layoutCanvasDots, placeTightness, type CanvasDot, type CanvasDotLink } from "../lib/canvasDotField";
 import { documentSimilarity } from "../lib/similarityBlocks";
 import { canvasBoxAt, canvasGroupDropChanges, canvasTopicDropMoves, layoutCanvasGroupBoxes, topicCanvasGroups, type CanvasBlock, type CanvasGroupBox, type CanvasThemeBox, type CanvasTopic } from "../lib/canvasGroupBoxes";
 import { blockFallbackName, groupTopicsIntoThemes, mapZoomLevel, mapZoomLevelScale, mapZoomScales, reachableMapZoomLevels, type MapZoomLevel } from "../lib/mapZoomLevels";
@@ -253,6 +255,9 @@ const EMPTY_PLACEMENTS: ConversationGraphNodePlacement[] = [];
 const EMPTY_TERRITORY_LAYOUT: ReturnType<typeof layoutMapTerritoryOverview> = [];
 const EMPTY_GROUP_BOXES: CanvasGroupBox[] = [];
 const EMPTY_THEME_BOXES: CanvasThemeBox[] = [];
+const EMPTY_CANVAS_DOTS: CanvasDot[] = [];
+const EMPTY_TIGHTNESS: ReadonlyMap<string, number> = new Map();
+const EMPTY_DOT_LINKS: CanvasDotLink[] = [];
 const EMPTY_LEVEL_TARGETS: MapLevelTarget[] = [];
 const EMPTY_NAMES: ReadonlyMap<string, string> = new Map();
 
@@ -447,6 +452,8 @@ export interface MapOverlayContext {
   /** Follows the live camera between renders, so overlays can move in step with the map. */
   subscribeCamera?: (listener: (viewport: GraphViewport) => void) => () => void;
   liveCamera?: () => GraphViewport;
+  /** Canvas is zoomed out to themes or topics, where single notes are not shown. */
+  zoomedOut?: boolean;
 }
 
 /** Split pane controls that the docked document shows in its own header. */
@@ -495,7 +502,9 @@ function stageTransform(viewport: GraphViewport) {
  * within a cell, so a pan only moves it and never repaints it.
  */
 function gridStyle(viewport: GraphViewport) {
-  const cell = GRAPH_GRID_SIZE * viewport.scale;
+  // Far out, the grid thins to every 4th (16th…) point, so its dots don't run together into a grey wash.
+  let cell = GRAPH_GRID_SIZE * viewport.scale;
+  while (cell > 0 && cell < 12) cell *= 4;
   const offsetX = (viewport.x % cell + cell) % cell, offsetY = (viewport.y % cell + cell) % cell;
   return {
     backgroundSize: `${cell}px ${cell}px`,
@@ -2026,6 +2035,29 @@ export default function ConversationGraphView({
   const zoomLevel = zoomScales ? mapZoomLevel(viewport.scale, zoomScales) : null;
   // Zoomed out too far to tell the circles apart, a group box is a tile with its name.
   const canvasGroupsCollapsed = zoomLevel === "themes" || zoomLevel === "topics";
+  // Zoomed out to themes or topics, the Canvas shows every note as a dot gathered in its place, with
+  // empty ground for borders, instead of tiles (see lib/canvasDotField).
+  const dotFieldLevel = canvasGroupBoxes.length && (zoomLevel === "themes" || zoomLevel === "topics") ? zoomLevel : null;
+  const canvasDots = useMemo(() => canvasGroupBoxes.length ? layoutCanvasDots(canvasGroupBoxes) : EMPTY_CANVAS_DOTS, [canvasGroupBoxes]);
+  const dotThemesShown = dotFieldLevel === "themes" && canvasThemeBoxes.length > 0;
+  const dotPlaces = useMemo(() => dotFieldLevel ? canvasDotPlaces(canvasDots, canvasGroupBoxes, dotThemesShown ? canvasThemeBoxes : EMPTY_THEME_BOXES, dotFieldLevel) : [],
+    [dotFieldLevel, canvasDots, canvasGroupBoxes, canvasThemeBoxes, dotThemesShown]);
+  const dotPlaceOf = useMemo(() => {
+    const themes = new Map(canvasThemeBoxes.map((theme) => [theme.id, theme.color]));
+    const boxes = new Map(canvasGroupBoxes.map((box) => [box.id, box.color]));
+    return (dot: CanvasDot) => dotThemesShown && dot.themeId && themes.has(dot.themeId)
+      ? { placeId: dot.themeId, color: themes.get(dot.themeId)! } : { placeId: dot.boxId, color: boxes.get(dot.boxId) ?? "var(--muted)" };
+  }, [canvasThemeBoxes, canvasGroupBoxes, dotThemesShown]);
+  const dotTightness = useMemo(() => {
+    if (!dotFieldLevel) return EMPTY_TIGHTNESS;
+    const inTheme = new Set(dotThemesShown ? canvasThemeBoxes.flatMap((theme) => theme.boxIds) : []);
+    return placeTightness([
+      ...(dotThemesShown ? canvasThemeBoxes.map((theme) => ({ id: theme.id, memberIds: theme.conversationIds })) : []),
+      ...canvasGroupBoxes.filter((box) => !inTheme.has(box.id)).map((box) => ({ id: box.id, memberIds: box.conversationIds })),
+    ], boxSimilarity);
+  }, [dotFieldLevel, dotThemesShown, canvasThemeBoxes, canvasGroupBoxes, boxSimilarity]);
+  const dotLinks = useMemo(() => dotFieldLevel === "topics" ? canvasPlaceLinks(canvasGroupBoxes, documentConnections) : EMPTY_DOT_LINKS,
+    [dotFieldLevel, canvasGroupBoxes, documentConnections]);
   const nodeScreenFootprint = useCallback((placement: ConversationGraphNodePlacement) => {
     const selectedDetail = placement.conversationId === selectedConversationId ? detailLevel : "compact";
     if (selectedDetail === "reader") return undefined;
@@ -2690,9 +2722,9 @@ export default function ConversationGraphView({
         const current = viewportStateRef.current;
         if (Math.abs(dx) > 1 || Math.abs(dy) > 1) applyViewport({ ...current, x: current.x + dx, y: current.y + dy });
       },
-      viewport, subscribeCamera, liveCamera: readLiveCamera,
+      viewport, subscribeCamera, liveCamera: readLiveCamera, zoomedOut: canvasGroupsCollapsed,
     };
-  }, [renderMapOverlay, panelView, viewportSize, viewport, showTerritories, hiddenConversationIds, nodeVisualBounds, placementByConversationId, worldBounds, applyViewport, dotNodes, subscribeCamera, readLiveCamera]);
+  }, [renderMapOverlay, panelView, viewportSize, viewport, showTerritories, hiddenConversationIds, nodeVisualBounds, placementByConversationId, worldBounds, applyViewport, dotNodes, subscribeCamera, readLiveCamera, canvasGroupsCollapsed]);
 
   // A new Show on Map frames what it lit.
   const framedSpotlightRef = useRef<number | null>(null);
@@ -4737,7 +4769,9 @@ export default function ConversationGraphView({
             })}
           </nav>
 
-          {canvasGroupBoxes.length ? <CanvasGroupBoxes boxes={canvasGroupBoxes} themes={canvasThemeBoxes} level={zoomLevel ?? undefined} viewport={liveViewport} collapsed={canvasGroupsCollapsed}
+          {dotFieldLevel ? <CanvasDotField dots={canvasDots} places={dotPlaces} colorOf={dotPlaceOf} tightness={dotTightness} links={dotLinks}
+            viewport={liveViewport} subscribeCamera={subscribeCamera} liveCamera={readLiveCamera} /> : null}
+          {canvasGroupBoxes.length ? <CanvasGroupBoxes boxes={canvasGroupBoxes} themes={canvasThemeBoxes} level={zoomLevel ?? undefined} viewport={liveViewport} collapsed={canvasGroupsCollapsed} dotted={!!dotFieldLevel}
             cardHeight={typicalCardHeight} summaries={levelSummaries} blockNames={blockNames}
             onOpen={fitCanvasGroupBox} onOpenTheme={(theme) => zoomToLevel("topics", theme)} onOpenBlock={(block) => zoomToLevel("notes", block)}
             subscribeCamera={subscribeCamera} liveCamera={readLiveCamera} /> : null}
