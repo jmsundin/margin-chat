@@ -73,7 +73,7 @@ import { fitNetworkMapViewport } from "../lib/networkMapLayout";
 import MapLensBar from "./MapLensBar";
 import CanvasGroupBoxes, { blockLabelFrame } from "./CanvasGroupBoxes";
 import CanvasDotField from "./CanvasDotField";
-import { canvasDotPlaces, canvasPlaceLinks, layoutCanvasDots, placeTightness, type CanvasDot, type CanvasDotLink } from "../lib/canvasDotField";
+import { canvasDotPlaces, canvasPlaceLinks, layoutCanvasDots, placeTightness, type CanvasDot, type CanvasDotLink, type CanvasDotPlace } from "../lib/canvasDotField";
 import { documentSimilarity } from "../lib/similarityBlocks";
 import { canvasBoxAt, canvasGroupDropChanges, canvasTopicDropMoves, layoutCanvasGroupBoxes, topicCanvasGroups, type CanvasBlock, type CanvasGroupBox, type CanvasThemeBox, type CanvasTopic } from "../lib/canvasGroupBoxes";
 import { blockFallbackName, groupTopicsIntoThemes, mapZoomLevel, mapZoomLevelScale, mapZoomScales, reachableMapZoomLevels, type MapZoomLevel } from "../lib/mapZoomLevels";
@@ -2058,6 +2058,22 @@ export default function ConversationGraphView({
   }, [dotFieldLevel, dotThemesShown, canvasThemeBoxes, canvasGroupBoxes, boxSimilarity]);
   const dotLinks = useMemo(() => dotFieldLevel === "topics" ? canvasPlaceLinks(canvasGroupBoxes, documentConnections) : EMPTY_DOT_LINKS,
     [dotFieldLevel, canvasGroupBoxes, documentConnections]);
+  // At Blocks, each cluster is one place: a light at its heart (brighter when its notes are closer in
+  // meaning) and curves to the clusters its notes link to. Notes then open the clusters up.
+  const blockFieldShown = canvasGroupBoxes.length > 0 && zoomLevel === "blocks";
+  const blockPlaces = useMemo(() => {
+    if (!blockFieldShown) return [] as CanvasDotPlace[];
+    return canvasGroupBoxes.flatMap((box) => (box.blocks ?? []).map((block) => ({
+      id: block.id, color: box.color, x: block.x + block.width / 2, y: block.y + block.height / 2,
+      radius: Math.max(24, Math.max(block.width, block.height) / 2), count: block.conversationIds.length,
+    })));
+  }, [blockFieldShown, canvasGroupBoxes]);
+  const blockTightness = useMemo(() => blockFieldShown
+    ? placeTightness(canvasGroupBoxes.flatMap((box) => (box.blocks ?? []).map((block) => ({ id: block.id, memberIds: block.conversationIds }))), boxSimilarity)
+    : EMPTY_TIGHTNESS, [blockFieldShown, canvasGroupBoxes, boxSimilarity]);
+  const blockLinks = useMemo(() => blockFieldShown
+    ? canvasPlaceLinks(canvasGroupBoxes.flatMap((box) => box.blocks ?? []), documentConnections)
+    : EMPTY_DOT_LINKS, [blockFieldShown, canvasGroupBoxes, documentConnections]);
   const nodeScreenFootprint = useCallback((placement: ConversationGraphNodePlacement) => {
     const selectedDetail = placement.conversationId === selectedConversationId ? detailLevel : "compact";
     if (selectedDetail === "reader") return undefined;
@@ -4772,6 +4788,8 @@ export default function ConversationGraphView({
 
           {dotFieldLevel ? <CanvasDotField dots={canvasDots} places={dotPlaces} colorOf={dotPlaceOf} tightness={dotTightness} links={dotLinks}
             viewport={liveViewport} subscribeCamera={subscribeCamera} liveCamera={readLiveCamera} /> : null}
+          {blockFieldShown ? <CanvasDotField dots={EMPTY_CANVAS_DOTS} places={blockPlaces} colorOf={dotPlaceOf} tightness={blockTightness} links={blockLinks}
+            viewport={liveViewport} subscribeCamera={subscribeCamera} liveCamera={readLiveCamera} /> : null}
           {canvasGroupBoxes.length ? <CanvasGroupBoxes boxes={canvasGroupBoxes} themes={canvasThemeBoxes} level={zoomLevel ?? undefined} viewport={liveViewport} collapsed={canvasGroupsCollapsed} dotted={!!dotFieldLevel}
             cardHeight={typicalCardHeight} summaries={levelSummaries} blockNames={blockNames}
             onOpen={fitCanvasGroupBox} onOpenTheme={(theme) => zoomToLevel("topics", theme)} onOpenBlock={(block) => zoomToLevel("notes", block)}
@@ -4875,7 +4893,7 @@ export default function ConversationGraphView({
             >
               <title>Chat branch relationships</title>
               {/* Inside a cluster, each document's curve to its parent: the family's own branch lines when those are on, else the parent it is most like. */}
-              {canvasGroupsCollapsed ? null : canvasGroupBoxes.flatMap((box) => (box.blocks ?? []).flatMap((block) => (block.parents ?? []).flatMap(([parentId, childId]) => {
+              {canvasGroupsCollapsed || blockFieldShown ? null : canvasGroupBoxes.flatMap((box) => (box.blocks ?? []).flatMap((block) => (block.parents ?? []).flatMap(([parentId, childId]) => {
                 if (block.kind === "family" && showBranches) return [];
                 if (hiddenConversationIds.has(parentId) || hiddenConversationIds.has(childId)) return [];
                 const from = lineScenePlacement(parentId), to = lineScenePlacement(childId);

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { createChildConversation, createMainConversation } from "../client/src/initialState";
-import { alikeParents, boxClusters, clusterHub, layoutClusterBox, radialCluster } from "../client/src/lib/canvasClusters";
+import { alikeParents, arrangeByMeaning, boxClusters, clusterHub, layoutClusterBox, radialCluster } from "../client/src/lib/canvasClusters";
 import { layoutCanvasGroupBoxes } from "../client/src/lib/canvasGroupBoxes";
 import type { ConversationGraphNodePlacement } from "../client/src/lib/conversationGraph";
 import type { Conversation, ConversationGroup } from "../client/src/types";
@@ -83,4 +83,21 @@ describe("Canvas clusters", () => {
       expect(apart).toBe(true);
     }
   });
+});
+
+test("clusters alike in meaning sit nearer each other than unlike ones, without touching", () => {
+  // a and b are cousins, c and d are cousins; the two pairs are far apart in meaning.
+  const pair = (x: string, y: string) => [x, y].sort().join("");
+  const close = new Set(["ab", "cd"]);
+  const similarity = (x: string, y: string) => close.has(pair(x[0], y[0])) ? 0.8 : x[0] === y[0] ? 0.9 : 0.1;
+  const frames = [0, 1, 2, 3].map((at) => ({ x: at * 4, y: 0, w: 3, h: 3 }));
+  arrangeByMeaning(frames, [["a1"], ["c1"], ["b1"], ["d1"]], similarity, { gap: 1, farGap: 4 });
+  const centre = (at: number) => ({ x: frames[at].x + 1.5, y: frames[at].y + 1.5 });
+  const distance = (i: number, j: number) => Math.hypot(centre(i).x - centre(j).x, centre(i).y - centre(j).y);
+  expect(distance(0, 2)).toBeLessThan(distance(0, 1));
+  expect(distance(1, 3)).toBeLessThan(distance(1, 2));
+  for (let i = 0; i < 4; i++) for (let j = i + 1; j < 4; j++) {
+    const apart = Math.abs(frames[i].x - frames[j].x) >= 3 + 1 - 1e-6 || Math.abs(frames[i].y - frames[j].y) >= 3 + 1 - 1e-6;
+    expect(apart).toBe(true);
+  }
 });

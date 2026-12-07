@@ -224,18 +224,89 @@ export function layoutClusterBox(ids: string[], conversations: Record<string, Co
       const minX = Math.min(...xs), minY = Math.min(...ys);
       return { cluster, points, minX, minY, columns: Math.max(...xs) - minX + 1, rows: Math.max(...ys) - minY + 1 };
     });
+  // Start from rows, so the result keeps about the shape asked for; then, with meaning to go on,
+  // let alike clusters drift together.
   const area = clusters.reduce((sum, c) => sum + (c.columns + CLUSTER_GAP) * (c.rows + CLUSTER_GAP), 0);
   const rowWidth = Math.max(2, ...clusters.map((c) => c.columns), Math.sqrt(area * aspect * cellAspect));
-  const cells = new Map<string, { column: number; row: number }>();
-  const placed: ClusterBoxLayout["clusters"] = [];
-  let column = 0, row = 0, shelf = 0, width = 0;
+  const frames: ClusterFrame[] = [];
+  let column = 0, row = 0, shelf = 0;
   for (const c of clusters) {
     if (column > 0 && column + c.columns > rowWidth + 1e-9) { column = 0; row += shelf + CLUSTER_GAP; shelf = 0; }
-    for (const [id, point] of c.points) cells.set(id, { column: column + point.x - c.minX, row: row + point.y - c.minY });
-    placed.push({ ...c.cluster, column, row, columns: c.columns, rows: c.rows });
-    width = Math.max(width, column + c.columns);
+    frames.push({ x: column, y: row, w: c.columns, h: c.rows });
     column += c.columns + CLUSTER_GAP;
     shelf = Math.max(shelf, c.rows);
   }
-  return { cells, columns: Math.max(2, width), rows: Math.max(1, row + shelf), clusters: placed };
+  if (similarity && clusters.length > 2) arrangeByMeaning(frames, clusters.map((c) => c.cluster.ids), similarity, { aspect: cellAspect, gap: CLUSTER_GAP, farGap: FAR_GAP });
+  const minX = Math.min(...frames.map((f) => f.x)), minY = Math.min(...frames.map((f) => f.y));
+  const cells = new Map<string, { column: number; row: number }>();
+  const placed: ClusterBoxLayout["clusters"] = [];
+  let width = 0, height = 0;
+  clusters.forEach((c, at) => {
+    const f = frames[at], left = f.x - minX, top = f.y - minY;
+    for (const [id, point] of c.points) cells.set(id, { column: left + point.x - c.minX, row: top + point.y - c.minY });
+    placed.push({ ...c.cluster, column: left, row: top, columns: c.columns, rows: c.rows });
+    width = Math.max(width, left + c.columns); height = Math.max(height, top + c.rows);
+  });
+  return { cells, columns: Math.max(2, width), rows: Math.max(1, height), clusters: placed };
+}
+
+export interface ClusterFrame { x: number; y: number; w: number; h: number }
+/** Documents compared per cluster when judging how alike two clusters are. */
+const CLUSTER_SAMPLE = 5;
+/** Extra cells between the least alike clusters in a box, over CLUSTER_GAP between the most alike. */
+const FAR_GAP = 3.2;
+
+/** How alike two clusters are: the mean similarity of a few documents from each (their hubs come first). */
+export function clusterSimilarity(a: string[], b: string[], similarity: DocumentSimilarity) {
+  let total = 0, pairs = 0;
+  for (const x of a.slice(0, CLUSTER_SAMPLE)) for (const y of b.slice(0, CLUSTER_SAMPLE)) { total += Math.max(0, Math.min(1, similarity(x, y) || 0)); pairs += 1; }
+  return pairs ? total / pairs : 0;
+}
+
+/**
+ * Moves clusters so the distance between two of them follows how alike they are: the most alike
+ * a short gap apart, the least alike several cells apart, never touching. Springs pull each pair
+ * toward its distance (alike pairs pull harder, so neighbours read as cousins), then any overlap is
+ * pushed apart. Works in screen proportions: rows are `cellAspect` as tall as columns are wide.
+ */
+export function arrangeByMeaning(frames: ClusterFrame[], members: string[][], similarity: DocumentSimilarity,
+  { aspect: cellAspect = 1, gap = CLUSTER_GAP, farGap = FAR_GAP }: { aspect?: number; gap?: number; farGap?: number } = {}) {
+  const n = frames.length;
+  const sims: number[] = [];
+  for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) sims.push(clusterSimilarity(members[i], members[j], similarity));
+  const low = Math.min(...sims), high = Math.max(...sims), range = high - low;
+  const closeness = (i: number, j: number) => {
+    const [a, b] = i < j ? [i, j] : [j, i];
+    const value = sims[a * n - (a * (a + 1)) / 2 + (b - a - 1)];
+    return range < 1e-6 ? 0.5 : (value - low) / range;
+  };
+  // Centres in screen units (one column wide).
+  const centre = frames.map((f) => ({ x: f.x + f.w / 2, y: (f.y + f.h / 2) * cellAspect }));
+  const half = frames.map((f) => ({ w: f.w / 2, h: f.h / 2 * cellAspect }));
+  const radius = half.map((r) => Math.hypot(r.w, r.h) * 0.85);
+  // A small fixed nudge off the packed rows, so clusters in one line can swing past each other.
+  centre.forEach((c, at) => { c.y += Math.sin(at * 2.399) * 0.35 * (1 + half[at].h); c.x += Math.cos(at * 2.399) * 0.35 * (1 + half[at].w); });
+  const rounds = 260;
+  for (let round = 0; round < rounds; round++) {
+    const cool = 1 - round / rounds;
+    for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
+      const near = closeness(i, j);
+      const want = radius[i] + radius[j] + gap + farGap * (1 - near);
+      const dx = centre[j].x - centre[i].x, dy = centre[j].y - centre[i].y, d = Math.hypot(dx, dy) || 1e-3;
+      const pull = (d - want) * (0.02 + 0.06 * near) * cool;
+      centre[i].x += dx / d * pull; centre[i].y += dy / d * pull;
+      centre[j].x -= dx / d * pull; centre[j].y -= dy / d * pull;
+    }
+    // Never touching: boxes keep `gap` of ground between them. For the first third they may pass
+    // through each other, so a cluster isn't stuck on the wrong side of one it doesn't belong by.
+    if (round < rounds / 3) continue;
+    for (let pass = 0; pass < 3; pass++) for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
+      const dx = centre[j].x - centre[i].x, dy = centre[j].y - centre[i].y;
+      const ox = half[i].w + half[j].w + gap - Math.abs(dx), oy = half[i].h + half[j].h + gap * cellAspect - Math.abs(dy);
+      if (ox <= 0 || oy <= 0) continue;
+      if (ox / (half[i].w + half[j].w) < oy / (half[i].h + half[j].h)) { const s = dx >= 0 ? 1 : -1; centre[i].x -= s * ox / 2; centre[j].x += s * ox / 2; }
+      else { const s = dy >= 0 ? 1 : -1; centre[i].y -= s * oy / 2; centre[j].y += s * oy / 2; }
+    }
+  }
+  frames.forEach((f, at) => { f.x = centre[at].x - f.w / 2; f.y = centre[at].y / cellAspect - f.h / 2; });
 }

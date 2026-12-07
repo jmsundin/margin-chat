@@ -1,5 +1,5 @@
 import type { ConversationGraphNodePlacement } from "./conversationGraph";
-import { layoutClusterBox } from "./canvasClusters";
+import { arrangeByMeaning, layoutClusterBox } from "./canvasClusters";
 import { similarityBlocks, type DocumentSimilarity } from "./similarityBlocks";
 import { getConversationRootId } from "./tree";
 import type { Conversation, ConversationGroup } from "../types";
@@ -170,6 +170,19 @@ export function layoutCanvasGroupBoxes({ nodes, conversations, groups, noGroupLa
     }
     return { placed, width, height: y + rowHeight };
   };
+  /**
+   * With clusters on, a packed row-by-row layout is then loosened so boxes alike in meaning sit near
+   * each other and unlike ones further off (see arrangeByMeaning): a landscape, not a grid.
+   */
+  const meaningPack = <T extends { width: number; height: number }>(items: T[], shape: number, gap: number, idsOf: (item: T) => string[]) => {
+    const packed = pack(items, shape, gap);
+    if (!clusters || !similarity || items.length < 3) return packed;
+    const frames = packed.placed.map((item) => ({ x: item.x, y: item.y, w: item.width, h: item.height }));
+    arrangeByMeaning(frames, packed.placed.map(idsOf), similarity, { gap, farGap: gap * 2.5 });
+    const minX = Math.min(...frames.map((f) => f.x)), minY = Math.min(...frames.map((f) => f.y));
+    const placed = packed.placed.map((item, at) => ({ ...item, x: Math.round(frames[at].x - minX), y: Math.round(frames[at].y - minY) }));
+    return { placed, width: Math.max(...placed.map((item) => item.x + item.width)), height: Math.max(...placed.map((item) => item.y + item.height)) };
+  };
   const arrange = (shape: number) => {
     const sized = order.map((box) => {
       const ids = members.get(box.id) ?? [];
@@ -197,12 +210,12 @@ export function layoutCanvasGroupBoxes({ nodes, conversations, groups, noGroupLa
     }
     for (const [theme, own] of [...themeItems].sort((a, b) => a[0] - b[0])) {
       // A theme stays squarer than the whole map, so it reads as one tile when zoomed out, even on a tall phone screen.
-      const inner = pack(own, Math.sqrt(shape), BOX_GAP);
+      const inner = meaningPack(own, Math.sqrt(shape), BOX_GAP, (box) => box.ids);
       items.push({ theme, inner: inner.placed.map((box) => ({ ...box, x: box.x + THEME_PADDING, y: box.y + THEME_PADDING_TOP })),
         width: inner.width + THEME_PADDING * 2, height: inner.height + THEME_PADDING_TOP + THEME_PADDING });
     }
     for (const box of sized) if (box.kind !== "group" || !themeOf.has(box.id)) items.push({ width: box.width, height: box.height, inner: [{ ...box, x: 0, y: 0 }] });
-    const outer = pack(items, shape, items.some((item) => item.theme !== undefined) ? THEME_GAP : BOX_GAP);
+    const outer = meaningPack(items, shape, items.some((item) => item.theme !== undefined) ? THEME_GAP : BOX_GAP, (item) => [...item.inner.map((box) => box.ids[0]).filter(Boolean), ...item.inner.flatMap((box) => box.ids.slice(1))]);
     const boxes: CanvasGroupBox[] = [];
     const placed: ConversationGraphNodePlacement[] = [];
     const themeBoxes: CanvasThemeBox[] = [];
