@@ -19,7 +19,8 @@
 
 /* Phones: the ladder is a slim strip of dots that names only the level on screen; the trail keeps its last two steps. */
 @media (max-width: 640px) {
-  .map-zoom-ladder { right: 8px; padding: 4px; border-radius: 11px; }
+  /* A short row in the bottom corner, not a column at mid-height: in the map pane above a document the middle is where the open note's actions show. */
+  .map-zoom-ladder { right: 8px; top: auto; bottom: 12px; transform: none; flex-direction: row; align-items: center; padding: 3px; border-radius: 11px; }
   .map-zoom-ladder button { justify-content: flex-end; flex-direction: row-reverse; padding: 7px 6px; }
   .map-zoom-ladder button span { display: none; font-size: 12px; }
   .map-zoom-ladder button.is-current span { display: inline; }
