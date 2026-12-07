@@ -734,8 +734,15 @@ export function useMarkdownVault(args: {
       // Cloud sync still runs when the connected folder could not be read; the folder is retried next time.
       const folderError = await readFolder().then(() => null, (error: unknown) => error);
       if (sync && cloudInPage()) {
-        await refreshIndex(await engine.sync());
-        if (await hydrateIncompleteFamilies()) await engine.sync();
+        try {
+          await refreshIndex(await engine.sync());
+          if (await hydrateIncompleteFamilies()) await engine.sync();
+        } catch (error) {
+          // Offline, or the cloud refused: the connected folder still gets this device's edits, so the Markdown
+          // files other apps read never fall behind what was typed here. Cloud sync tries again later.
+          if (!folderError) await writeFolder(await persistAndPublish()).catch(report);
+          throw error;
+        }
         unreachableFailures.current = 0;
         if (mounted.current) {
           setStorageMode("server");
