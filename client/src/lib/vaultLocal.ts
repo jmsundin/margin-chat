@@ -1,4 +1,5 @@
 import { zipSync, unzipSync, strToU8 } from "fflate";
+import { needsSyncAccessWrite, writeWithSyncAccess } from "./opfsSyncWrite";
 import { UnreadableFileError, readFreshBytes, readFreshText } from "./fileSnapshot";
 import { emptyVault, validDirectoryStats, validVaultPath, type DirectoryStats, type VaultDeferredEntry, type VaultFile, type VaultSnapshot, type VaultStore } from "./vaultTypes";
 
@@ -85,6 +86,11 @@ async function writeFile(directory: FileSystemDirectoryHandle, name: string, con
   }
   let writer: FileSystemWritableFileStream | undefined;
   try {
+    // Safari before 26 can't write from the page; it writes through a worker instead (see opfsSyncWrite.ts).
+    if (needsSyncAccessWrite(handle)) {
+      await writeWithSyncAccess(handle, typeof contents === "string" ? new TextEncoder().encode(contents) : contents, name.endsWith(".json"));
+      return;
+    }
     writer = await handle.createWritable();
     await writer.write(typeof contents === "string" ? contents : new Uint8Array(contents).buffer);
     await writer.close();

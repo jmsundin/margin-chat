@@ -33,10 +33,11 @@ test("platform detection reads the user agent", () => {
   expect(detectPlatform("curl/8.0")).toBe("unknown");
 });
 
-test("the main button offers the Mac download only when a build is published", () => {
+test("on a Mac the main button opens the web app to add to the Dock, even with a published build", () => {
   const published = readDownloadLinks({ VITE_MAC_DOWNLOAD_URL: " https://downloads.example/Margin.dmg ", VITE_CHROME_EXTENSION_URL: "" });
   expect(published).toMatchObject({ mac: "https://downloads.example/Margin.dmg", windows: "", chromeExtension: "" });
-  expect(primaryDownload("mac", published)).toMatchObject({ kind: "desktop", label: "Download for macOS" });
+  expect(primaryDownload("mac", published)).toMatchObject({ kind: "web", label: "Open the web app" });
+  expect(primaryDownload("mac", published).note).toContain("Add to Dock");
   expect(primaryDownload("mac", readDownloadLinks({}))).toMatchObject({ kind: "web", label: "Open the web app" });
   expect(primaryDownload("windows", published).kind).toBe("web");
   expect(primaryDownload("windows", published).note).toContain("Windows app is coming soon");

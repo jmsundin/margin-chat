@@ -1128,6 +1128,19 @@ async function checkDesktopGate() {
   assert((await readText(first.handle, typedPath)).includes("Typed before allowing access."), "Typing did not reach the folder after allowing access.");
   checks.push("a folder waiting for access is not written until allowed, and typing reaches it afterwards");
 
+  // Offline, typing still reaches the folder: other apps read those Markdown files, and cloud sync waits.
+  const onlineFetch = globalThis.fetch;
+  globalThis.fetch = (async () => { throw new TypeError("Offline fixture"); }) as typeof fetch;
+  try {
+    await act(async () => { typeIn("notes", "Typed with no network."); });
+    await act(async () => { await current.vault.syncNow().catch(() => undefined); });
+    assert((await readText(first.handle, typedPath)).includes("Typed with no network."), "Typing offline did not reach the folder.");
+  } finally {
+    globalThis.fetch = onlineFetch;
+  }
+  await act(async () => { await current.vault.syncNow(); });
+  checks.push("typing offline reaches the folder before the cloud");
+
   const second = desktopFolder("Old copy");
   const diskPlan = doc("plan", "The plan as edited in another app.");
   await writeText(second.handle, "Docs/plan.md", diskPlan);

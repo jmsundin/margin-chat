@@ -100,10 +100,12 @@ export interface PrimaryDownload {
 }
 
 export function primaryDownload(platform: VisitorPlatform, links: DownloadLinks): PrimaryDownload {
-  if (platform === "mac" && links.mac) return { kind: "desktop", label: "Download for macOS", note: "Apple Silicon and Intel", href: links.mac };
+  // The Mac app isn't notarized by Apple, so on a Mac the web app (added to the Dock) comes first; the download page
+  // still offers the app.
+  if (platform === "mac") return { kind: "web", label: "Open the web app", note: "Add it to your Dock: in Safari choose File, then Add to Dock." };
   if (platform === "windows" && links.windows) return { kind: "desktop", label: "Download for Windows", note: "Windows 10 and 11, 64-bit", href: links.windows };
   if (platform === "linux" && links.linux) return { kind: "desktop", label: "Download for Linux", note: "AppImage for 64-bit Intel and AMD", href: links.linux };
-  if (platform === "mac" || platform === "windows" || platform === "linux") return { kind: "web", label: "Open the web app", note: `The ${PLATFORM_LABELS[platform]} app is coming soon. Margin Chat runs in your browser today.` };
+  if (platform === "windows" || platform === "linux") return { kind: "web", label: "Open the web app", note: `The ${PLATFORM_LABELS[platform]} app is coming soon. Margin Chat runs in your browser today.` };
   if (platform === "ios" || platform === "android") return { kind: "web", label: "Open the web app", note: "Runs in your phone's browser. Add it to your Home Screen." };
   return { kind: "web", label: "Open the web app", note: "Works in any modern browser." };
 }

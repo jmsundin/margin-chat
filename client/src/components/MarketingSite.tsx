@@ -534,11 +534,16 @@ function DownloadPage({ site }: { site: SiteContext }) {
   let firstOpen: string | null = null;
   const version = links.desktopVersion ? ` Version ${links.desktopVersion}.` : "";
   const installer = (href: string, label: string, tone = "primary") => <a className={`mk-btn mk-btn-${tone} mk-btn-lg`} href={downloadHref(href, "download-page")} onClick={offerDesktopAgain}><DownloadIcon />{label}</a>;
-  if (tab === "mac" && links.mac) {
+  if (tab === "mac") {
+    // The Mac app isn't notarized by Apple, so the web app added to the Dock is the main way in; the download is for
+    // people who want their vault as a folder of Markdown files on the Mac.
     title = "Margin Chat for macOS";
-    body = `The desktop app keeps your vault on your Mac and tells you when an update is ready. Runs on Apple Silicon and Intel.${version}`;
-    actions = <>{installer(links.mac, "Download for macOS")}{webApp("Open in your browser", "ghost")}</>;
-    firstOpen = "First time you open it, macOS may say it can’t check the app. Open System Settings, then Privacy & Security, and choose Open Anyway.";
+    body = "Open Margin Chat, then add it to your Dock so it opens in its own window like any other app."
+      + " In Safari, choose File, then Add to Dock. In Chrome, open the ⋮ menu, then Cast, save, and share, then Install page as app.";
+    actions = <>{webApp()}{links.mac ? installer(links.mac, "Download the Mac app", "ghost") : null}</>;
+    firstOpen = links.mac
+      ? `The Mac app keeps your vault as a folder of Markdown files you can open in other apps. Apple hasn’t checked it, so the first time you open it, macOS says it can’t verify the app: open System Settings, then Privacy & Security, and choose Open Anyway. Apple Silicon and Intel.${version}`
+      : null;
   } else if (tab === "windows" && links.windows) {
     title = "Margin Chat for Windows";
     body = `The desktop app keeps your vault on your PC and tells you when an update is ready. For 64-bit Windows 10 and 11.${version}`;

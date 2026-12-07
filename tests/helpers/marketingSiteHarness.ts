@@ -58,8 +58,10 @@ try {
   assert.equal(selected?.textContent, "Windows", "The download page preselects the visitor's system");
   const macTab = [...container.querySelectorAll('[role="tab"]')].find((tab) => tab.textContent === "macOS") as unknown as HTMLElement;
   await click(macTab);
-  const macDownload = [...container.querySelectorAll("a")].find((anchor) => anchor.textContent?.trim() === "Download for macOS");
-  assert.equal(macDownload?.getAttribute("href"), "/api/downloads/desktop/mac?from=download-page", "A published Mac build is offered from the server's list");
+  assert(container.textContent?.includes("Add to Dock"), "The Mac tab explains adding the web app to the Dock");
+  const macDownload = [...container.querySelectorAll("a")].find((anchor) => anchor.textContent?.trim() === "Download the Mac app");
+  assert.equal(macDownload?.getAttribute("href"), "/api/downloads/desktop/mac?from=download-page", "A published Mac build is still offered from the server's list");
+  assert(container.textContent?.includes("Open Anyway"), "The Mac download says how to open an app Apple hasn't checked");
   const linuxTab = [...container.querySelectorAll('[role="tab"]')].find((tab) => tab.textContent === "Linux") as unknown as HTMLElement;
   await click(linuxTab);
   assert(container.textContent?.includes("The Linux app is on its way"), "Without a published build the Linux tab offers the web app");
