@@ -73,7 +73,8 @@ function glowTexture() {
   canvas.width = canvas.height = 128;
   const context = canvas.getContext("2d")!;
   const gradient = context.createRadialGradient(64, 64, 0, 64, 64, 64);
-  gradient.addColorStop(0, "rgba(255,255,255,1)"); gradient.addColorStop(0.35, "rgba(255,255,255,0.45)"); gradient.addColorStop(1, "rgba(255,255,255,0)");
+  // The same soft fall-off as the Canvas's place lights: strongest at the heart, gone at the edge.
+  gradient.addColorStop(0, "rgba(255,255,255,1)"); gradient.addColorStop(1, "rgba(255,255,255,0)");
   context.fillStyle = gradient; context.fillRect(0, 0, 128, 128);
   return new THREE.CanvasTexture(canvas);
 }
@@ -162,15 +163,21 @@ function createEngine(host: HTMLDivElement, callbacks: Callbacks, onMoved: () =>
     leafRadius = median(next.sections.filter((section) => section.noteIds.length).map((section) => section.radius));
     const topColour = (id: string) => colourOf(sectionById.get(id)?.color ?? "var(--muted)");
 
-    // A light at each place's heart: brighter when its notes are closer in meaning.
+    // A faint light at each place's heart, as on the Canvas at Topics and Blocks: small and brighter when its
+    // notes are closer in meaning, faint when loose. Only the places at the level you are looking at glow
+    // (see updateGlows), so lights never stack into haze.
+    glows = [];
     for (const section of next.sections) {
       const t = tightness.get(section.id) ?? 0.5;
-      const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow, color: colourOf(section.color), transparent: true,
-        opacity: (section.depth === 1 ? 0.16 : 0.1) + 0.22 * t, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
+      const material = new THREE.SpriteMaterial({ map: glow, color: colourOf(section.color), transparent: true, opacity: 0,
+        depthWrite: false, depthTest: false, blending: THREE.NormalBlending, fog: false });
+      const sprite = new THREE.Sprite(material);
       sprite.position.copy(vec(section));
-      const size = section.radius * (section.noteIds.length ? 1.7 : 2) * (0.85 + 0.3 * t);
+      sprite.renderOrder = -1;
+      const size = section.radius * 2 * (0.55 + 0.25 * t);
       sprite.scale.set(size, size, 1);
       group.add(sprite);
+      glows.push({ material, section, strength: 0.08 + 0.34 * t });
     }
 
     // Every note as a dot in its theme's colour; hubs a little bigger.
@@ -320,6 +327,23 @@ function createEngine(host: HTMLDivElement, callbacks: Callbacks, onMoved: () =>
     }
   };
 
+  /* ---------- place lights that hand over as you zoom ---------- */
+  let glows: Array<{ material: THREE.SpriteMaterial; section: SpaceSection; strength: number }> = [];
+  const updateGlows = () => {
+    for (const { material, section, strength } of glows) {
+      const sr = section.radius * pixelsPerUnit(section);
+      // In as a place becomes big enough to see; out once the places inside it take over (a block keeps
+      // its light until its notes are titled).
+      const fadeIn = fade((sr - 6) / 24);
+      const fadeOut = section.noteIds.length ? fade((400 - sr) / 220) : fade((300 - sr) / 120);
+      const parentId = section.path[section.path.length - 2];
+      const parent = parentId ? sectionById.get(parentId) : undefined;
+      const parentOpen = parent ? fade((parent.radius * pixelsPerUnit(parent) - 180) / 120) : 1;
+      material.opacity = strength * fadeIn * fadeOut * parentOpen;
+      material.visible = material.opacity > 0.004;
+    }
+  };
+
   /* ---------- lines that come and go with zoom ---------- */
   const fade = (value: number) => Math.max(0, Math.min(1, value));
   const updateLines = () => {
@@ -408,6 +432,7 @@ function createEngine(host: HTMLDivElement, callbacks: Callbacks, onMoved: () =>
     camera.near = Math.max(0.5, camera.position.distanceTo(controls.target) / 200);
     camera.updateProjectionMatrix();
     updateLines();
+    updateGlows();
     renderer.render(scene, camera);
     updateLabels();
     if (flying || damping || extra-- > 0) frame = requestAnimationFrame(tick);
