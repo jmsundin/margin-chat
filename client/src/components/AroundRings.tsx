@@ -76,7 +76,7 @@ interface Ringed { topic: PublicTopic; via: TopicVia }
  * sub-topics from AI (✦), marked apart. Tapping a topic walks there; the trail walks back.
  * Without a note (`center`), it starts at `start` and the first step back closes it.
  */
-export default function AroundRings({ center, start, neighbours = [], titleOf, textOf, notesAbout, leading, actions, reader, onSelect, onExit, onAskAI }: {
+export default function AroundRings({ center, start, neighbours = [], titleOf, textOf, notesAbout, leading, actions, reader, onSelect, onExit, onAskAI, search = true }: {
   center?: { id: string; title: string };
   /** A topic to start from, when exploring from search rather than around a note. */
   start?: { topic: PublicTopic; via: TopicVia; requestId: number };
@@ -95,6 +95,8 @@ export default function AroundRings({ center, start, neighbours = [], titleOf, t
   onExit?: () => void;
   /** The ✦ AI button beside "Explore any topic…". */
   onAskAI?: (query: string) => void;
+  /** Its own "Explore any topic…" box; off where the Map's magnifier opens the full search instead. */
+  search?: boolean;
 }) {
   const rootRef = useRef<HTMLDivElement>(null);
   const [ref, size, element] = useSize<HTMLDivElement>();
@@ -219,7 +221,7 @@ export default function AroundRings({ center, start, neighbours = [], titleOf, t
   const place = (point: { x: number; y: number }): CSSProperties => ({ left: Math.max(70, Math.min(width - 70, point.x)), top: Math.max(14, Math.min(height - 64, point.y)) });
   const aiStatus = aiShown && "asking" in aiShown ? "AI is finding sub-topics…" : aiShown && "error" in aiShown ? aiShown.error : null;
   const status = aiStatus ?? (loading ? "Finding topics…" : failed ? "Wikipedia could not be reached." : !outer.length
-    ? topic ? actions.ask ? "No linked Wikipedia topics. Tap ✦ for sub-topics from AI." : "No linked topics here." : "No public topics found for this note. Search any topic above." : null);
+    ? topic ? actions.ask ? "No linked Wikipedia topics. Tap ✦ for sub-topics from AI." : "No linked topics here." : search ? "No public topics found for this note. Search any topic above." : "No public topics found for this note. Search to explore any topic." : null);
   const centerTitle = here?.label ?? center?.title ?? "";
   const innerHeading = topic ? "Your notes about it" : "Linked to this note";
   const innerEmpty = topic ? "None of your notes mention it yet." : "No notes link here yet.";
@@ -228,9 +230,9 @@ export default function AroundRings({ center, start, neighbours = [], titleOf, t
 
   return <div ref={rootRef} className={`explore-library is-public is-around${reader ? " has-reader" : ""}`} data-graph-ui="true">
     <div className="explore-public-main">
-      <nav className="explore-library-crumbs explore-around-bar" aria-label="Where you are in Explore">
+      <nav className={`explore-library-crumbs explore-around-bar${search ? "" : " is-docked-only"}`} aria-label="Where you are in Explore">
         {leading}
-        <ExploreTopicSearch canAsk={Boolean(actions.ask)} onPick={pickSearch} onAskAI={onAskAI} />
+        {search ? <ExploreTopicSearch canAsk={Boolean(actions.ask)} onPick={pickSearch} onAskAI={onAskAI} /> : null}
       </nav>
       <nav className="explore-around-trail" aria-label="Your path">
         {(center ? trail.length > 0 : trail.length > 1) ? <button type="button" className="explore-around-back" aria-label="Back" title="Back"

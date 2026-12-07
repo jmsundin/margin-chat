@@ -208,5 +208,24 @@ await key("Enter");
 assert.deepEqual(asked, ["why does shade help?"]);
 checks.push("Ask AI about the open document lives in search");
 
+// Explore any topic (the Map's magnifier opens this search): AI first, then Wikipedia articles; picking one hands it on.
+const realFetch = globalThis.fetch;
+globalThis.fetch = (async () => new Response(JSON.stringify({ query: { pages: [{ index: 1, title: "Autophagy", description: "Process of cells digesting parts of themselves", pageprops: { wikibase_item: "Q288322" } }] } }),
+  { status: 200, headers: { "content-type": "application/json" } })) as typeof fetch;
+const picked: string[] = [];
+extra = { onExploreTopic(topic: { id: string; label: string }, via: string) { picked.push(`${via}:${topic.id}:${topic.label}`); }, canExploreWithAI: true };
+await act(async () => { root.render(createElement(Host)); setOpen(true); });
+await type("autophagy");
+await act(async () => { await new Promise((resolve) => setTimeout(resolve, 400)); });
+assert(sectionNames().includes("Explore any topic"), "Search lists public topics under Explore any topic.");
+const topicRows = rows().filter((row) => row.querySelector(".vault-search-topic-title"));
+assert.deepEqual(topicRows.map((row) => row.querySelector(".vault-search-row-title")?.textContent), ["✦Explore “autophagy” with AI", "WAutophagy"]);
+await act(async () => { topicRows[1].click(); });
+assert.deepEqual(picked, ["wikipedia:Q288322:Autophagy"]);
+await act(async () => { topicRows[0].isConnected ? topicRows[0].click() : rows().find((row) => row.textContent?.includes("with AI"))!.click(); });
+assert.equal(picked[1], "ai:ai:autophagy:autophagy");
+globalThis.fetch = realFetch;
+checks.push("Explore any topic lists AI and Wikipedia topics and hands the picked one on");
+
 await act(async () => { root.unmount(); });
 console.log(JSON.stringify({ checks }));

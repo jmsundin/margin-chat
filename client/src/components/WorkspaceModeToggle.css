@@ -26,3 +26,8 @@
 @media (pointer: coarse) {
   .workspace-mode-option { width: 34px; height: 32px; }
 }
+/* In the Map's bar the bar's own button look must not cover the toggle: the open view (Map) stays lit, as everywhere else. */
+.graph-map-navigation .workspace-mode-control .workspace-mode-option { width: 28px; height: 28px; min-height: 0; padding: 0; border: 0; background: transparent; color: var(--muted); }
+.graph-map-navigation .workspace-mode-control .workspace-mode-option:hover { background: var(--button-surface); color: var(--ink); }
+.graph-map-navigation .workspace-mode-control .workspace-mode-option[aria-checked="true"] { background: var(--button-active-surface); color: var(--accent); }
+@media (pointer: coarse) { .graph-map-navigation .workspace-mode-control .workspace-mode-option { width: 34px; height: 32px; } }

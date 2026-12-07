@@ -77,3 +77,9 @@
 @media (max-width: 720px) {
   .vault-search-order { margin-left: 0; }
 }
+/* Explore any topic (from the Map's magnifier): AI is purple ✦, Wikipedia a dashed blue W, as on the Map. */
+.vault-search-topic-title { align-items: center; display: flex; gap: 8px; }
+.vault-search-topic-badge { align-items: center; border-radius: 50%; display: inline-flex; flex: 0 0 18px; font-size: 10px; font-weight: 700; height: 18px; justify-content: center; width: 18px; }
+.vault-search-topic-title.is-ai .vault-search-topic-badge { background: color-mix(in srgb, #a77bff 22%, transparent); color: color-mix(in srgb, #a77bff 80%, var(--ink)); }
+.vault-search-topic-title.is-ai { color: color-mix(in srgb, #a77bff 80%, var(--ink)); }
+.vault-search-topic-title.is-wikipedia .vault-search-topic-badge { border: 1px dashed color-mix(in srgb, #6a82e6 72%, var(--ink)); color: color-mix(in srgb, #6a82e6 72%, var(--ink)); }

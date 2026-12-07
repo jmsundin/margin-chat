@@ -19,7 +19,8 @@ import { useMapExploration } from "../lib/useMapExploration";
 import { MapExploredHistory, MapPreviewDetails, MapPreviewLayer, MapSearchLookFurther, looksLikeQuestion } from "./MapPreviews";
 import { getStandaloneNote } from "../lib/standaloneNotes";
 import TopicExplorer from "./TopicExplorer";
-import ExploreTopicSearch, { type TopicVia } from "./ExploreTopicSearch";
+import { type TopicVia } from "./ExploreTopicSearch";
+import MapSearchButton from "./MapSearchButton";
 import type { Conversation } from "../types";
 import { MapCourseEmpty, MapRoadmapCourse } from "./MapRoadmapCourse";
 import { draftingLabel, MapPathBar, MapPathLayer, MapPathStepStrip, MapPathPickBanner, MapPathPicker, MapPathsMenu, MapRoadmapFlags, type MapPathActions } from "./MapPaths";
@@ -27,7 +28,6 @@ import { getRoadmap } from "../lib/roadmap";
 import { buildMapPath, isPathDocument, withDraftPreview, listMapPaths, readActivePath, readPathLayout, rememberActivePath, rememberPathLayout } from "../lib/mapPaths";
 import type { MapSpotlight } from "../lib/mapSpotlight";
 import { readExploreLayout, readPublicLayout, writeExploreLayout, writePublicLayout, type ExploreLayout } from "../lib/exploreLibrary";
-import { readAroundLayout, writeAroundLayout, type AroundLayout } from "../lib/aroundRings";
 import { getCurrentDocumentText } from "../lib/documentSources";
 import { bestResultPerDocument, searchGraphSources } from "../lib/graphExploration";
 import AroundRings from "./AroundRings";
@@ -85,6 +85,10 @@ interface Props extends ConversationGraphViewProps {
   onCreateExploreDocument?: (args: { title: string; content: string; parentId?: string }) => string | null;
   /** The ✦ AI button beside "Explore any topic…": opens Ask AI with what was typed. */
   onOpenAskAI?: (query: string) => void;
+  /** Opens the app's full search (the sidebar's), from the Map's magnifier. */
+  onOpenSearch?: () => void;
+  /** A public topic picked in the full search: the Public space opens on it. */
+  topicRequest?: { topic: { id: string; label: string }; via: TopicVia; requestId: number } | null;
   /** Paths (roadmaps drawn on the map): making, changing and drafting them. */
   paths?: MapPathActions;
   /** Turn this roadmap on (a new requestId asks again). */
@@ -100,7 +104,7 @@ const errorMessage = (error: unknown, fallback: string) => error instanceof Erro
 const hostname = (url: string) => { try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return url; } };
 const editable = (target: EventTarget | null) => target instanceof HTMLElement && (target.isContentEditable || Boolean(target.closest("input, textarea, select, [contenteditable]:not([contenteditable='false'])")));
 
-export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSidebar, sidebarOpen, urlMapAIOptions, onSavePublicTopic, publicMapAccount, onCreateMapNote, onSetMapConnection, onRemoveMapNote, onUndoMapEdit, onDismissMapEdit, mapEditMessage, canUndoMapEdit, onAddChildNote, onExpandTopicWithAI, onCancelTopicExpansion, expandingTopicId, topicExpansionProgress, topicExpansionError, onDismissTopicExpansionError, onAddTopicConnections, onSavePrivateAnswer, onKeepExplored, onCreateExploreDocument, onOpenAskAI, paths: pathActions, pathRequest, onMoreFeatures, onShowAllRoadmaps, viewToggle, onShowPublicSpace, publicTopicRequest, ...personalProps }: Props) {
+export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSidebar, sidebarOpen, urlMapAIOptions, onSavePublicTopic, publicMapAccount, onCreateMapNote, onSetMapConnection, onRemoveMapNote, onUndoMapEdit, onDismissMapEdit, mapEditMessage, canUndoMapEdit, onAddChildNote, onExpandTopicWithAI, onCancelTopicExpansion, expandingTopicId, topicExpansionProgress, topicExpansionError, onDismissTopicExpansionError, onAddTopicConnections, onSavePrivateAnswer, onKeepExplored, onCreateExploreDocument, onOpenAskAI, onOpenSearch, topicRequest, paths: pathActions, pathRequest, onMoreFeatures, onShowAllRoadmaps, viewToggle, onShowPublicSpace, publicTopicRequest, ...personalProps }: Props) {
   const mapTools = useFeature("mapTools");
   const [sourcesFor, setSourcesFor] = useState<string | "add" | null>(null);
   const [addedTopicId, setAddedTopicId] = useState<string | null>(null);
@@ -133,6 +137,10 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
     openPublic({ id: publicTopicRequest.id });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [publicTopicRequest]);
+  useEffect(() => {
+    if (topicRequest) openPublicTopic(topicRequest.topic, topicRequest.via);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [topicRequest]);
   const showPublicRef = useRef(onShowPublicSpace);
   showPublicRef.current = onShowPublicSpace;
   useEffect(() => { if (isVisible && publicSpace) showPublicRef.current?.(); }, [isVisible, publicSpace]);
@@ -316,14 +324,6 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
   function choosePublicLayout(layout: ExploreLayout) { setPublicLayoutState(layout); writePublicLayout(layout); }
   const [publicMode, setPublicMode] = useState<"learn" | "explore">(readPublicMapMode);
   function choosePublicMode(mode: "learn" | "explore") { setPublicMode(mode); rememberPublicMapMode(mode); }
-  // Around one note: Rings (the note in the middle) or the Canvas. Follows the account too.
-  const [aroundLayout, setAroundLayoutState] = useState<AroundLayout>(readAroundLayout);
-  useEffect(() => {
-    const changed = (event: StorageEvent) => { if (event.key === null || event.key === "margin-chat:explore-around-layout") setAroundLayoutState(readAroundLayout()); };
-    window.addEventListener("storage", changed);
-    return () => window.removeEventListener("storage", changed);
-  }, []);
-  function chooseAroundLayout(layout: AroundLayout) { setAroundLayoutState(layout); writeAroundLayout(layout); setSidePane(null); }
   // Where Public's Tiles and Clusters start: Wikipedia, or a topic AI splits up. Follows the account too.
   // ("My notes" was a choice here before Wikipedia and AI moved under Public; it reads as Wikipedia now.)
   const [exploreSource, setExploreSourceState] = useState<ExploreSource>(readExploreSource);
@@ -663,7 +663,11 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
     if (layout !== "canvas") setActivePath(null);
     chooseExploreLayout(layout);
   }} />;
-  const learnLeading = <><span className="explore-leading-docked">{spaceSwitch}</span>{roadmapLayoutMenu}</>;
+  // The Map's one search opens the app's full search, where Explore any topic and Ask AI live too (Jon 12-07).
+  const searchButton = onOpenSearch ? <MapSearchButton onOpen={onOpenSearch} /> : null;
+  // On a phone beside a document the map's bar is hidden, so the course's own row carries the same controls.
+  const learnLeading = onOpenSearch ? <span className="explore-leading-docked">{spaceSwitch}{roadmapLayoutMenu}{searchButton}</span>
+    : <><span className="explore-leading-docked">{spaceSwitch}</span>{roadmapLayoutMenu}</>;
   const addActions = <>
     <button type="button" className="knowledge-map-explore-button" title="Explore any topic in a scratch map that stays out of your workspace"
       onClick={() => { setExploringFrom(undefined); setExploring(true); setSelectedPreview(null); setHistoryOpen(false); setSourcesFor(null); setConnectingId(null); }}>
@@ -750,9 +754,10 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
     {topicExpansionError ? <div className="map-workspace-notice is-error" role="alert"><span>{topicExpansionError.message}</span>{conversations[topicExpansionError.conversationId] ? <button type="button" disabled={Boolean(expandingTopicId)} onClick={() => onExpandTopicWithAI?.(topicExpansionError.conversationId)}>Retry AI expansion</button> : null}<button type="button" onClick={onDismissTopicExpansionError}>Dismiss</button></div> : null}
     <div className={`knowledge-map-panel${exploring || publicSpace ? " is-exploring" : ""}`} ref={panelRef}>
       {publicSpace && !exploring ? <PublicGraph leading={<>{sidebarToggle}{sidebarToggle ? viewToggle : null}{spaceSwitch}</>} onAskAI={onOpenAskAI} request={publicRequest}
+        trailing={onOpenSearch ? <><span className="public-graph-spacer" />{publicLayoutMenu}{searchButton}</> : undefined}
         layoutMenu={publicLayoutMenu} onShowGraph={() => choosePublicLayout("canvas")} mode={pathActions ? publicMode : "explore"} onModeChange={choosePublicMode}
         browse={publicLayout === "canvas" ? undefined : <ExplorePublic source={publicSource} layout={publicLayout} sourceMenu={renderPublicSourceMenu}
-          leading={<>{publicLayoutMenu}<ExploreTopicSearch canAsk={Boolean(publicActions.ask)} onAskAI={onOpenAskAI} onPick={(topic, via) => openPublicTopic(topic, via)} /></>}
+          leading={onOpenSearch ? undefined : publicLayoutMenu}
           onPlace={(place) => { publicPlace.current = place; }}
           actions={publicActions} reader={readerPane} />}
         reader={publicLayout === "canvas" ? readerPane : undefined} canExpandWithAI={Boolean(publicAccountId && publicMapAccount?.canAsk)} signedIn={Boolean(publicAccountId)} canHide={Boolean(publicAccountId && publicMapAccount?.isAdmin)}
@@ -813,8 +818,8 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
         toolbarLeading={<>{sidebarToggle}{sidebarToggle ? viewToggle : null}{spaceSwitch}</>}
         exploreLeading={spaceSwitch}
         onRoadmapLayout={pathActions ? () => chooseMapMode("learn") : undefined}
-        exploreSearch={<ExploreTopicSearch canAsk={Boolean(publicActions.ask)} onAskAI={onOpenAskAI} onPick={(topic, via) => openPublicTopic(topic, via)} />}
-        renderExploreOverlay={topicWalk ? (leading) => <AroundRings start={topicWalk} leading={leading} onAskAI={onOpenAskAI} titleOf={(id) => conversations[id]?.title?.trim() || "Untitled"}
+        onOpenSearch={onOpenSearch} toolbarLayout={mapMode === "learn" && pathActions ? roadmapLayoutMenu : undefined}
+        renderExploreOverlay={topicWalk ? (leading) => <AroundRings start={topicWalk} leading={leading} search={!onOpenSearch} onAskAI={onOpenAskAI} titleOf={(id) => conversations[id]?.title?.trim() || "Untitled"}
           textOf={(id) => conversations[id] ? getCurrentDocumentText(conversations[id]).slice(0, 20000) : ""}
           notesAbout={notesAbout} actions={publicActions} reader={readerPane}
           onSelect={(id) => { setSidePane(null); setTopicWalk(null); focusDocument(id); }} onExit={() => setTopicWalk(null)} /> : undefined}
@@ -823,12 +828,7 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
         // A roadmap lit on the map is the Canvas; another layout puts the roadmap away.
         exploreLayout={picking || activePath ? "canvas" : exploreLayout}
         onExploreLayoutChange={picking ? undefined : (layout) => { if (activePath && layout !== "canvas") setActivePath(null); if (layout !== "canvas" || !activePath) chooseExploreLayout(layout); }}
-        aroundLayout={aroundLayout} onAroundLayoutChange={chooseAroundLayout}
-        renderAround={({ centerId, neighbours, leading, select }) => <AroundRings center={{ id: centerId, title: conversations[centerId]?.title?.trim() || "Untitled" }}
-          neighbours={neighbours} titleOf={(id) => conversations[id]?.title?.trim() || "Untitled"}
-          textOf={(id) => conversations[id] ? getCurrentDocumentText(conversations[id]).slice(0, 20000) : ""}
-          notesAbout={notesAbout}
-          leading={leading} actions={publicActions} reader={readerPane} onAskAI={onOpenAskAI} onSelect={(id) => { setSidePane(null); select(id); }} />}
+        // Around a note is the Canvas's Around (Layout → Canvas → Show Around); the Rings layout is gone (Jon 12-07).
         // Roadmaps are reached from Tile view's Roadmaps tab and Learn; Learn's header names the roadmap on screen, as a menu.
         menuItems={menuActions} menuFooter={moreFeatures} scopeRequest={scopeRequest}
         focusRequest={personalProps.focusRequest ?? personalFocus}

@@ -39,7 +39,7 @@ type Camera = { x: number; y: number; k: number };
  * of actions: add it to your vault, expand it from Wikipedia, Wikidata or AI into the topics
  * around it, or read it. Nothing here is drawn on your own map.
  */
-export default function PublicGraph({ leading, layoutMenu, browse, onShowGraph, mode: wantedMode, onModeChange, onAskAI, request, reader, canExpandWithAI, signedIn, canHide = false, noteFor, onAddToVault, onOpenNote, onRead, trail, roadmaps }: {
+export default function PublicGraph({ leading, trailing, layoutMenu, browse, onShowGraph, mode: wantedMode, onModeChange, onAskAI, request, reader, canExpandWithAI, signedIn, canHide = false, noteFor, onAddToVault, onOpenNote, onRead, trail, roadmaps }: {
   /** The Map's Layout menu, beside the search as in My notes. On Canvas this graph is drawn. */
   layoutMenu?: ReactNode;
   /** Tiles or Clusters of public topics, drawn instead of this graph (with their own Layout menu and search). */
@@ -55,6 +55,8 @@ export default function PublicGraph({ leading, layoutMenu, browse, onShowGraph, 
    */
   roadmaps?: { onAddRoadmap: ((view: PublicRoadmapView, progress: Record<string, RoadmapStatus>) => { id: string } | { error: string }) | null };
   leading?: ReactNode;
+  /** Layout and the search magnifier, at the header's right end beside the space switch (Jon 12-07): no second row. */
+  trailing?: ReactNode;
   /** The ✦ AI button beside the search: opens Ask AI with what was typed, as in Explore. */
   onAskAI?: (query: string) => void;
   request?: PublicGraphOpenRequest | null;
@@ -345,10 +347,11 @@ export default function PublicGraph({ leading, layoutMenu, browse, onShowGraph, 
       <header className="public-graph-header">
         {leading}
         {roadmaps && !layoutMenu ? <MapModeSwitch mode={learning ? "learn" : "explore"} onChange={setMode} /> : null}
-        {learning || layoutMenu ? null : <PublicGraphSearch onPick={(wanted) => openRequest(wanted)} canExpandWithAI={canExpandWithAI} signedIn={signedIn} onAskAI={onAskAI} />}
+        {trailing}
+        {learning || layoutMenu || trailing ? null : <PublicGraphSearch onPick={(wanted) => openRequest(wanted)} canExpandWithAI={canExpandWithAI} signedIn={signedIn} onAskAI={onAskAI} />}
       </header>
       {/* The same second row as My notes: Layout, then the topic search and AI. */}
-      {layoutMenu && (learning || !browse) ? <div className="public-graph-bar">{layoutMenu}
+      {layoutMenu && !trailing && (learning || !browse) ? <div className="public-graph-bar">{layoutMenu}
         {learning ? null : <PublicGraphSearch onPick={(wanted) => openRequest(wanted)} canExpandWithAI={canExpandWithAI} signedIn={signedIn} onAskAI={onAskAI} />}</div> : null}
       {learning ? <PublicLearn activeId={activeRoadmap} onActive={setActiveRoadmap} refreshKey={roadmapsChanged}
         onPick={() => { setMode("explore"); setPicking([]); setActionsOpen(false); setNotice(null); onShowGraph?.(); }}
@@ -440,7 +443,7 @@ const clamp = (k: number) => Math.min(2.5, Math.max(0.3, k));
 function PublicGraphStart({ recent, busy, onOpen }: { recent: PublicGraphNode[] | null; busy: boolean; onOpen(id: string): void }) {
   return <div className="public-graph-start">
     <h2>Explore any public topic</h2>
-    <p>Search above, then tap a topic to grow it from Wikipedia, Wikidata or AI. What you open is shared with everyone exploring here, and nothing lands in your vault unless you add it.</p>
+    <p>Search (the magnifier at the top), then pick a topic to grow it from Wikipedia, Wikidata or AI. What you open is shared with everyone exploring here, and nothing lands in your vault unless you add it.</p>
     {recent?.length ? <>
       <h3>Explored lately</h3>
       <div className="public-graph-recent">
