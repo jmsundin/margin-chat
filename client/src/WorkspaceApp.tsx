@@ -6053,6 +6053,15 @@ function WorkspaceAppContent({
     setPublicTopicRequest((current) => ({ id: node.id, requestId: (current?.requestId ?? 0) + 1 }));
   }
 
+  /** A public topic picked in the full search (Explore any topic): the Map shows it in the Public space. */
+  const [mapTopicRequest, setMapTopicRequest] = useState<{ topic: { id: string; label: string }; via: "wikipedia" | "ai"; requestId: number } | null>(null);
+  function handleExploreTopic(topic: { id: string; label: string }, via: "wikipedia" | "ai") {
+    handleCloseSearch();
+    if (mainViewMode === "tiles") setMainViewMode("graph");
+    else if (mainViewMode === "chat" && shownSheet.mode === "page") handleToggleDocumentMap();
+    setMapTopicRequest((current) => ({ topic, via, requestId: (current?.requestId ?? 0) + 1 }));
+  }
+
   /** The public graph needs room: on an upright phone the document goes down to its peek, until a note is opened again. */
   function lowerSheetForPublicGraph() {
     if (sheetEdge !== "top" || shownSheet.mode !== "docked") return;
@@ -8016,6 +8025,8 @@ function WorkspaceAppContent({
                     onSavePublicTopic={handleSavePublicTopic}
                     onShowPublicSpace={showMapModal ? lowerSheetForPublicGraph : undefined}
                     publicTopicRequest={publicTopicRequest}
+                    topicRequest={mapTopicRequest}
+                    onOpenSearch={() => handleOpenSearch()}
                     onAddTopicConnections={handleAddTopicConnections}
                     onSavePrivateAnswer={handleSavePrivateAnswer}
                     onKeepExplored={handleKeepExplored}
@@ -8467,6 +8478,8 @@ function WorkspaceAppContent({
               setNoteChatFor(id);
               if (question) void handleAskAboutPage(id, question);
             } : undefined}
+            onExploreTopic={handleExploreTopic}
+            canExploreWithAI={user.role === "admin" || user.billing.hasAccess || user.apiKeys.hasAny}
             onOpenDocument={handleOpenVaultSearchDocument}
             onOpenPassage={handleOpenVaultSearchPassage}
             onQueryChange={setSearchQuery}

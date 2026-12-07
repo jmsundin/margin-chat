@@ -81,6 +81,7 @@ import { useMapLevelLabels, type MapLevelTarget } from "../lib/useMapLevelLabels
 import { buildLibrary, type ExploreLayout } from "../lib/exploreLibrary";
 import ExploreLibrary from "./ExploreLibrary";
 import { pickAroundNeighbours, type AroundLayout, type AroundNeighbour } from "../lib/aroundRings";
+import MapSearchButton from "./MapSearchButton";
 import ExploreLayoutMenu from "./ExploreLayoutMenu";
 import { MapZoomLadder, MapZoomTrail, type MapZoomCrumb } from "./MapZoomLevels";
 import { describeSpotlight, spotlightHeat, spotlightNeighbours, type MapSpotlight, type SpotlightHeat } from "../lib/mapSpotlight";
@@ -338,8 +339,10 @@ export interface ConversationGraphViewProps {
   toolbarLeading?: ReactNode;
   /** Shown before Explore's Layout menu, where the map's bar is hidden (beside a document on a phone or in a margin). */
   exploreLeading?: ReactNode;
-  /** "Explore any topic…", shown after the Layout menu in every layout (Around this note has its own). */
-  exploreSearch?: ReactNode;
+  /** The Map's one search: a magnifier that opens the app's full search (notes, public topics, Ask AI). Without it the bar keeps its own map search. */
+  onOpenSearch?: () => void;
+  /** The Layout menu to show in the bar when the map's own one is hidden (the Roadmap layout). */
+  toolbarLayout?: ReactNode;
   /** A topic being explored from that search: drawn in place of the layout, after the Layout menu, until it is closed. */
   renderExploreOverlay?: (leading: ReactNode) => ReactNode;
   toolbarTrailing?: ReactNode;
@@ -1273,7 +1276,8 @@ function GraphGroupRegion({
 export default function ConversationGraphView({
   toolbarLeading,
   exploreLeading,
-  exploreSearch,
+  onOpenSearch,
+  toolbarLayout,
   renderExploreOverlay,
   toolbarTrailing,
   menuItems,
@@ -1988,8 +1992,11 @@ export default function ConversationGraphView({
         if (scope.kind === "focus") chooseScope("all");
         onExploreLayoutChange(layout);
       }} /> : null;
-  const layoutMenu = layoutMenuOnly && exploreLeading ? <><span className="explore-leading-docked">{exploreLeading}</span>{layoutMenuOnly}</> : layoutMenuOnly;
-  const exploreBar = layoutMenu && exploreSearch ? <>{layoutMenu}{exploreSearch}</> : layoutMenu;
+  const searchButton = onOpenSearch ? <MapSearchButton onOpen={onOpenSearch} /> : null;
+  // Layout and search sit in the map's bar beside ⋯ (Jon 12-07). Where that bar is hidden (beside a document on a
+  // phone or in a margin) they ride in the layout's own row instead, so every layout keeps the same controls.
+  const layoutMenu = layoutMenuOnly ? <span className="explore-leading-docked">{exploreLeading}{layoutMenuOnly}{searchButton}</span> : null;
+  const exploreBar = layoutMenu;
   const libraryRoot = useMemo(() => libraryActive ? buildLibrary({ themes: canvasThemeBoxes, boxes: canvasGroupBoxes, blockNames, summaries: levelSummaries,
     titleOf: (id) => conversations[id]?.title?.trim() || "Untitled" }) : null,
   [libraryActive, canvasThemeBoxes, canvasGroupBoxes, blockNames, levelSummaries, conversations]);
@@ -4558,7 +4565,7 @@ export default function ConversationGraphView({
     <section ref={sectionRef} className="conversation-graph graph-map-exploration semantic-map" aria-label="Conversation graph" data-view-mode={viewMode} data-content-lens={navigation.state.contentLens} data-map-scale={mapScale} data-map-presentation={documentsOnly ? "documents" : navigation.state.overviewPresentation} data-focused-node-id={focusedNodeId ?? undefined} data-has-selection={Boolean(selectedConversation)}>
       <div className={`graph-map-navigation${toolbarLeading ? " has-workspace-controls" : ""}`} role="toolbar" aria-label="Map exploration">
         {toolbarLeading}
-        <div className={`graph-map-search${searchOpen || query ? " is-open" : ""}`} ref={searchRef} onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setSearchOpen(false); }}>
+        {onOpenSearch ? null : <div className={`graph-map-search${searchOpen || query ? " is-open" : ""}`} ref={searchRef} onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setSearchOpen(false); }}>
           <input type="search" ref={searchInputRef} aria-label="Search this map" placeholder={searchPlaceholder} value={query}
             onFocus={() => setSearchOpen(true)} onChange={(event) => { navigation.update({ query: event.target.value }); setSearchOpen(true); }}
             onKeyDown={(event) => {
@@ -4577,12 +4584,14 @@ export default function ConversationGraphView({
             {renderSearchFallback && deferredQuery === query ? renderSearchFallback(query.trim(), () => setSearchOpen(false), matchedConversationIds(sourceItems)) : null}
             <button type="button" onClick={openExplorer}>View all results · {sourceItems.length}</button>
           </div> : null}
-        </div>
+        </div>}
         {scopeHidden || libraryActive || layoutMenuOnly ? null : <><MapScopeSwitch value={scopeChoice} onChange={chooseScope} />
         <span className="graph-map-scope-count" title={scopeLabel}>{scopedIds.size} note{scopedIds.size === 1 ? "" : "s"}</span></>}
         {/* Read out where the map is; the switch and the count show it on screen. */}
         <span className="graph-map-scope public-map-visually-hidden" aria-live="polite">{focusedTerritory ? `${focusedTerritory.label} · ${focusedTerritory.nodes.length} sources` : `${scopeLabel} · ${scopedIds.size} of ${Object.keys(conversations).length} sources`}</span>
         <span className="graph-map-bar-spacer" />
+        {toolbarLayout ?? layoutMenuOnly}
+        {searchButton}
         {toolbarTrailing}
         <DismissibleDetails className="graph-map-view-options" onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); event.currentTarget.open = false; event.currentTarget.querySelector<HTMLElement>("summary")?.focus(); } }}>
           <summary aria-label="Map options" title={mapTools ? "Map options: grouping, filter, explore, history, add, layout" : "Map options: filter and layout"}><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.6" /><circle cx="12" cy="12" r="1.6" /><circle cx="19" cy="12" r="1.6" /></svg>{secondaryViewLabel ? <span className="graph-map-view-options-active">{secondaryViewLabel}</span> : null}
@@ -4724,9 +4733,8 @@ export default function ConversationGraphView({
               links={documentConnections} selectedId={selectedConversationId} leading={exploreBar} sourceMenu={exploreSourceMenu} onOpenNote={selectConversation} />
             // On the Canvas the Layout menu and the topic search float in the top left corner rather than taking a row.
             // It keeps the same pieces as Tiles and Clusters: where Explore starts, and how many notes are on screen.
-            : exploreBar ? <div className="explore-layout-float" data-graph-ui="true">{exploreBar}
-              {exploreSourceMenu ? exploreSourceMenu(() => chooseScope("all")) : null}
-              <small className="explore-layout-bar-count" title={scopeLabel}>{scopedIds.size} note{scopedIds.size === 1 ? "" : "s"}</small></div> : null}
+            : exploreBar ? <div className={`explore-layout-float${exploreSourceMenu ? "" : " is-docked-only"}`} data-graph-ui="true">{exploreBar}
+              {exploreSourceMenu ? exploreSourceMenu(() => chooseScope("all")) : null}</div> : null}
           {panelView ? <div className="graph-mode-panel" data-graph-ui="true">
             {viewMode === "evidence" || navigation.state.contentLens === "concepts" ? <>
               <GraphEvidenceView concepts={concepts} conversations={conversations}

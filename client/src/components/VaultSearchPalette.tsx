@@ -12,12 +12,15 @@ import { prepareSearchSources } from "../lib/searchExploration";
 import type { Conversation } from "../types";
 import MarkdownLivePreview from "./MarkdownLivePreview";
 import { matchFeatures, setFeature, useFeatures, type FeatureInfo } from "../lib/features";
+import type { PublicTopic } from "../lib/publicKnowledge";
+import { searchWikipediaTopics } from "../lib/wikipedia";
+import { aiTopic, type TopicVia } from "./ExploreTopicSearch";
 import "./VaultSearchPalette.css";
 
 export type VaultSearchOpenMode = "here" | "beside";
 type Entry = { kind: "document"; hit: VaultSearchDocumentHit } | { kind: "passage"; hit: VaultSearchPassageHit } | { kind: "answer"; hit: { key: string } }
   | { kind: "feature"; hit: { key: string; feature: FeatureInfo } } | { kind: "create"; hit: { key: string; title: string } }
-  | { kind: "ask"; hit: { key: string } };
+  | { kind: "ask"; hit: { key: string } } | { kind: "topic"; hit: { key: string; topic: PublicTopic; via: TopicVia } };
 const ANSWER_ENTRY: Entry = { kind: "answer", hit: { key: "answer:vault" } };
 const ASK_ENTRY: Entry = { kind: "ask", hit: { key: "ask:document" } };
 
@@ -121,7 +124,7 @@ const isMac = () => typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(n
  * Cmd+O (variant "switcher"): titles only, like a quick switcher. When no title matches, Enter creates
  * a document with the typed title; Shift+Enter always does.
  */
-export default function VaultSearchPalette({ isOpen, variant = "search", onClose: closePalette, query: savedQuery, onQueryChange, provider, conversations, currentConversationId, currentFamilyTitle, openingPath, onOpenDocument, onOpenPassage, onCreateDocument, onExplore: exploreHandler, onKeepOpen: keepOpenHandler, onAnswer: answerHandler, onShowOnMap: showOnMapHandler, askTitle, onAskAboutDocument: askHandler }: {
+export default function VaultSearchPalette({ isOpen, variant = "search", onClose: closePalette, query: savedQuery, onQueryChange, provider, conversations, currentConversationId, currentFamilyTitle, openingPath, onOpenDocument, onOpenPassage, onCreateDocument, onExplore: exploreHandler, onKeepOpen: keepOpenHandler, onAnswer: answerHandler, onShowOnMap: showOnMapHandler, askTitle, onAskAboutDocument: askHandler, onExploreTopic: exploreTopicHandler, canExploreWithAI = false }: {
   isOpen: boolean;
   variant?: "search" | "switcher";
   onClose: () => void;
@@ -148,6 +151,10 @@ export default function VaultSearchPalette({ isOpen, variant = "search", onClose
   askTitle?: string;
   /** Opens Ask AI about the document on screen, asking what was typed (nothing when the box is empty). */
   onAskAboutDocument?: (question: string) => void;
+  /** Explore any public topic: Wikipedia articles and AI sub-topics, which open in the Map's Public space. */
+  onExploreTopic?: (topic: PublicTopic, via: TopicVia) => void;
+  /** Exploring a topic with AI needs a membership with AI turned on. */
+  canExploreWithAI?: boolean;
 }) {
   // What is typed stays here, so a keystroke redraws only the search box and not
   // the whole workspace; the workspace hears the query when search closes or hands off.
@@ -158,6 +165,7 @@ export default function VaultSearchPalette({ isOpen, variant = "search", onClose
   const onAnswer = switcher ? undefined : answerHandler;
   const onShowOnMap = switcher ? undefined : showOnMapHandler;
   const onAskAboutDocument = switcher ? undefined : askHandler;
+  const onExploreTopic = switcher ? undefined : exploreTopicHandler;
   const [query, setQuery] = useState(savedQuery);
   const [pendingEnter, setPendingEnter] = useState<{ mode: VaultSearchOpenMode; until: number } | null>(null);
   const [shownSavedQuery, setShownSavedQuery] = useState(savedQuery);
@@ -187,6 +195,18 @@ export default function VaultSearchPalette({ isOpen, variant = "search", onClose
   const id = useId();
   const mod = isMac() ? "⌘" : "Ctrl";
 
+  // Public topics: Wikipedia articles matching what was typed (free), and AI's sub-topics (uses AI credit, so it waits for Enter or a click).
+  const [wikiTopics, setWikiTopics] = useState<{ query: string; topics: PublicTopic[] } | null>(null);
+  const topicQuery = onExploreTopic && isOpen ? searchedQuery.trim() : "";
+  useEffect(() => {
+    if (topicQuery.length < 2) { setWikiTopics(null); return; }
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      searchWikipediaTopics(topicQuery, controller.signal).then((topics) => { if (!controller.signal.aborted) setWikiTopics({ query: topicQuery, topics: topics.slice(0, 4) }); },
+        () => { if (!controller.signal.aborted) setWikiTopics({ query: topicQuery, topics: [] }); });
+    }, 250);
+    return () => { controller.abort(); window.clearTimeout(timer); };
+  }, [topicQuery]);
   const results = useVaultSearchResults(provider, { query: searchedQuery, scope, currentConversationId, sort, matchCase }, isOpen);
   useEffect(() => { setPassageLimit(PASSAGE_PAGE); setDocumentLimit(PASSAGE_PAGE); setSelectedKey(null); }, [searchedQuery, scope, sort, matchCase]);
   // Reads the vault's documents while the box waits for the first letter, in short idle slices.
@@ -239,6 +259,11 @@ export default function VaultSearchPalette({ isOpen, variant = "search", onClose
   const shownDocuments = documents.slice(0, documentLimit);
   const shownFiles = files.slice(0, passageLimit);
   const typedTitle = newDocumentTitle(query);
+  const typedTopic = query.trim();
+  const topicEntries: Entry[] = onExploreTopic && typedTopic.length >= 2 ? [
+    ...(canExploreWithAI ? [{ kind: "topic" as const, hit: { key: "topic:ai", topic: aiTopic(typedTopic), via: "ai" as const } }] : []),
+    ...(wikiTopics?.query === typedTopic ? wikiTopics.topics : []).map((topic) => ({ kind: "topic" as const, hit: { key: `topic:w:${topic.id}`, topic, via: "wikipedia" as const } })),
+  ] : [];
   const createEntry: Entry | null = switcher && onCreateDocument && typedTitle && !documents.some((hit) => sameTitle(hit.title, typedTitle))
     ? { kind: "create", hit: { key: "create:document", title: typedTitle } } : null;
   // Nothing by that title: Enter makes it. Titles that only contain the words still come first.
@@ -252,6 +277,7 @@ export default function VaultSearchPalette({ isOpen, variant = "search", onClose
     ...(featuresEarly ? featureEntries : []),
     ...(canAsk && !askFirst ? [ASK_ENTRY] : []),
     ...(canAnswer && !answerFirst ? [ANSWER_ENTRY] : []),
+    ...topicEntries,
     ...shownDocuments.map((hit) => ({ kind: "document" as const, hit })),
     ...shownFiles.flatMap((file): Entry[] => [{ kind: "document", hit: file }, ...file.lines.map((hit) => ({ kind: "passage" as const, hit }))]),
     ...(featuresEarly ? [] : featureEntries),
@@ -297,6 +323,7 @@ export default function VaultSearchPalette({ isOpen, variant = "search", onClose
     if (entry.kind === "create") { create(entry.hit.title); return; }
     if (entry.kind === "answer") { onAnswer?.(query.trim()); return; }
     if (entry.kind === "ask") { setQuery(""); if (savedQuery) onQueryChange(""); onAskAboutDocument?.(query.trim()); return; }
+    if (entry.kind === "topic") { keepQuery(); onExploreTopic?.(entry.hit.topic, entry.hit.via); return; }
     if (entry.kind === "feature") { setFeature(entry.hit.feature.id, !features[entry.hit.feature.id]); return; }
     if (entry.kind === "document") onOpenDocument(entry.hit, mode);
     else onOpenPassage(entry.hit, mode);
@@ -373,6 +400,16 @@ export default function VaultSearchPalette({ isOpen, variant = "search", onClose
         <h3>{askTitle || "This document"}</h3>
         {searching ? <p className="vault-search-meta">{query.trim()}</p> : null}
         <p className="vault-search-preview-text">{searching ? "Asks AI this about the document you're reading, in a chat beside it." : "Opens a chat beside the document you're reading, about the whole of it."} Uses your AI allowance.</p>
+      </>;
+    }
+    if (selected.kind === "topic") {
+      const { topic, via } = selected.hit;
+      return <>
+        <p className="vault-search-preview-crumb">{via === "ai" ? "Explore with AI" : "Wikipedia"}</p>
+        <h3>{topic.label}</h3>
+        {topic.description ? <p className="vault-search-meta">{topic.description}</p> : null}
+        <p className="vault-search-preview-text">{via === "ai" ? "AI splits this topic into sub-topics on the Map's Public space; each one opens further. Uses your AI allowance."
+          : "Opens this article as a topic on the Map's Public space, with the topics it links to around it. Free."}</p>
       </>;
     }
     if (selected.kind === "feature") {
@@ -495,6 +532,12 @@ export default function VaultSearchPalette({ isOpen, variant = "search", onClose
               <span className="vault-search-row-title vault-search-answer-title"><span aria-hidden="true">✦</span> Answer from my vault</span>
               <span className="vault-search-meta">A short answer that cites your documents</span>
             </>) : null}
+            {topicEntries.length ? <li className="vault-search-section" role="presentation" title="Public topics open on the Map's Public space"><span>Explore any topic</span><span/></li> : null}
+            {topicEntries.map((entry) => entry.kind === "topic" ? row(entry, <>
+              <span className={`vault-search-row-title vault-search-topic-title is-${entry.hit.via}`}><span className="vault-search-topic-badge" aria-hidden="true">{entry.hit.via === "ai" ? "✦" : "W"}</span>
+                {entry.hit.via === "ai" ? <>Explore “{entry.hit.topic.label}” with AI</> : entry.hit.topic.label}</span>
+              <span className="vault-search-meta">{entry.hit.via === "ai" ? "Sub-topics from AI on the Public map · uses AI credit" : entry.hit.topic.description || "Wikipedia article"}</span>
+            </>) : null)}
             {documents.length ? <li className="vault-search-section" role="presentation"><span>{searching ? "Titles" : "Recent"}</span><span>{searching ? documents.length : ""}</span></li> : null}
             {shownDocuments.map((hit) => row({ kind: "document", hit }, <>
               <span className="vault-search-row-title">{highlight(hit.title, searchedQuery, { title: true, matchCase })}{hit.target.kind === "cloud" ? <span className="vault-search-cloud">{openingPath === hit.target.path ? "Opening…" : "In cloud"}</span> : null}</span>
@@ -535,6 +578,8 @@ export default function VaultSearchPalette({ isOpen, variant = "search", onClose
             <button className="vault-search-primary" onClick={() => open(selected, "here")} type="button">Create <kbd>↵</kbd></button>
           </div> : selected?.kind === "ask" ? <div className="vault-search-actions">
             <button className="vault-search-primary" onClick={() => open(selected, "here")} type="button">{searching ? "Ask" : "Open the chat"} <kbd>↵</kbd></button>
+          </div> : selected?.kind === "topic" ? <div className="vault-search-actions">
+            <button className="vault-search-primary" onClick={() => open(selected, "here")} type="button">{selected.hit.via === "ai" ? "Explore with AI" : "Explore on the map"} <kbd>↵</kbd></button>
           </div> : selected?.kind === "answer" ? <div className="vault-search-actions">
             <button className="vault-search-primary" onClick={() => open(selected, "here")} type="button">Answer <kbd>↵</kbd></button>
           </div> : selected ? <div className="vault-search-actions">

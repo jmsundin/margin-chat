@@ -313,7 +313,7 @@ export const HELP_GUIDES: HelpGuide[] = [
     title: "Explore topics beyond your notes",
     summary: "Walk through Wikipedia's topics on the map, read details written by AI, and keep what you find as a note.",
     steps: [
-      { title: "Open Wikipedia on the map", body: "Open the map and switch its source to Wikipedia." },
+      { title: "Search any topic", body: "On the map, click the **magnifier** (or press **⌘K**) and type a topic. Under **Explore any topic**, pick a Wikipedia article, or **Explore with AI** for sub-topics. It opens on the map's **Public** space." },
       { title: "Walk into a topic", body: "Tap a topic to see what sits under it." },
       { title: "Keep what you find", body: "Save a topic and it becomes a note in your vault, with its source." },
     ],

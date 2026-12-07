@@ -320,3 +320,17 @@
 .explore-layout-canvas-options { display: flex; align-items: center; gap: 8px; margin: 2px 8px 6px 36px; color: var(--muted); font-size: 12px; }
 .explore-layout-menu .explore-layout-canvas-options button { display: inline-flex; width: auto; padding: 3px 10px; }
 .explore-layout-bar-count { flex: 0 0 auto; color: var(--muted); font-size: 12px; white-space: nowrap; }
+/* The Map's one search (thread "Unify Map controls and roadmap layout"): a magnifier beside Layout and ⋯ that opens the full search. */
+.map-search-button { display: grid; place-items: center; flex: 0 0 34px; width: 34px; height: 34px; padding: 0; border: 1px solid var(--line); border-radius: 7px; background: var(--panel-bg); color: var(--muted); cursor: pointer; }
+.map-search-button svg { width: 17px; height: 17px; }
+.map-search-button:hover { color: var(--ink); border-color: var(--line-strong); }
+.map-search-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (pointer: coarse) { .map-search-button { flex-basis: 40px; width: 40px; height: 40px; } }
+/* On the Canvas the float row is only for a phone, where the map's bar is hidden. */
+.explore-layout-float.is-docked-only { display: none; }
+.workspace-view.is-docked.is-narrow .explore-layout-float.is-docked-only { display: flex; }
+@media (max-width: 900px) { .workspace-view.is-docked .explore-layout-float.is-docked-only { display: flex; } }
+.explore-around-bar.is-docked-only { display: none; }
+.workspace-view.is-docked.is-narrow .explore-around-bar.is-docked-only { display: flex; }
+@media (max-width: 900px) { .workspace-view.is-docked .explore-around-bar.is-docked-only { display: flex; } }
+.explore-library-crumbs .map-search-button, .explore-layout-float .map-search-button { border: 1px solid var(--line); background: var(--panel-bg); color: var(--muted); }
