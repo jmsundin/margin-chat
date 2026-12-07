@@ -157,10 +157,10 @@ const LINKS_PER_PLACE = 2;
 const MAX_LINKS = 60;
 
 /**
- * Topics whose notes link to each other, strongest first: each topic keeps its few strongest
+ * Topics (or clusters) whose notes link to each other, strongest first: each topic keeps its few strongest
  * links, and the map keeps at most a few dozen.
  */
-export function canvasPlaceLinks(boxes: CanvasGroupBox[], connections: { sourceId: string; targetId: string }[]): CanvasDotLink[] {
+export function canvasPlaceLinks(boxes: Array<Pick<CanvasGroupBox, "id" | "conversationIds">>, connections: { sourceId: string; targetId: string }[]): CanvasDotLink[] {
   const boxOf = new Map<string, string>();
   for (const box of boxes) for (const id of box.conversationIds) if (!boxOf.has(id)) boxOf.set(id, box.id);
   const counts = new Map<string, CanvasDotLink>();

@@ -459,3 +459,23 @@
 /* A theme's name sits at its middle at its own width, rather than squeezed into the theme's tile word by word. */
 .canvas-group-boxes.is-dotted.is-themes-closed .canvas-theme-name { inset: auto; left: 50%; top: 50%; width: max-content; max-width: 9em; padding: 2px 4px; transform: translate(-50%, -50%); }
 .canvas-group-boxes.is-dotted.is-themes-closed .canvas-theme-box.is-narrow .canvas-theme-name { left: 50%; max-width: 9em; padding: 2px 4px; }
+
+/* Canvas below Topics: documents gather into clusters (a parent in the middle, its children around it).
+   A curve joins each document to its parent; boxes give way to open ground, and each cluster glows softly. */
+.canvas-cluster-spoke { fill: none; stroke: color-mix(in srgb, var(--group-color, var(--accent)) 70%, var(--ink)); stroke-opacity: .5; stroke-width: 1.75px; stroke-linecap: round; pointer-events: none; }
+.canvas-cluster-spoke[data-relation-faded], .canvas-cluster-spoke[data-lens-dimmed] { stroke-opacity: .12; }
+.canvas-group-boxes.is-level-blocks .canvas-group-box, .canvas-group-boxes.is-level-notes .canvas-group-box, .canvas-group-boxes.is-level-previews .canvas-group-box,
+.canvas-group-boxes.is-level-blocks .canvas-theme-box, .canvas-group-boxes.is-level-notes .canvas-theme-box, .canvas-group-boxes.is-level-previews .canvas-theme-box { border-color: transparent; background: transparent; }
+.canvas-group-boxes:is(.is-level-blocks, .is-level-notes, .is-level-previews) :is(.canvas-group-box-name, .canvas-theme-name) { border-color: transparent; background: transparent; text-shadow: 0 0 4px var(--graph-canvas-bg, var(--bg-deep)), 0 0 10px var(--graph-canvas-bg, var(--bg-deep)); }
+.canvas-group-boxes:is(.is-level-blocks, .is-level-notes, .is-level-previews) .canvas-group-box-name { font-size: 15px; }
+.canvas-group-boxes:is(.is-level-blocks, .is-level-notes, .is-level-previews) .canvas-group-box-name strong { font-weight: 650; }
+.canvas-group-boxes.canvas-group-boxes:is(.is-level-blocks, .is-level-notes, .is-level-previews) .canvas-block { box-shadow: none; border-radius: 50%;
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--group-color) 16%, transparent), color-mix(in srgb, var(--group-color) 5%, transparent) 60%, transparent); }
+.canvas-group-boxes.is-level-blocks .canvas-block-name { height: 20px; font-size: 14px; font-weight: 700; line-height: 20px; }
+/* At Blocks the light behind each cluster is drawn by the dot field (brighter when tighter), so the block itself is bare. */
+.canvas-group-boxes.canvas-group-boxes.is-level-blocks .canvas-block { background: none; }
+/* At Blocks, each cluster speaks through its name: note titles wait for Notes, or a point. */
+.conversation-graph-viewport[data-canvas-level="blocks"] .conversation-graph-node.is-dot:not(:hover, :focus-visible, .is-selected) .conversation-graph-node-head > strong { visibility: hidden; }
+/* Blocks shows each cluster as one thing: small dim dots, no note-to-note lines (cluster curves come from the dot field). */
+.conversation-graph-viewport[data-canvas-level="blocks"] .conversation-graph-node.is-dot:not(:hover, :focus-visible, .is-selected) .conversation-graph-node-dot { transform: scale(.6); opacity: .6; }
+.conversation-graph-viewport[data-canvas-level="blocks"] .conversation-graph-edges { display: none; }

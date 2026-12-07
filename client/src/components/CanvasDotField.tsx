@@ -98,7 +98,10 @@ export default function CanvasDotField({ dots, places, colorOf, tightness, links
         if (!a || !b) continue;
         const curve = placeCurve(a, b);
         if (!onScreen(curve.x1, curve.y1, width) && !onScreen(curve.x2, curve.y2, width)) continue;
-        context.strokeStyle = "rgba(160,150,235,0.3)";
+        // A curve to a far place fades, so a few long links don't slash across the whole screen.
+        const span = Math.hypot(curve.x2 - curve.x1, curve.y2 - curve.y1), reach = Math.max(width, height) * 0.45;
+        const alpha = span <= reach ? 0.3 : Math.max(0.06, 0.3 * reach / span);
+        context.strokeStyle = `rgba(160,150,235,${alpha.toFixed(3)})`;
         context.lineWidth = Math.min(6, 1 + Math.log2(1 + link.count) * 1.1);
         context.beginPath(); context.moveTo(curve.x1, curve.y1); context.quadraticCurveTo(curve.cx, curve.cy, curve.x2, curve.y2); context.stroke();
       }
