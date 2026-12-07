@@ -4590,8 +4590,9 @@ export default function ConversationGraphView({
         {/* Read out where the map is; the switch and the count show it on screen. */}
         <span className="graph-map-scope public-map-visually-hidden" aria-live="polite">{focusedTerritory ? `${focusedTerritory.label} · ${focusedTerritory.nodes.length} sources` : `${scopeLabel} · ${scopedIds.size} of ${Object.keys(conversations).length} sources`}</span>
         <span className="graph-map-bar-spacer" />
+        {/* On the Canvas the count of notes on screen sits beside Layout; Tiles and Clusters show it in their own path. */}
+        {layoutMenuOnly && !libraryActive && !(ringsActive && scope.kind === "focus") ? <small className="explore-layout-bar-count" title={scopeLabel}>{scopedIds.size} note{scopedIds.size === 1 ? "" : "s"}</small> : null}
         {toolbarLayout ?? layoutMenuOnly}
-        {searchButton}
         {toolbarTrailing}
         <DismissibleDetails className="graph-map-view-options" onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); event.currentTarget.open = false; event.currentTarget.querySelector<HTMLElement>("summary")?.focus(); } }}>
           <summary aria-label="Map options" title={mapTools ? "Map options: grouping, filter, explore, history, add, layout" : "Map options: filter and layout"}><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.6" /><circle cx="12" cy="12" r="1.6" /><circle cx="19" cy="12" r="1.6" /></svg>{secondaryViewLabel ? <span className="graph-map-view-options-active">{secondaryViewLabel}</span> : null}
@@ -4667,6 +4668,8 @@ export default function ConversationGraphView({
             {menuFooter}
           </div>
         </DismissibleDetails>
+        {/* Search is the bar's last icon (Jon 12-07). */}
+        {searchButton}
       </div>
       {lensOpen && !panelView ? <MapLensBar lens={lens} onChange={setLens} ids={lensIds} matched={lensMatches} conversations={conversations} groups={groups}
         saved={savedLenses} onFitMatches={fitLensMatches}
