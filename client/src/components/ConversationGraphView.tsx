@@ -83,7 +83,7 @@ import ExploreLibrary from "./ExploreLibrary";
 import { pickAroundNeighbours, type AroundLayout, type AroundNeighbour } from "../lib/aroundRings";
 import MapSearchButton from "./MapSearchButton";
 import ExploreLayoutMenu from "./ExploreLayoutMenu";
-import { MapZoomLadder, MapZoomTrail, type MapZoomCrumb } from "./MapZoomLevels";
+import { MapZoomTrail, type MapZoomCrumb } from "./MapZoomLevels";
 import { describeSpotlight, spotlightHeat, spotlightNeighbours, type MapSpotlight, type SpotlightHeat } from "../lib/mapSpotlight";
 import { countConnections, EMPTY_MAP_LENS, matchMapLens, newLensFilter, readMapLens, type MapLens, type SavedMapLens } from "../lib/mapLens";
 import { mapColoring, MAP_COLOR_BY_OPTIONS, readMapColorBy, type MapColorBy } from "../lib/mapColorBy";
@@ -4448,7 +4448,8 @@ export default function ConversationGraphView({
   // Circles keep their titles until they hide, so their signposts wait until then too.
   const landmarks = mapOverlaysShown && landmarkPool.length && typicalCardWidth * viewport.scale < (drawsDots ? CANVAS_TITLE_MIN_WIDTH : LANDMARK_CARD_WIDTH)
     ? placeLandmarks(landmarkPool, viewport, viewportSize) : [];
-  // The zoom ladder and the trail of what the middle of the map is in: theme, topic, block.
+  // The levels this map has, for the trail of what the middle of the map is in: theme, topic, block. Zooming the map itself
+  // moves between levels; there is no separate control for them (Jon, 2026-12-07).
   const zoomLevels = zoomLevel && zoomScales && mapOverlaysShown && viewportSize.width ? reachableMapZoomLevels(zoomScales,
     Math.min((viewportSize.width - 56) / Math.max(1, Math.max(...canvasGroupBoxes.map((box) => box.x + box.width)) - Math.min(...canvasGroupBoxes.map((box) => box.x))),
       (viewportSize.height - 130) / Math.max(1, Math.max(...canvasGroupBoxes.map((box) => box.y + box.height)) - Math.min(...canvasGroupBoxes.map((box) => box.y)))),
@@ -5103,7 +5104,6 @@ export default function ConversationGraphView({
             title={(id) => conversations[id]?.title || "Untitled"} onOpen={openSignpost} /> : null}
           {coloring && mapOverlaysShown ? <MapColorLegend coloring={coloring} colorBy={colorBy} onColorBy={setColorBy}
             onFilter={(item) => { if (!item.filter) return; setLens({ filters: [...lens.filters, { ...item.filter, id: newLensFilter(item.filter.kind).id }] }); setLensOpen(true); }} /> : null}
-          {zoomLevel && zoomLevels.length > 1 ? <MapZoomLadder levels={zoomLevels} level={zoomLevels.includes(zoomLevel) ? zoomLevel : zoomLevels[0]} onPick={(level) => zoomToLevel(level)} /> : null}
           {zoomTrail.length > 1 ? <MapZoomTrail crumbs={zoomTrail} summary={zoomTrailSummary} /> : null}
           <MapHelp id={keyboardHintId}>
             <span>{isMultiSelectActive
