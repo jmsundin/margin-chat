@@ -1,9 +1,13 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { fitCircle, useCirclesCamera, useSize } from "./exploreCamera";
 import { getDocumentPreview } from "../lib/documentSources";
 import { groupLinks, layRooms, libraryPath, packLibrary, type ExploreLayout, type LibrarySection, type PackedCircle } from "../lib/exploreLibrary";
 import type { Conversation } from "../types";
+import type { DocumentSimilarity } from "../lib/similarityBlocks";
 import "./ExploreLibrary.css";
+
+// three.js is big, so 3D loads only when someone picks it.
+const ExploreSpace = lazy(() => import("./ExploreSpace"));
 
 /**
  * Explore's library layouts: the vault as sections inside sections, to browse without a query.
@@ -11,12 +15,14 @@ import "./ExploreLibrary.css";
  * the sections inside as you zoom. Both share one path, shown as breadcrumbs, so switching layout
  * keeps your place.
  */
-export default function ExploreLibrary({ root, layout, conversations, links, selectedId, leading, sourceMenu, onOpenNote }: {
+export default function ExploreLibrary({ root, layout, conversations, links, selectedId, similarity, leading, sourceMenu, onOpenNote }: {
   root: LibrarySection;
   layout: Exclude<ExploreLayout, "canvas">;
   conversations: Record<string, Conversation>;
   links: Array<{ sourceId: string; targetId: string }>;
   selectedId?: string | null;
+  /** How alike two notes are, for placing places by meaning in 3D. */
+  similarity?: DocumentSimilarity;
   /** Controls before the breadcrumbs, such as the Layout menu. */
   leading?: ReactNode;
   /** Where Explore starts, as a menu that stands in for the first crumb. */
@@ -46,6 +52,10 @@ export default function ExploreLibrary({ root, layout, conversations, links, sel
         onEnter={(id) => goTo([...pathIds.slice(0, path.length - 1), id])}
         onSibling={(id) => goTo([...pathIds.slice(0, path.length - 2), id])}
         onOpenNote={onOpenNote} />
+      : layout === "space" ? <Suspense fallback={<p className="explore-library-empty">Loading 3D…</p>}>
+        <ExploreSpace root={root} target={here} flyRequest={flyRequest} links={links} titleOf={titleOf} selectedId={selectedId} similarity={similarity}
+          onFollow={follow} onOpenNote={onOpenNote} />
+      </Suspense>
       : <ExploreClusters root={root} target={here} flyRequest={flyRequest} links={links} titleOf={titleOf} selectedId={selectedId}
         onFollow={follow}
         onOpenNote={onOpenNote} />}

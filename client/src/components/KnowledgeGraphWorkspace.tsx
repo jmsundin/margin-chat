@@ -27,7 +27,7 @@ import { draftingLabel, MapPathBar, MapPathLayer, MapPathStepStrip, MapPathPickB
 import { getRoadmap } from "../lib/roadmap";
 import { buildMapPath, isPathDocument, withDraftPreview, listMapPaths, readActivePath, readPathLayout, rememberActivePath, rememberPathLayout } from "../lib/mapPaths";
 import type { MapSpotlight } from "../lib/mapSpotlight";
-import { readExploreLayout, readPublicLayout, writeExploreLayout, writePublicLayout, type ExploreLayout } from "../lib/exploreLibrary";
+import { PUBLIC_LAYOUTS, readExploreLayout, readPublicLayout, writeExploreLayout, writePublicLayout, type ExploreLayout } from "../lib/exploreLibrary";
 import { getCurrentDocumentText } from "../lib/documentSources";
 import { bestResultPerDocument, searchGraphSources } from "../lib/graphExploration";
 import AroundRings from "./AroundRings";
@@ -642,7 +642,7 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
     </button>
   </div> : null;
   // Public's Roadmap is its Learn: roadmaps made in Public, shared with everyone.
-  const publicLayoutMenu = <ExploreLayoutMenu value={pathActions && publicMode === "learn" ? "roadmap" : publicLayout} roadmap={Boolean(pathActions)}
+  const publicLayoutMenu = <ExploreLayoutMenu value={pathActions && publicMode === "learn" ? "roadmap" : publicLayout} roadmap={Boolean(pathActions)} layouts={PUBLIC_LAYOUTS}
     canvasDescription="The shared graph of public topics that everyone grows"
     onChange={(layout) => {
       if (layout === "rings") return;
@@ -756,7 +756,7 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
       {publicSpace && !exploring ? <PublicGraph leading={<>{sidebarToggle}{sidebarToggle ? viewToggle : null}{spaceSwitch}</>} onAskAI={onOpenAskAI} request={publicRequest}
         trailing={onOpenSearch ? <><span className="public-graph-spacer" />{publicLayoutMenu}{searchButton}</> : undefined}
         layoutMenu={publicLayoutMenu} onShowGraph={() => choosePublicLayout("canvas")} mode={pathActions ? publicMode : "explore"} onModeChange={choosePublicMode}
-        browse={publicLayout === "canvas" ? undefined : <ExplorePublic source={publicSource} layout={publicLayout} sourceMenu={renderPublicSourceMenu}
+        browse={publicLayout === "canvas" || publicLayout === "space" ? undefined : <ExplorePublic source={publicSource} layout={publicLayout} sourceMenu={renderPublicSourceMenu}
           leading={onOpenSearch ? undefined : publicLayoutMenu}
           onPlace={(place) => { publicPlace.current = place; }}
           actions={publicActions} reader={readerPane} />}

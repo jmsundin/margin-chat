@@ -429,7 +429,7 @@ export interface ConversationGraphViewProps {
   /** Where Explore starts, drawn as the first breadcrumb of Tiles and Clusters. */
   exploreSourceMenu?: (onTop: () => void) => ReactNode;
   /** Tiles or Clusters of a public source (Wikipedia, an AI topic), drawn instead of your notes. */
-  renderPublicExplore?: (layout: Exclude<ExploreLayout, "canvas">, leading: ReactNode) => ReactNode;
+  renderPublicExplore?: (layout: Exclude<ExploreLayout, "canvas" | "space">, leading: ReactNode) => ReactNode;
   /** Offers Roadmap in the Layout menu: the map laid out as a course (the Roadmaps feature). */
   onRoadmapLayout?: () => void;
   /** How the map around one note is drawn: Rings (the note in the middle, its neighbours around it) or the Canvas. */
@@ -4748,9 +4748,9 @@ export default function ConversationGraphView({
           <div ref={gridRef} className="conversation-graph-grid" style={gridLayerStyle} aria-hidden="true" />
           {renderExploreOverlay && layoutMenu ? renderExploreOverlay(layoutMenu)
             : ringsActive && scope.kind === "focus" && renderAround ? renderAround({ centerId: scope.conversationId, neighbours: aroundNeighbours, leading: layoutMenu, select: selectConversation })
-            : exploreLayout && exploreLayout !== "canvas" && !scopeHidden && renderPublicExplore ? renderPublicExplore(exploreLayout, exploreBar)
+            : exploreLayout && exploreLayout !== "canvas" && exploreLayout !== "space" && !scopeHidden && renderPublicExplore ? renderPublicExplore(exploreLayout, exploreBar)
             : libraryRoot && exploreLayout && exploreLayout !== "canvas" ? <ExploreLibrary root={libraryRoot} layout={exploreLayout} conversations={conversations}
-              links={documentConnections} selectedId={selectedConversationId} leading={exploreBar} sourceMenu={exploreSourceMenu} onOpenNote={selectConversation} />
+              links={documentConnections} selectedId={selectedConversationId} similarity={exploreLayout === "space" ? boxSimilarity : undefined} leading={exploreBar} sourceMenu={exploreSourceMenu} onOpenNote={selectConversation} />
             // On the Canvas the Layout menu and the topic search float in the top left corner rather than taking a row.
             // It keeps the same pieces as Tiles and Clusters: where Explore starts, and how many notes are on screen.
             : exploreBar ? <div className={`explore-layout-float${exploreSourceMenu ? "" : " is-docked-only"}`} data-graph-ui="true">{exploreBar}

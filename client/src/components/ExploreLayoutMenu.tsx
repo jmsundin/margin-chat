@@ -18,6 +18,7 @@ const ICONS: Record<ExploreMenuLayout, ReactElement> = {
   rings: <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" /><circle cx="12" cy="12" r="6.5" strokeDasharray="2 2.5" /><circle cx="12" cy="12" r="10" strokeDasharray="3 3" /></svg>,
   tiles: <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="3" width="10" height="18" rx="1.5" /><rect x="15" y="3" width="6" height="8" rx="1.5" /><rect x="15" y="13" width="6" height="8" rx="1.5" /></svg>,
   clusters: <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="8" cy="9" r="5" /><circle cx="17.5" cy="7.5" r="3.5" /><circle cx="15" cy="17.5" r="4" /></svg>,
+  space: <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3 20 7.5v9L12 21l-8-4.5v-9L12 3Z" /><path d="M4 7.5 12 12l8-4.5M12 12v9" /></svg>,
   canvas: <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="4" width="7" height="5" rx="1" /><rect x="14" y="9" width="7" height="5" rx="1" /><rect x="5" y="15" width="7" height="5" rx="1" /><path d="M10 7h2.5a1.5 1.5 0 0 1 1.5 1.5V9M8.5 15v-1.5a1.5 1.5 0 0 1 1.5-1.5h4" /></svg>,
 };
 
