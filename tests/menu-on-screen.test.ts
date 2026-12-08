@@ -38,3 +38,25 @@ test("a menu wider than the screen keeps its left edge on screen, and closing it
   keepPanelOnScreen(details, 390);
   expect(panel.style.translate).toBe("");
 });
+
+test("a menu in a short pane that clips it scrolls inside the pane instead of losing its last rows", () => {
+  const pane = window.document.createElement("div");
+  pane.setAttribute("style", "overflow: hidden");
+  (pane as unknown as HTMLElement).getBoundingClientRect = () => ({ left: 0, right: 390, width: 390, top: 44, bottom: 329, height: 285, x: 0, y: 44, toJSON() {} });
+  window.document.body.append(pane);
+  const { details, panel } = menu(20, 200);
+  pane.append(details as unknown as Node);
+  panel.getBoundingClientRect = () => ({ left: 20, right: 220, width: 200, top: 93, bottom: 344, height: 251, x: 20, y: 93, toJSON() {} });
+  keepPanelOnScreen(details, 390);
+  expect(panel.style.maxHeight).toBe("228px");
+  expect(panel.style.overflowY).toBe("auto");
+  details.open = false;
+  keepPanelOnScreen(details, 390);
+  expect(panel.style.maxHeight).toBe("");
+});
+
+test("a menu that fits in its pane keeps its full height", () => {
+  const { details, panel } = menu(20, 200);
+  keepPanelOnScreen(details, 390);
+  expect(panel.style.maxHeight).toBe("");
+});
