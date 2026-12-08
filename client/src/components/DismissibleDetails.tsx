@@ -15,6 +15,7 @@ export function keepPanelOnScreen(details: HTMLDetailsElement, viewportWidth?: n
   for (const panel of Array.from(details.children) as HTMLElement[]) {
     if (panel.tagName === "SUMMARY" || !panel.style) continue;
     panel.style.translate = "";
+    panel.style.maxHeight = ""; panel.style.overflowY = "";
     if (!details.open || !view || !width) continue;
     const position = view.getComputedStyle(panel).position;
     if (position !== "absolute" && position !== "fixed") continue;
@@ -24,7 +25,23 @@ export function keepPanelOnScreen(details: HTMLDetailsElement, viewportWidth?: n
     const overLeft = EDGE - box.left;
     const shift = overRight > 0 ? -Math.min(overRight, Math.max(0, box.left - EDGE)) : overLeft > 0 ? overLeft : 0;
     if (shift) panel.style.translate = `${Math.round(shift)}px 0`;
+    // A menu inside a short pane that clips (the map above a document on a phone) would lose its last rows:
+    // it scrolls inside the room it has instead.
+    const room = roomBelow(panel, view) - box.top;
+    if (box.bottom > box.top + room && room >= 120) { panel.style.maxHeight = `${Math.floor(room)}px`; panel.style.overflowY = "auto"; }
   }
+}
+
+/** The lowest point a panel can reach before the screen or a parent that clips it cuts it off. */
+function roomBelow(panel: HTMLElement, view: Window): number {
+  let bottom = (view.innerHeight || Infinity) - EDGE;
+  for (let parent = panel.parentElement; parent; parent = parent.parentElement) {
+    const style = view.getComputedStyle(parent);
+    if (!/hidden|auto|scroll|clip/.test(`${style.overflowY} ${style.overflow}`)) continue;
+    bottom = Math.min(bottom, parent.getBoundingClientRect().bottom - EDGE);
+    break;
+  }
+  return bottom;
 }
 
 /** Native details behavior for menus, with outside dismissal while open. */
