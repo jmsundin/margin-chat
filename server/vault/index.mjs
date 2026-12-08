@@ -995,7 +995,7 @@ export function createVaultService({ database, env = process.env, storage = crea
       const baseRevision = upload.baseRevision ?? null;
       const key = bodyKey(userId, path, revision);
       const stored = await storage.direct.digest(key, Buffer.from(`base64\n${contentType}\n`));
-      if (!stored) throw new HttpError(409, "The uploaded file hasn't arrived in cloud storage. Sync will upload it again.");
+      if (!stored) throw new HttpError(422, "The uploaded file hasn't arrived in cloud storage. Sync will upload it again.");
       if (stored.digest !== revision || stored.size !== size) {
         await storage.direct.remove(key).catch(() => undefined);
         throw new HttpError(422, "The uploaded file didn't arrive intact. Sync will upload it again.");

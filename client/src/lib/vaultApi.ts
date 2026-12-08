@@ -1,6 +1,6 @@
 import { apiFetch, apiServerUrl } from "./apiTransport";
 import { ApiError } from "./apiError";
-import { validVaultPath, type VaultCommitReceipt, type VaultEntry, type VaultFile, type VaultFoundDocument, type VaultIndex, type VaultIndexEntry, type VaultManifest, type VaultRelatedPassage, type VaultSearchEvent, type VaultSearchPassage, type VaultTransport } from "./vaultTypes";
+import { validVaultPath, VaultFileUploadError, type VaultCommitReceipt, type VaultEntry, type VaultFile, type VaultFoundDocument, type VaultIndex, type VaultIndexEntry, type VaultManifest, type VaultRelatedPassage, type VaultSearchEvent, type VaultSearchPassage, type VaultTransport, type VaultUploadProgress } from "./vaultTypes";
 import { pastedLinesForSave } from "./pastedLines";
 import { bytesToBase64, defaultVaultContentType as defaultContentType, vaultFileBytes, vaultFileRevision } from "./vaultLocal";
 
@@ -226,7 +226,8 @@ async function request(path: string, init?: RequestInit) {
   return response;
 }
 
-export function createVaultTransport(userId?: string, onProjectionStatus?: (status: "pending" | "ready") => void): VaultTransport {
+export function createVaultTransport(userId?: string, onProjectionStatus?: (status: "pending" | "ready") => void,
+  onUploadProgress?: (progress: VaultUploadProgress) => void): VaultTransport {
   const accountRequest = (path: string, init?: RequestInit) => request(path, {
     ...init,
     headers: { ...Object.fromEntries(new Headers(init?.headers)), ...(userId ? { "X-Margin-Vault-User": userId } : {}) },
@@ -240,8 +241,10 @@ export function createVaultTransport(userId?: string, onProjectionStatus?: (stat
     if (plan?.mode === "server") return null;
     if (plan?.mode === "direct" && typeof plan.pathname === "string") {
       const { uploadPresigned } = await import("@vercel/blob/client");
+      onUploadProgress?.({ path, loaded: 0, total: bytes.length });
       await uploadPresigned(plan.pathname, new Blob([new Uint8Array(bytes)], { type: contentType }), {
         access: "private", contentType, multipart: bytes.length > MULTIPART_BYTES,
+        onUploadProgress: ({ loaded }) => onUploadProgress?.({ path, loaded: Math.min(loaded, bytes.length), total: bytes.length }),
         handleUploadUrl: `${apiServerUrl()}/api/vault/upload`,
         clientPayload: JSON.stringify(upload),
         headers: { "X-Margin-Vault-Write": "1", ...(userId ? { "X-Margin-Vault-User": userId } : {}) },
@@ -347,11 +350,23 @@ export function createVaultTransport(userId?: string, onProjectionStatus?: (stat
       if (changes.length === 1 && changes[0].encoding === "base64" && changes[0].content !== null) {
         const change = changes[0];
         const bytes = vaultFileBytes({ content: change.content!, encoding: "base64" });
-        const payload = (bytes.length > DIRECT_TRANSFER_BYTES ? await uploadDirect(change.path, change.baseRevision, bytes, change.contentType ?? "application/octet-stream") : null)
-          ?? await (await accountRequest(`/api/vault/file?${new URLSearchParams({ path: change.path, baseRevision: change.baseRevision ?? "", acknowledge: "changes" })}`, {
-            method: "PUT", headers: { "Content-Type": change.contentType ?? "application/octet-stream", "X-Margin-Vault-Write": "1" },
-            body: new Uint8Array(bytes).buffer, signal: AbortSignal.timeout(bytes.length > DIRECT_TRANSFER_BYTES ? 30 * 60_000 : VAULT_REQUEST_TIMEOUT_MS),
-          })).json();
+        const large = bytes.length > DIRECT_TRANSFER_BYTES;
+        let payload;
+        try {
+          payload = (large ? await uploadDirect(change.path, change.baseRevision, bytes, change.contentType ?? "application/octet-stream") : null)
+            ?? await (await accountRequest(`/api/vault/file?${new URLSearchParams({ path: change.path, baseRevision: change.baseRevision ?? "", acknowledge: "changes" })}`, {
+              method: "PUT", headers: { "Content-Type": change.contentType ?? "application/octet-stream", "X-Margin-Vault-Write": "1" },
+              body: new Uint8Array(bytes).buffer, signal: AbortSignal.timeout(large ? 30 * 60_000 : VAULT_REQUEST_TIMEOUT_MS),
+            })).json();
+        } catch (error) {
+          // A conflict is sync's to resolve. Any other failure of a large file is named, so the person
+          // knows which file is stuck, and sync can go on with the rest of the vault.
+          const conflict = isRecord(error) && error.statusCode === 409;
+          if (!large || conflict) throw error;
+          throw new VaultFileUploadError(change.path, bytes.length, error);
+        } finally {
+          if (large) onUploadProgress?.(null);
+        }
         manifest = readManifest(payload?.manifest);
         projection = payload?.projection;
         previousRevision = payload?.previousRevision;

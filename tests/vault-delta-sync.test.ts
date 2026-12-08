@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { VaultSync, pendingVaultChanges } from "../client/src/lib/vaultSync";
-import { type VaultManifest, type VaultSnapshot, type VaultStore, type VaultTransport } from "../client/src/lib/vaultTypes";
+import { VaultFileUploadError, VaultFileUploadsError, type VaultManifest, type VaultSnapshot, type VaultStore, type VaultTransport } from "../client/src/lib/vaultTypes";
 import { createVaultService } from "../server/vault/index.mjs";
 import { digest } from "../server/vault/storage.mjs";
 import { createApiHandler } from "../server/routes/api.mjs";
@@ -275,5 +275,58 @@ describe("delta sync", () => {
     expect(remote.downloaded).toEqual(["two.md"]);
     expect(opened.files["two.md"].content).toBe("Two, edited");
     expect(Object.keys(opened.deferred ?? {})).toEqual(["one.md"]);
+  });
+});
+
+describe("a large file that can't upload", () => {
+  // Over 3 MB, so each goes up on its own, as a large file does.
+  const pdf = (seed: string) => ({ content: Buffer.alloc(3 * 1024 * 1024 + 1, `%PDF-${seed}`).toString("base64"), encoding: "base64" as const, contentType: "application/pdf" });
+  /** The cloud, except that uploads of `refused` paths fail as a large upload does. */
+  function refusing(remote: ReturnType<typeof cloud>, refused: Set<string>): VaultTransport {
+    return { ...remote.transport, async commit(changes) {
+      const blocked = changes.find((change) => refused.has(change.path));
+      if (blocked) throw new VaultFileUploadError(blocked.path, 200 * 1024 * 1024, new Error("Vercel Blob: Access denied"));
+      const [change] = changes;
+      if (changes.length > 1 || change.encoding !== "base64" || change.content === null) return remote.transport.commit(changes);
+      // A large file goes up on its own, outside the JSON commit.
+      const { manifest, previousRevision } = await remote.server.commitBinary("user", { path: change.path, baseRevision: change.baseRevision,
+        bytes: Buffer.from(change.content, "base64"), contentType: change.contentType });
+      const committed = normalize(manifest);
+      return { ...committed, files: { [change.path]: committed.files[change.path] }, previousRevision };
+    } };
+  }
+
+  test("is set aside so every other change still syncs, then named in the error", async () => {
+    const remote = cloud();
+    const refused = new Set(["A Big Book.pdf"]);
+    const device = new VaultSync(store(), refusing(remote, refused));
+    const previous = (await device.read()).files;
+    // Sorted first, so before this fix it held up everything after it.
+    await device.edit({ ...previous, "A Big Book.pdf": pdf("big"), "notes.md": markdown("Notes"), "zebra.md": markdown("Zebra") }, previous);
+
+    const failure = await device.sync().then(() => null, (error: unknown) => error);
+    expect(failure).toBeInstanceOf(VaultFileUploadError);
+    expect((failure as Error).message).toStartWith(`"A Big Book.pdf" (200 MB) couldn't upload to your cloud vault. Access denied.`);
+    const files = (await remote.server.status("user")).manifest.files;
+    expect(Object.keys(files).filter((path) => !files[path].deleted).sort()).toEqual(["notes.md", "zebra.md"]);
+    // Still waiting on this device, never dropped.
+    expect(pendingVaultChanges(await device.read()).map((change) => change.path)).toEqual(["A Big Book.pdf"]);
+
+    // Once the store takes it, the next sync uploads it.
+    refused.clear();
+    await device.sync();
+    expect((await remote.server.status("user")).manifest.files["A Big Book.pdf"]).toMatchObject({ deleted: false, encoding: "base64" });
+    expect(pendingVaultChanges(await device.read())).toEqual([]);
+  });
+
+  test("several stuck files are listed together", async () => {
+    const remote = cloud();
+    const device = new VaultSync(store(), refusing(remote, new Set(["One.pdf", "Two.pdf"])));
+    const previous = (await device.read()).files;
+    await device.edit({ ...previous, "One.pdf": pdf("1"), "Two.pdf": pdf("2"), "notes.md": markdown("Notes") }, previous);
+    const failure = await device.sync().then(() => null, (error: unknown) => error);
+    expect(failure).toBeInstanceOf(VaultFileUploadsError);
+    expect((failure as Error).message).toBe(`2 large files couldn't upload to your cloud vault: "One.pdf", "Two.pdf". They're still saved on this device, and sync will try them again.`);
+    expect((await remote.server.status("user")).manifest.files["notes.md"]?.deleted).toBe(false);
   });
 });
