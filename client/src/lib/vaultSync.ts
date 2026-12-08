@@ -1,5 +1,5 @@
 import {
-  emptyVault, sameVaultFile, validVaultPath,
+  emptyVault, sameVaultFile, validVaultPath, VaultFileUploadError, VaultFileUploadsError,
   type VaultChange, type VaultDeferredEntry, type VaultDownloadProgress, type VaultEntry, type VaultFile, type VaultManifest, type VaultSnapshot, type VaultStore, type VaultTransport,
 } from "./vaultTypes";
 import { reconcileVaultImportPaths, validateVaultWorkspace, workspaceFromVault } from "./vaultWorkspace";
@@ -110,8 +110,11 @@ export function pendingVaultChanges(snapshot: VaultSnapshot): VaultChange[] {
     });
 }
 
-function nextVaultBatch(snapshot: VaultSnapshot): VaultChange[] {
-  const pending = pendingVaultChanges(snapshot);
+const RECOVERY_PATH = /^(?:_conflicts|\.margin-chat\/history|\.margin-chat\/trash)\//iu;
+
+/** `setAside` holds large files whose upload failed in this pass; the rest of the vault goes on without them. */
+function nextVaultBatch(snapshot: VaultSnapshot, setAside: ReadonlySet<string> = new Set()): VaultChange[] {
+  const pending = pendingVaultChanges(snapshot).filter((change) => !setAside.has(change.path));
   // Finish uploading every recovery object before publishing working documents.
   // A large/binary archive may span batches; a failed upload must leave the cloud document untouched.
   // Copies of deleted documents land before the deletions themselves.
@@ -641,6 +644,12 @@ export class VaultSync {
 
   private async synchronize(): Promise<VaultSnapshot> {
     let races = 0;
+    const failedUploads = new Map<string, VaultFileUploadError>();
+    // Everything else synced; now say which large files didn't.
+    const finish = (snapshot: VaultSnapshot) => {
+      if (!failedUploads.size) return snapshot;
+      throw failedUploads.size === 1 ? [...failedUploads.values()][0] : new VaultFileUploadsError([...failedUploads.values()]);
+    };
     // A rejected commit means this device's view of the cloud may be stale; reread all of it.
     let complete = false;
     while (races < 4) {
@@ -721,16 +730,22 @@ export class VaultSync {
         snapshot.pulledRevision = remote.revision;
         // Persist downloads/conflict copies before publishing further changes.
         await this.write(snapshot);
-        const batch = nextVaultBatch(snapshot);
+        const batch = nextVaultBatch(snapshot, new Set(failedUploads.keys()));
         return { snapshot, batch };
       });
       if (!prepared) { races += 1; continue; }
-      if (!prepared.batch.length) return prepared.snapshot;
+      if (!prepared.batch.length) return finish(prepared.snapshot);
 
       let committed;
       try {
         committed = await this.transport.commit(prepared.batch);
       } catch (error) {
+        // A large file that couldn't upload waits for the next pass, so it never holds up the rest of the vault.
+        // Recovery copies still go first: what they protect must not be published without them.
+        if (error instanceof VaultFileUploadError && prepared.batch.length === 1 && !RECOVERY_PATH.test(error.path)) {
+          failedUploads.set(error.path, error);
+          continue;
+        }
         if (!(error && typeof error === "object" && "statusCode" in error && error.statusCode === 409)) throw error;
         races += 1;
         complete = true;
@@ -769,7 +784,7 @@ export class VaultSync {
         return snapshot;
       });
       this.onUpload?.();
-      if (!pendingVaultChanges(acknowledged).length) return acknowledged;
+      if (!pendingVaultChanges(acknowledged).some((change) => !failedUploads.has(change.path))) return finish(acknowledged);
       // Drain additional batches without charging successful writes against the
       // bounded conflict retry budget. Each pass reads newly saved local edits.
       races = 0;

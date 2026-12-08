@@ -7806,6 +7806,13 @@ function WorkspaceAppContent({
             message={vault.message}
             action={{ label: "Vault settings", onClick: () => { setProfileInitialTab("storage"); setProfileModalOpen(true); } }}
           />
+          {/* Stays up: a large file that didn't reach the cloud is easy to miss in an 8-second notice. */}
+          <NotificationToast
+            message={vault.message ? null : vault.uploadFailure ?? null}
+            kind="error"
+            duration={30 * 60_000}
+            action={{ label: "Vault settings", onClick: () => { setProfileInitialTab("storage"); setProfileModalOpen(true); } }}
+          />
         </div>
         {!inExtension && !activeIsLinkGuest ? <RediscoverCard ready={vault.ready} state={state} activeId={activeConversation.id}
           onOpen={(conversationId, blockId) => handleNavigateDocumentConnector({ conversationId, blockId })} /> : null}

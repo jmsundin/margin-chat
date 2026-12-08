@@ -16,7 +16,7 @@ import { LocalVaultUnavailableError, bytesToBase64, canRecoverWithFreshVaultCopy
 import { attachmentPath, MAX_VAULT_MEDIA_BYTES, MAX_VAULT_MEDIA_LABEL, mediaContentType, resolveVaultMediaPath, vaultEmbedMarkdown } from "./documentMedia";
 import type { VaultMedia } from "./vaultMedia";
 import { VaultSync, pendingVaultChanges } from "./vaultSync";
-import { type DirectoryStats, type VaultDownloadProgress, type VaultEntry, type VaultFile, type VaultManifest, type VaultIndex, type VaultIndexEntry, type VaultSearchEvent, type VaultSnapshot, type VaultConflict } from "./vaultTypes";
+import { VaultFileUploadError, VaultFileUploadsError, type DirectoryStats, type VaultDownloadProgress, type VaultEntry, type VaultFile, type VaultManifest, type VaultIndex, type VaultIndexEntry, type VaultSearchEvent, type VaultSnapshot, type VaultConflict } from "./vaultTypes";
 import { planVaultEviction, preserveDeferredWorkspaceReferences, recentVaultEntries, vaultHydrationClosure } from "./vaultHydration";
 import { recordDocumentHistory } from "./documentHistory";
 import { WORKING_SET_IDLE_MS, claimWorkingSetCheck, loadOpenedDocuments, recordOpenedDocuments, workspaceReferenceIds } from "./vaultWorkingSet";
@@ -81,6 +81,8 @@ export function useMarkdownVault(args: {
   const [storageMode, setStorageMode] = useState<StorageMode>("loading");
   const [matchesCloud, setMatchesCloud] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  /** Which large files couldn't reach the cloud on the last sync, and why; null once every file has. */
+  const [uploadFailure, setUploadFailure] = useState<string | null>(null);
   const [recoveryNotice, setRecoveryNotice] = useState<string | null>(null);
   const [conflicts, setVaultConflicts] = useState<VaultConflict[]>([]);
   // Every save reports the conflicts again; the same ones keep their list, so the workspace doesn't draw itself again.
@@ -113,6 +115,8 @@ export function useMarkdownVault(args: {
   const [deferredPaths, setDeferredPaths] = useState<ReadonlySet<string>>(() => new Set());
   const deferredIds = useRef<Set<string>>(new Set());
   const [downloadProgress, setDownloadProgress] = useState<VaultDownloadProgress | null>(null);
+  /** A large file on its way to the cloud, shown beside the sync indicator. */
+  const [uploadProgress, setUploadProgress] = useState<{ path: string; percent: number } | null>(null);
   const [preparing, setPreparing] = useState(false);
   const [streamingPaths, setStreamingPaths] = useState<ReadonlySet<string>>(() => new Set());
   const [arrivingIds, setArrivingIds] = useState<ReadonlySet<string>>(() => new Set());
@@ -134,6 +138,14 @@ export function useMarkdownVault(args: {
     () => !initialized.current && enabledRef.current && !canRecoverWithFreshVaultCopy(storageUserId));
   if (!engineRef.current) engineRef.current = new VaultSync(storeRef.current, createVaultTransport(user.id, (status) => {
     projectionPending.current = status === "pending";
+  }, (progress) => {
+    if (!mounted.current) return;
+    // Whole percents only, so a large upload doesn't redraw the page for every chunk.
+    setUploadProgress((current) => {
+      if (!progress) return null;
+      const percent = progress.total ? Math.floor(progress.loaded / progress.total * 100) : 0;
+      return current?.path === progress.path && current.percent === percent ? current : { path: progress.path, percent };
+    });
   }));
   const engine = engineRef.current;
   engine.keepEditVersions = true;
@@ -248,6 +260,8 @@ export function useMarkdownVault(args: {
     if (error instanceof FolderUnavailableError) return;
     setStorageMode(enabledRef.current ? "fallback" : "local");
     setMatchesCloud(false);
+    // Large files that couldn't upload get a notice that stays until they do; everything else synced.
+    if (error instanceof VaultFileUploadError || error instanceof VaultFileUploadsError) { setUploadFailure(error.message); return; }
     const detail = error instanceof Error ? error.message : "Your vault could not be synchronized.";
     // Say which it is (offline, the server out of reach, or the server too slow) and what sync was doing.
     const kind = unreachableKind(error);
@@ -745,6 +759,7 @@ export function useMarkdownVault(args: {
         }
         unreachableFailures.current = 0;
         if (mounted.current) {
+          setUploadFailure(null);
           setStorageMode("server");
           setMessage(projectionPending.current
             ? "Your files are saved in the cloud. Search and attachment features are still updating; sync will retry automatically."
@@ -1026,6 +1041,7 @@ export function useMarkdownVault(args: {
     : streamingPaths.size ? { label: "Bringing in your recent documents…" }
     : openingPath ? { label: `Opening “${openingTitle ?? "document"}”…` }
     : readingFolder ? { label: `Reading “${readingFolder}”…` }
+    : uploadProgress ? { label: `Uploading “${uploadProgress.path.split("/").pop()}” to the cloud… ${uploadProgress.percent}%` }
     : downloadProgress || manualSyncs ? { label: "Syncing documents…" }
     : null;
 
@@ -1196,7 +1212,7 @@ export function useMarkdownVault(args: {
       } finally {
         if (mounted.current) setOpeningPath((current) => current === path ? null : current);
       }
-    }, matchesCloud, message: localSaveError ?? message, conflicts, saving, localSaveError, localDirectoryStatus,
+    }, matchesCloud, message: localSaveError ?? message, uploadFailure, conflicts, saving, localSaveError, localDirectoryStatus,
     async flushLocal() { await saveAppState(); },
     localDirectories,
     async chooseDirectory() {

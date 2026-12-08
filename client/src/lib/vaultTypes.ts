@@ -206,3 +206,39 @@ export function sameVaultFile(a: VaultFile | null | undefined, b: VaultFile | nu
   if (!a || !b) return !a && !b;
   return a.content === b.content && a.encoding === b.encoding;
 }
+
+/**
+ * One large file that couldn't reach the cloud. Sync sets it aside for this pass so the rest of the
+ * vault still uploads, then reports it by name. The file stays saved on this device.
+ */
+export class VaultFileUploadError extends Error {
+  readonly path: string;
+  readonly size: number;
+  readonly statusCode?: number;
+  constructor(path: string, size: number, cause: unknown) {
+    const name = path.split("/").pop() || path;
+    const megabytes = Math.max(1, Math.round(size / 1024 / 1024));
+    const reason = cause instanceof Error && cause.message ? cause.message.replace(/^Vercel Blob:\s*/iu, "").replace(/\.?\s*$/u, ".") : "The upload was interrupted.";
+    super(`"${name}" (${megabytes} MB) couldn't upload to your cloud vault. ${reason} It's still saved on this device, and sync will try it again.`, { cause });
+    this.name = "VaultFileUploadError";
+    this.path = path;
+    this.size = size;
+    const status = cause && typeof cause === "object" && "statusCode" in cause ? (cause as { statusCode: unknown }).statusCode : undefined;
+    if (typeof status === "number") this.statusCode = status;
+  }
+}
+
+/** How far a large file's upload has got; null once it is done or has failed. */
+export type VaultUploadProgress = { path: string; loaded: number; total: number } | null;
+
+/** Several large files that couldn't reach the cloud in one pass. */
+export class VaultFileUploadsError extends Error {
+  readonly failures: VaultFileUploadError[];
+  constructor(failures: VaultFileUploadError[]) {
+    const names = failures.map((failure) => `"${failure.path.split("/").pop() || failure.path}"`);
+    const listed = names.length > 3 ? `${names.slice(0, 3).join(", ")} and ${names.length - 3} more` : names.join(", ");
+    super(`${failures.length} large files couldn't upload to your cloud vault: ${listed}. They're still saved on this device, and sync will try them again.`);
+    this.name = "VaultFileUploadsError";
+    this.failures = failures;
+  }
+}

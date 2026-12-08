@@ -49,6 +49,7 @@ export default function VaultPanel({ vault, cloudSyncEnabled }: { vault: ReturnT
     </div> : null}
     {uploaded ? <p className="thread-dialog-copy" role="status">{uploaded}</p> : null}
     {(error || vault.message) ? <p className="profile-dialog-error" role="alert">{error ?? vault.message}</p> : null}
+    {vault.uploadFailure ? <p className="profile-dialog-error" role="alert">{vault.uploadFailure}</p> : null}
     <div className={`profile-storage-directory-actions vault-panel-drop${dropping ? " is-dropping" : ""}`} data-file-drop
       onDragOver={(event) => {
         if (!carriesFiles(event.dataTransfer)) return;

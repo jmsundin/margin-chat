@@ -6,6 +6,7 @@ import { createVaultService, MAX_VAULT_FILE_BYTES } from "../server/vault/index.
 import { createBlobVaultStorage, presignedPayload } from "../server/vault/storage.mjs";
 import { setApiTransport } from "../client/src/lib/apiTransport";
 import { createVaultTransport } from "../client/src/lib/vaultApi";
+import { VaultFileUploadError, type VaultUploadProgress } from "../client/src/lib/vaultTypes";
 import { bytesToBase64, vaultFileRevision } from "../client/src/lib/vaultLocal";
 import { MAX_VAULT_MEDIA_BYTES } from "../client/src/lib/documentMedia";
 
@@ -19,6 +20,9 @@ const base64Url = (value: object) => Buffer.from(JSON.stringify(value)).toString
 function fakeBlob() {
   const objects = new Map<string, Buffer>();
   const issued: any[] = [];
+  const multipart = new Map<string, Map<number, Buffer>>();
+  const partsSent: number[] = [];
+  let failing = false;
   class BlobNotFoundError extends Error { constructor() { super("not found"); this.name = "BlobNotFoundError"; } }
   const sdk = {
     BlobNotFoundError,
@@ -52,11 +56,42 @@ function fakeBlob() {
       const chunks: Buffer[] = [];
       for await (const chunk of request) chunks.push(chunk as Buffer);
       const pathname = url.searchParams.get("pathname");
-      if (request.method !== "PUT" || !pathname || !url.searchParams.get("vercel-blob-delegation") || !url.searchParams.get("vercel-blob-signature")) {
+      const signed = !!pathname && !!url.searchParams.get("vercel-blob-delegation") && !!url.searchParams.get("vercel-blob-signature");
+      if (failing) {
+        response.writeHead(403, { "content-type": "application/json" }).end(JSON.stringify({ error: { code: "forbidden", message: "Access denied" } }));
+        return;
+      }
+      // Multipart, as the SDK sends a file over 64 MB: create, parts, then complete with the part list.
+      if (request.method === "POST" && url.pathname.endsWith("/mpu") && signed) {
+        const action = request.headers["x-mpu-action"];
+        if (action === "create") {
+          const uploadId = `upload-${multipart.size + 1}`;
+          multipart.set(uploadId, new Map());
+          response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ key: `key-${uploadId}`, uploadId }));
+          return;
+        }
+        const parts = multipart.get(String(request.headers["x-mpu-upload-id"]));
+        if (action === "upload" && parts) {
+          const number = Number(request.headers["x-mpu-part-number"]);
+          parts.set(number, Buffer.concat(chunks));
+          response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ etag: `etag-${number}` }));
+          return;
+        }
+        if (action === "complete" && parts) {
+          const listed = JSON.parse(Buffer.concat(chunks).toString()) as { partNumber: number; etag: string }[];
+          partsSent.push(listed.length);
+          objects.set(pathname!, Buffer.concat(listed.sort((a, b) => a.partNumber - b.partNumber).map((part) => parts.get(part.partNumber)!)));
+          response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({
+            url: `https://${STORE}.private.blob.vercel-storage.com/${pathname}`, downloadUrl: "", pathname, contentType: "application/pdf", contentDisposition: "", etag: "e",
+          }));
+          return;
+        }
+      }
+      if (request.method !== "PUT" || !signed) {
         response.writeHead(400).end(JSON.stringify({ error: { code: "bad_request", message: "unsigned" } }));
         return;
       }
-      objects.set(pathname, Buffer.concat(chunks));
+      objects.set(pathname!, Buffer.concat(chunks));
       response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({
         url: `https://${STORE}.private.blob.vercel-storage.com/${pathname}`, downloadUrl: "", pathname, contentType: "application/pdf", contentDisposition: "", etag: "e",
       }));
@@ -71,7 +106,7 @@ function fakeBlob() {
     }
     return null;
   }
-  return { objects, issued, sdk, handle, startApi };
+  return { objects, issued, sdk, handle, startApi, partsSent, fail: (value: boolean) => { failing = value; } };
 }
 
 function pdf(size: number, seed = 1) {
@@ -182,6 +217,40 @@ describe("large vault files", () => {
       const file = await transport.read("Books/Big.pdf", entry);
       expect(file.encoding).toBe("base64");
       expect(file.content).toBe(bytesToBase64(bytes));
+    });
+
+    test("a 70 MB PDF goes up in parts, reports its progress, and publishes intact", async () => {
+      const blob = fakeBlob();
+      const service = await start(blob);
+      const bytes = pdf(70 * 1024 * 1024 + 3);
+      const progress: VaultUploadProgress[] = [];
+      const transport = createVaultTransport("alice", undefined, (update) => progress.push(update));
+      const receipt = await transport.commit([{ path: "Books/Huge.pdf", content: bytesToBase64(bytes), encoding: "base64", contentType: "application/pdf", baseRevision: null }]);
+      const entry = receipt.files["Books/Huge.pdf"];
+      expect(entry.revision).toBe(await vaultFileRevision(bytes, "base64", "application/pdf"));
+      // 8 MB parts, put back together in order by the store.
+      expect(blob.partsSent).toEqual([9]);
+      expect((await service.status("alice")).manifest.files["Books/Huge.pdf"]).toMatchObject({ revision: entry.revision, size: bytes.length });
+      expect(progress[0]).toEqual({ path: "Books/Huge.pdf", loaded: 0, total: bytes.length });
+      expect(progress.some((update) => update && update.loaded > 0 && update.loaded < bytes.length)).toBe(true);
+      expect(progress.at(-1)).toBeNull();
+    }, 60_000);
+
+    test("a large file the store refuses fails with a notice that names it, and nothing is published", async () => {
+      const blob = fakeBlob();
+      const service = await start(blob);
+      blob.fail(true);
+      const progress: VaultUploadProgress[] = [];
+      const transport = createVaultTransport("alice", undefined, (update) => progress.push(update));
+      const bytes = pdf(5 * 1024 * 1024);
+      const failure = await transport.commit([{ path: "Books/Atlas of Anatomy.pdf", content: bytesToBase64(bytes), encoding: "base64", contentType: "application/pdf", baseRevision: null }])
+        .then(() => null, (error: unknown) => error);
+      expect(failure).toBeInstanceOf(VaultFileUploadError);
+      expect((failure as VaultFileUploadError).path).toBe("Books/Atlas of Anatomy.pdf");
+      expect((failure as Error).message).toStartWith(`"Atlas of Anatomy.pdf" (5 MB) couldn't upload to your cloud vault.`);
+      expect((failure as Error).message).toContain("still saved on this device");
+      expect(progress.at(-1)).toBeNull();
+      expect((await service.status("alice")).manifest.files["Books/Atlas of Anatomy.pdf"]).toBeUndefined();
     });
   });
 });
