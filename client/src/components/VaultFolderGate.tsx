@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import type { useMarkdownVault } from "../lib/useMarkdownVault";
 import { describeFolderPreview, isLargeFolder, previewLocalDirectory, VaultFolderExistsError, type FolderPreview } from "../lib/desktopVault";
 import { FolderUnavailableError, type ConnectedFolder } from "../lib/workspaceStorage";
+import { switchDesktopMode, useDesktopMode } from "../lib/desktopMode";
 import "./VaultFolderGate.css";
 
 export type VaultFolderGateVault = Pick<ReturnType<typeof useMarkdownVault>,
@@ -34,6 +35,8 @@ export default function VaultFolderGate({ vault, onBusyChange }: { vault: VaultF
   const busy = working || phase.kind === "looking" || phase.kind === "connecting";
   const folderName = vault.localDirectoryStatus.directoryName ?? "your vault folder";
   const others = (vault.localDirectories ?? []).filter((directory) => !directory.current);
+  // The desktop app opens with no account; signing in is only for Cloud sync and hosted AI.
+  const desktopMode = useDesktopMode();
 
   useEffect(() => { onBusyChange?.(busy); }, [busy]);
   useEffect(() => () => onBusyChange?.(false), []);
@@ -189,6 +192,9 @@ export default function VaultFolderGate({ vault, onBusyChange }: { vault: VaultF
       </div>
       {usedBefore}
       <p className="thread-dialog-warning">Until you choose, your notes are saved in the app.</p>
+      {desktopMode === "local" ? <p className="vault-folder-gate-account">No account needed.{" "}
+        <button type="button" className="vault-folder-gate-link" disabled={busy} onClick={() => switchDesktopMode("account")}>Sign in</button>
+        {" "}only for Cloud sync or hosted AI.</p> : null}
     </>;
   } else {
     // The folder is open; this shows only for the moment before the workspace replaces it.

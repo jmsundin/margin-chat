@@ -12,17 +12,24 @@ function withDir(run: (dir: string) => void) {
 }
 
 describe("desktop app mode", () => {
-  test("a new install starts without an account, and remembers it", () => withDir((dir) => {
+  test("a new install opens without an account", () => withDir((dir) => {
     expect(readAppMode({ userDataDir: dir })).toBe("local");
-    expect(JSON.parse(readFileSync(path.join(dir, "app-mode.json"), "utf8"))).toEqual({ mode: "local" });
   }));
 
-  test("an app already used signed in stays signed in", () => withDir((dir) => {
+  test("an install with a cookie jar opens without an account too, like Obsidian", () => withDir((dir) => {
     mkdirSync(path.join(dir, "Network"));
     writeFileSync(path.join(dir, "Network", "Cookies"), "");
-    expect(readAppMode({ userDataDir: dir })).toBe("account");
-    // Once saved, the choice holds even after the cookie jar appears or goes.
-    rmSync(path.join(dir, "Network"), { recursive: true });
+    expect(readAppMode({ userDataDir: dir })).toBe("local");
+  }));
+
+  test("an account mode saved by an earlier version without the person choosing it opens local", () => withDir((dir) => {
+    writeFileSync(path.join(dir, "app-mode.json"), JSON.stringify({ mode: "account" }));
+    expect(readAppMode({ userDataDir: dir })).toBe("local");
+  }));
+
+  test("signing in from Settings is a choice the app keeps", () => withDir((dir) => {
+    saveAppMode({ userDataDir: dir, mode: "account" });
+    expect(JSON.parse(readFileSync(path.join(dir, "app-mode.json"), "utf8"))).toEqual({ mode: "account", chosen: true });
     expect(readAppMode({ userDataDir: dir })).toBe("account");
   }));
 

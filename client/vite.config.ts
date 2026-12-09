@@ -44,6 +44,7 @@ export default defineConfig(({ mode }) => {
   const backendPort = Number(env.BACKEND_PORT ?? env.PORT ?? 8787);
   const backendTarget = env.BACKEND_URL?.trim() || `http://127.0.0.1:${backendPort}`;
   const passwordChangeTarget = env.PASSWORD_CHANGE_BACKEND_URL?.trim();
+  const desktopDevHmr = env.MARGIN_DESKTOP_DEV_HMR_URL?.trim() ? new URL(env.MARGIN_DESKTOP_DEV_HMR_URL.trim()) : null;
   const commit = resolveAppCommit(env, workspaceRoot);
   const committedAt = resolveAppCommitTime(env, workspaceRoot, commit);
 
@@ -57,6 +58,9 @@ export default defineConfig(({ mode }) => {
     // Workspace links and editor peer dependencies must share the renderer's React instance.
     resolve: { dedupe: ["react", "react-dom"] },
     server: {
+      // The desktop app in development (scripts/desktop-dev.mjs) loads these files through margin://app,
+      // so the page can't reach hot reload at its own address; point it at this server instead.
+      ...(desktopDevHmr ? { hmr: { protocol: desktopDevHmr.protocol === "https:" ? "wss" : "ws", host: desktopDevHmr.hostname, clientPort: Number(desktopDevHmr.port || 80) } } : {}),
       proxy: {
         // Place the exact override first: Vite selects the first matching proxy.
         ...(passwordChangeTarget ? {

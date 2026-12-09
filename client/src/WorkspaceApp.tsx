@@ -130,6 +130,7 @@ import RediscoverCard from "./components/RediscoverCard";
 import RelatedBeside from "./components/RelatedBeside";
 import OnlyCopyPrompt from "./components/OnlyCopyPrompt";
 import VaultFolderGate from "./components/VaultFolderGate";
+import { useDesktopWindowTitle } from "./lib/desktopWindowTitle";
 import AIControls from "./components/AIControls";
 import { collectAgentInbox, readDismissedAgentItems, saveDismissedAgentItems } from "./lib/agentInbox";
 import { dueHeldMessages, readHeldMessages, saveHeldMessages, MAX_HELD_MESSAGES, type HeldMessage } from "./lib/heldMessages";
@@ -1212,6 +1213,8 @@ function WorkspaceAppContent({
     if (pendingWikiLinkOpen.roadmap) { handleOpenRoadmapFromTiles(pendingWikiLinkOpen.id); return; }
     openLinkedDocumentBeside(state.conversations[pendingWikiLinkOpen.sourceId] ? pendingWikiLinkOpen.sourceId : activeConversation.id, pendingWikiLinkOpen.id);
   }, [pendingWikiLinkOpen, state.conversations]);
+  // Until a vault folder is open (the first-run folder screen), the window is just the app's.
+  useDesktopWindowTitle(vault.vaultFolderPrompt ? null : activeConversation.title || "Untitled document", vault.localDirectoryStatus.directoryName);
   const activeMarginNotesVisible = !closedMarginNotes[activeConversation.id]
     && activeConversation.childIds.some((id) => isCompactDocument(state.conversations[id]));
   const documentAnchorLinks = useMemo(() => {
@@ -7858,7 +7861,7 @@ function WorkspaceAppContent({
             {!isMobileViewport && renderWorkspaceBrand()}
             <ThreadSidebar
               header={isMobileViewport ? renderWorkspaceBrand() : undefined}
-              vaultSwitcher={<VaultSwitcher vault={vault} cloudSync={cloudSyncEnabled}
+              vaultSwitcher={<VaultSwitcher vault={vault} cloudSync={cloudSyncEnabled && user.billing.accessKind !== "local"}
                 onOpenSettings={() => { setProfileInitialTab("storage"); setProfileModalOpen(true); }} />}
               documentOrder={documentOrder}
               groupsEnabled={features.groups} outlineEnabled={features.outline} onMoreFeatures={openFeatureSettings}

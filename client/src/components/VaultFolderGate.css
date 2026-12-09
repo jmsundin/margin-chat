@@ -38,3 +38,22 @@
   font-size: 0.92rem;
   margin: 0;
 }
+
+.vault-folder-gate-account {
+  border-top: 1px solid var(--border, rgba(0, 0, 0, 0.08));
+  color: var(--muted);
+  font-size: 0.88rem;
+  margin: 4px 0 0;
+  padding-top: 12px;
+}
+
+.vault-folder-gate-link {
+  background: none;
+  border: 0;
+  color: var(--accent, inherit);
+  cursor: pointer;
+  font: inherit;
+  padding: 0;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
