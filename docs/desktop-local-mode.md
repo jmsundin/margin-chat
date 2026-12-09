@@ -20,8 +20,11 @@ The app runs Margin Chat's own server inside its main process instead of sending
 
 ## Which mode the app is in
 
-`desktop/appMode.mjs` keeps the mode in `<userData>/app-mode.json`. A new install starts in local mode. An install that was already used signed in (it has a cookie jar from before local mode existed) stays signed in. `MARGIN_DESKTOP_LOCAL=1` or `0` picks a mode for development.
+`desktop/appMode.mjs` keeps the mode in `<userData>/app-mode.json`. The app opens with no account, like Obsidian, unless the person chose Sign in (the file then says `{"mode":"account","chosen":true}`). Earlier versions saved "account" by themselves for any install that had a cookie jar; that is no longer kept, so those installs open local too, and the account is still there to sign in to. `MARGIN_DESKTOP_LOCAL=1` or `0` picks a mode for development.
 
+- An app in account mode that finds itself signed out goes back to local mode on its own, unless it is on the sign-in form the person just asked for. So the sign-in form only shows after Settings → Sign in.
+- The window title names the open note and the vault folder ("Note - Vault - Margin Chat"), and the vault switcher at the foot of the sidebar shows the folder and the folders used before.
+- The first screen ("Where should your vault live?") says no account is needed and has a quiet Sign in link for Cloud sync or hosted AI.
 - In local mode, Settings shows **Sign in** where Log out was. It opens `/__margin/use-account`: the app saves the mode, restarts, and opens on the sign-in form.
 - When the app is signed out, the sign-in page offers **Use Margin Chat without an account**, which opens `/__margin/use-local`.
 - A page checks `/__margin/capabilities` before offering either one. An older app answers that path with the page itself, so the offer stays hidden there.

@@ -16,14 +16,25 @@ bun run desktop:install   # Electron and electron-builder (desktop/ has its own 
 bun run desktop:dev
 ```
 
-This starts `bun run dev` (API on :8787, Vite on :5173), waits for Vite, and
-opens the Electron app on it. If `bun run dev` is already running, it is reused.
+This starts `bun run dev` (API on :8787, Vite on :5173), builds the app's own
+server and vault sync (`bun run desktop:engine`), and opens the Electron app. If
+`bun run dev` is already running, it is reused.
+
+The app runs as a built one does: it opens with no account, on the vault folder
+picker, with its own server and the native vault folder. Only the page's files
+come from Vite (the window stays on `margin://app`), so hot reload still works.
+Settings → Sign in switches to the dev API's accounts, as in the real app; the
+script restarts Electron for the switch.
 
 - Page code (`client/`) hot-reloads in the app, as in the browser.
 - Main-process files (`desktop/*.mjs`, `preload.cjs`, `desktop/sync/`) load
   only at launch, so the script restarts Electron when one of them changes.
+  A change in `server/` rebuilds the app's own server first.
+- `--local` or `--account` picks the mode for this run, whatever was chosen in
+  the app.
 - `bun run desktop:dev --client-only` starts only Vite, for working against the
-  production backend with `BACKEND_URL` (see [local-frontend.md](local-frontend.md)).
+  production backend with `BACKEND_URL` when signed in (see
+  [local-frontend.md](local-frontend.md)).
 - Other arguments go to Electron, for example `--inspect=9229` to attach a
   debugger to the main process. View → Toggle Developer Tools (Cmd+Opt+I) opens
   the page's DevTools.
@@ -33,10 +44,8 @@ The dev app keeps its own data folder (`~/Library/Application Support/Margin
 Chat Dev`), so it runs beside an installed Margin Chat and never touches its
 vault choice, sign-in or local database.
 
-What dev mode does not cover: under the dev server the app is in account mode
-with the page's own folder access. Local mode (no account, the bundled server),
-the native vault folder, client self-updates and the app updater only run in a
-built app. Use the local build below for those.
+What dev mode does not cover: client self-updates and the app updater only run
+in a built app. Use the local build below for those.
 
 ## Real-install check: a local build
 

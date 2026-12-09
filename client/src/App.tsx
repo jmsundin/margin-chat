@@ -16,6 +16,8 @@ import {
   requestPasswordResetConfirm, requestVerifyEmail, requestSignup, requestUpdateApiKeys, requestUpdateProfile, requestChangePassword, requestDeleteAccount, ApiError,
 } from "./lib/api";
 import { rememberOfflineUser, loadOfflineUser, forgetOfflineUser } from "./lib/offlineSession";
+import { readDesktopMode, switchDesktopMode } from "./lib/desktopMode";
+import { isDesktopApp } from "./lib/platform";
 import { getNextTheme, loadInitialTheme, syncTheme, THEME_STORAGE_KEY, type ThemeMode } from "./lib/appearance";
 import { writeSyncedSetting } from "./lib/interfaceSettings";
 import { getCheckoutConfirmationNotice, getCheckoutReturn } from "./lib/billing";
@@ -239,6 +241,14 @@ function MemberApp({ extension, browserCaptureRequest, onBrowserCaptureHandled, 
           setAuthUser(null);
           setAuthStatus("unauthenticated");
           setAuthError("Your session expired. Sign in again to continue.");
+          return;
+        }
+        // The desktop app never asks anyone to sign in on its own: signed out, it goes back to running
+        // on this computer with no account, unless the person just chose Sign in (the sign-in form).
+        const askedToSignIn = (Object.values(AUTH_PATHS) as string[]).includes(window.location.pathname.replace(/\/+$/u, ""));
+        if (!user && !askedToSignIn && await readDesktopMode() === "account") {
+          if (cancelled) return;
+          switchDesktopMode("local");
           return;
         }
         setAuthUser(user);
@@ -605,6 +615,8 @@ function MemberApp({ extension, browserCaptureRequest, onBrowserCaptureHandled, 
   if (authStatus === "checking") {
     // Visitors to the home page see it right away; a signed-in one moves on to the workspace once confirmed.
     if (route.kind === "marketing") return marketingSite;
+    // The desktop app has no session to check in local mode; an empty window for the moment it takes reads as an app opening.
+    if (isDesktopApp()) return <div className="app-shell" aria-busy="true" />;
     return (
       <div className="app-shell">
         <div className="app-chrome auth-chrome">

@@ -1,4 +1,5 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, net, powerMonitor, protocol, safeStorage, session, shell } from "electron";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -17,11 +18,13 @@ import { CHECK_UPDATES_PATH, checkForUpdatesNow } from "./updateCheck.mjs";
 // /api to the hosted backend, so the client keeps its same-origin relative fetches.
 const SCHEME = "margin";
 const APP_ORIGIN = `${SCHEME}://app`;
-const API_ORIGIN = new URL(
-  process.env.MARGIN_DESKTOP_API_URL?.trim() || "https://www.marginchat.com",
-).origin;
-// Development loads the Vite dev server, which already proxies /api to the local server.
+// Development serves the page's files from the Vite dev server (scripts/desktop-dev.mjs). The window stays
+// on margin://app, so the app's own server, the mode switch and the vault bridge work as in a built app.
 const DEV_URL = process.env.MARGIN_DESKTOP_DEV_URL?.trim() || null;
+// Signed in during development, /api goes through Vite, which proxies it to the dev API.
+const API_ORIGIN = new URL(
+  process.env.MARGIN_DESKTOP_API_URL?.trim() || DEV_URL || "https://www.marginchat.com",
+).origin;
 // The dev app keeps its own data folder ("Margin Chat Dev"), so it runs beside an
 // installed copy (the single-instance lock is per data folder) and never touches its data.
 if (DEV_URL) app.setPath("userData", `${app.getPath("userData")} Dev`);
@@ -58,7 +61,7 @@ const DROPPED_REQUEST_HEADERS = ["host", "origin", "referer", "cookie"];
 // Local mode runs the whole app on this computer with no account (desktop/localMode.mjs,
 // docs/desktop-local-mode.md). New installs start in it; signing in switches to the website's account
 // (desktop/appMode.mjs). MARGIN_DESKTOP_LOCAL=1 or 0 picks one for development.
-const LOCAL_MODE = !DEV_URL && readAppMode({
+const LOCAL_MODE = readAppMode({
   userDataDir: app.getPath("userData"),
   override: process.env.MARGIN_DESKTOP_LOCAL?.trim() || null,
 }) === "local";
@@ -120,6 +123,20 @@ async function isFile(filePath) {
   }
 }
 
+/** Development: the page's files (and Vite's module graph) come from the dev server. */
+async function serveFromDevServer(request, url) {
+  const target = new URL(url.pathname + url.search, DEV_URL);
+  try {
+    // Only what Vite looks at: the page's own request headers (origin margin://app) can make net.fetch refuse.
+    const headers = {};
+    for (const name of ["accept", "if-none-match"]) { const value = request.headers.get(name); if (value) headers[name] = value; }
+    return await net.fetch(target.href, { method: request.method, headers });
+  } catch (error) {
+    console.warn(`The dev server didn't answer for ${url.pathname}`, error);
+    return new Response(`The dev server at ${DEV_URL} didn't answer: ${error instanceof Error ? error.message : error}`, { status: 502 });
+  }
+}
+
 async function serveClientFile(url) {
   let pathname;
   try {
@@ -152,7 +169,8 @@ function handleAppRequest(request) {
     return Response.json({ modes: true, mode: LOCAL_MODE ? "local" : "account" }, { headers: { "Cache-Control": "no-store" } });
   }
   if (MODE_PATHS[url.pathname]) return switchAppMode(MODE_PATHS[url.pathname]);
-  return isProxiedPath(url.pathname) ? forwardToBackend(request, url) : serveClientFile(url);
+  if (isProxiedPath(url.pathname)) return forwardToBackend(request, url);
+  return DEV_URL ? serveFromDevServer(request, url) : serveClientFile(url);
 }
 
 function isAppUrl(rawUrl) {
@@ -170,8 +188,26 @@ function openExternally(rawUrl) {
   if (/^(https?|mailto):/i.test(rawUrl)) void shell.openExternal(rawUrl);
 }
 
+// scripts/desktop-dev.mjs restarts Electron when it exits with this code (a mode switch in development),
+// and the page it should open on waits in this file meanwhile.
+const DEV_RESTART_EXIT_CODE = 75;
+const devStartPathFile = () => path.join(app.getPath("userData"), "dev-start-path");
+function writeDevStartPath(appPath) {
+  try { writeFileSync(devStartPathFile(), appPath); } catch { /* opens on the app's first page instead */ }
+}
+function takeDevStartPath() {
+  if (!DEV_URL) return null;
+  try {
+    const appPath = readFileSync(devStartPathFile(), "utf8").trim();
+    rmSync(devStartPathFile(), { force: true });
+    return appPath.startsWith("/") ? appPath : null;
+  } catch {
+    return null;
+  }
+}
+
 // The page a marginchat:// link asked for, shown once a window exists.
-let pendingPath = pathForDeepLink(findDeepLink(process.argv) ?? "");
+let pendingPath = pathForDeepLink(findDeepLink(process.argv) ?? "") ?? takeDevStartPath();
 // Set once launch has opened the first window; links before then wait for it.
 let launched = false;
 
@@ -246,7 +282,7 @@ function createWindow() {
 
   const startPath = pendingPath ?? "/";
   pendingPath = null;
-  void window.loadURL(new URL(startPath, DEV_URL ?? `${APP_ORIGIN}/`).toString());
+  void window.loadURL(new URL(startPath, `${APP_ORIGIN}/`).toString());
   return window;
 }
 
@@ -369,7 +405,11 @@ function switchAppMode(mode) {
   // Signing in opens on the sign-in form rather than the sign-up page.
   const args = process.argv.slice(1).filter((arg) => !arg.startsWith(`${DEEP_LINK_SCHEME}:`));
   if (mode === "account") args.push(`${DEEP_LINK_SCHEME}://open?path=${encodeURIComponent("/login")}`);
-  setImmediate(() => { app.relaunch({ args }); app.quit(); });
+  // Development: scripts/desktop-dev.mjs starts Electron again when it exits with this code, beside its dev server.
+  if (DEV_URL) {
+    if (mode === "account") writeDevStartPath("/login");
+    setImmediate(() => app.exit(DEV_RESTART_EXIT_CODE));
+  } else setImmediate(() => { app.relaunch({ args }); app.quit(); });
   return new Response(mode === "local" ? "Opening Margin Chat without an account…" : "Opening sign-in…", {
     headers: { "Content-Type": "text/plain; charset=utf-8" },
   });
@@ -502,9 +542,8 @@ if (!app.requestSingleInstanceLock()) {
         defaultLocation: () => app.getPath("documents"),
       });
       const watchers = createVaultWatchers({ folders });
-      // The app keeps the folder and the cloud vault in step itself (desktop/vaultSync.mjs). A dev server
-      // signs in on its own origin, so there the page syncs as on the web.
-      const sync = DEV_URL ? null : createVaultSyncManager({
+      // The app keeps the folder and the cloud vault in step itself (desktop/vaultSync.mjs).
+      const sync = createVaultSyncManager({
         folders,
         loadEngine: () => import("./vaultSyncEngine.mjs").catch((error) => {
           console.error("Margin Chat couldn't load its vault sync", error);
