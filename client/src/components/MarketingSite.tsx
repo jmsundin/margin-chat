@@ -1,5 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useState, type MouseEvent, type ReactNode } from "react";
-import { createDemoVault } from "../lib/demoVault";
+import { useEffect, useMemo, useState, type MouseEvent, type ReactNode } from "react";
 import { AUTH_PATHS, MARKETING_PATHS, SUPPORT_EMAIL, type MarketingPage } from "../lib/siteRoutes";
 import { GUEST_PATH } from "../lib/guestMode";
 import {
@@ -10,13 +9,8 @@ import { claimAutoOpen, readDesktopPreference, saveDesktopPreference } from "../
 import { apiFetch } from "../lib/apiTransport";
 import ConnectAppsPage from "./landing/ConnectAppsPage";
 import LegalPage from "./landing/LegalPage";
-import SeeItWorking, { Clip } from "./landing/SeeItWorking";
+import { Clip, type ClipName } from "./landing/Clip";
 import "./MarketingSite.css";
-
-// The live previews run the real map and document editor, so they load in their own chunk.
-const loadLivePreviews = () => import("./landing/LivePreviews");
-const LiveMapPreview = lazy(() => loadLivePreviews().then((module) => ({ default: module.LiveMapPreview })));
-const LiveSideDocumentPreview = lazy(() => loadLivePreviews().then((module) => ({ default: module.LiveSideDocumentPreview })));
 
 interface MarketingSiteProps {
   page: MarketingPage;
@@ -103,9 +97,9 @@ export default function MarketingSite({ page, signedIn, onNavigate, downloadLink
   );
 }
 
-function Logo() {
+function Logo({ size = 28 }: { size?: number }) {
   return (
-    <svg width="28" height="28" viewBox="0 0 64 64" aria-hidden="true">
+    <svg width={size} height={size} viewBox="0 0 64 64" aria-hidden="true">
       <rect x="0.5" y="0.5" width="63" height="63" rx="13.5" fill="#0b1318" stroke="rgba(224, 236, 230, 0.22)" />
       <path d="M14 42V26a9 9 0 0 1 18 0v16M32 26a9 9 0 0 1 18 0v16" fill="none" stroke="#ecf4ef" strokeWidth="4.5" strokeLinecap="round" />
       <circle cx="14" cy="42" r="5.5" fill="#7acaa4" />
@@ -168,237 +162,251 @@ function offerDesktopAgain() {
   if (readDesktopPreference() === "web") saveDesktopPreference(null);
 }
 
-function PrimaryActions({ site }: { site: SiteContext }) {
-  const primary = primaryDownload(site.platform, site.links);
+// Seeded so the night sky behind the hero window is the same on every visit.
+const SKY = (() => {
+  let seed = 7;
+  const next = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const colors = ["var(--mk-sage)", "var(--mk-violet)", "var(--mk-coral)", "var(--mk-ink)"];
+  const dots = Array.from({ length: 64 }, (_, index) => ({
+    x: next() * 1000, y: next() * 640, r: 1 + next() * 2.6, color: colors[Math.floor(next() * colors.length)], pulse: next() < 0.18, delay: (index % 9) * 0.55,
+  }));
+  const links: { d: string; color: string }[] = [];
+  dots.forEach((from, index) => {
+    dots.map((to, other) => ({ other, distance: Math.hypot(from.x - to.x, from.y - to.y) }))
+      .filter((candidate) => candidate.other > index && candidate.distance < 200)
+      .sort((left, right) => left.distance - right.distance)
+      .slice(0, 2)
+      .forEach(({ other }) => {
+        const to = dots[other];
+        const bendX = (from.x + to.x) / 2 + (from.y - to.y) * 0.18;
+        const bendY = (from.y + to.y) / 2 + (to.x - from.x) * 0.18;
+        links.push({ d: `M${from.x.toFixed(1)},${from.y.toFixed(1)} Q${bendX.toFixed(1)},${bendY.toFixed(1)} ${to.x.toFixed(1)},${to.y.toFixed(1)}`, color: from.color });
+      });
+  });
+  return { dots, links };
+})();
+
+function NightSky() {
   return (
-    <>
-      <div className="mk-actions">
-        {primary.kind === "desktop" ? (
-          <a className="mk-btn mk-btn-primary mk-btn-lg" href={downloadHref(primary.href ?? "", "hero")} onClick={offerDesktopAgain}><DownloadIcon />{primary.label}</a>
-        ) : (
-          <a className="mk-btn mk-btn-primary mk-btn-lg" href={site.webAppPath} onClick={site.go}>{site.signedIn ? "Open Margin Chat" : primary.label}</a>
-        )}
-        {/* A plain link: the trial loads as its own page, without the member app around it. */}
-        {!site.signedIn ? (
-          <a className="mk-btn mk-btn-ghost mk-btn-lg" href={GUEST_PATH}>Try it now, no sign-up</a>
-        ) : primary.kind === "desktop" ? (
-          <a className="mk-btn mk-btn-ghost mk-btn-lg" href={site.webAppPath} onClick={(event) => { stayInBrowser(); site.go(event); }}>Open in your browser</a>
-        ) : (
-          <a className="mk-btn mk-btn-ghost mk-btn-lg" href={MARKETING_PATHS.pricing} onClick={site.go}>See pricing</a>
-        )}
-      </div>
-      <p className="mk-action-note">
-        {primary.note} <a href={MARKETING_PATHS.download} onClick={site.go}>Other platforms</a>
-      </p>
-    </>
+    <svg className="mh-sky" viewBox="0 0 1000 640" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+      <defs>
+        <radialGradient id="mh-glow" cx="50%" cy="55%" r="60%"><stop offset="0" stopColor="#16303a" /><stop offset="1" stopColor="#0b1318" /></radialGradient>
+      </defs>
+      <rect width="1000" height="640" fill="url(#mh-glow)" />
+      {SKY.links.map((link, index) => <path key={index} d={link.d} stroke={link.color} strokeOpacity={0.16} fill="none" />)}
+      {SKY.dots.map((dot, index) => (
+        <g key={index}>
+          <circle cx={dot.x} cy={dot.y} r={dot.r * 3.2} fill={dot.color} opacity={0.08} />
+          <circle className={dot.pulse ? "mh-pulse" : undefined} style={dot.pulse ? { animationDelay: `${dot.delay}s` } : undefined} cx={dot.x} cy={dot.y} r={dot.r} fill={dot.color} opacity={0.75} />
+        </g>
+      ))}
+    </svg>
   );
 }
 
-const MAP_NODES = [
-  { label: "The printing press", x: 50, y: 50, kind: "center" },
-  { label: "Gutenberg Bible", x: 27, y: 27, kind: "note" },
-  { label: "Who could read in 1500?", x: 30, y: 76, kind: "note" },
-  { label: "Reformation", x: 73, y: 25, kind: "linked" },
-  { label: "Information overload", x: 76, y: 74, kind: "linked" },
-  { label: "+ Movable type (Wikipedia)", x: 12, y: 48, kind: "suggested" },
-  { label: "+ Martin Luther", x: 90, y: 49, kind: "suggested" },
-  { label: "+ Ask AI: Literacy", x: 13, y: 86, kind: "suggested" },
-] as const;
-const MAP_EDGES: [number, number][] = [[0, 1], [0, 2], [0, 3], [0, 4], [1, 5], [3, 6], [4, 6], [2, 7]];
-
-function MapPreview() {
+function HeroActions({ site }: { site: SiteContext }) {
+  const primary = primaryDownload(site.platform, site.links);
   return (
-    <div className="mk-map" role="img" aria-label="A map of linked notes around The printing press, with suggested topics from Wikipedia and Ask AI">
-      <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-        {MAP_EDGES.map(([from, to]) => (
-          <line key={`${from}-${to}`} x1={MAP_NODES[from].x} y1={MAP_NODES[from].y} x2={MAP_NODES[to].x} y2={MAP_NODES[to].y} vectorEffect="non-scaling-stroke" />
-        ))}
-      </svg>
-      {MAP_NODES.map((node) => (
-        <span key={node.label} className={`mk-map-node is-${node.kind}`} style={{ left: `${node.x}%`, top: `${node.y}%` }} aria-hidden="true">{node.label}</span>
-      ))}
-      <div className="mk-map-modes" aria-hidden="true"><span className="is-active">Canvas</span><span>Focus</span><span>Clusters</span></div>
+    <div className="mh-actions">
+      <div className="mh-row">
+        {primary.kind === "desktop" ? (
+          <a className="mk-btn mh-btn is-solid" href={downloadHref(primary.href ?? "", "hero")} onClick={offerDesktopAgain}><DownloadIcon />{primary.label}</a>
+        ) : (
+          <a className="mk-btn mh-btn is-solid" href={site.webAppPath} onClick={site.go}>{site.signedIn ? "Open Margin Chat" : primary.label}</a>
+        )}
+        {/* A plain link: the trial loads as its own page, without the member app around it. */}
+        {!site.signedIn ? (
+          <a className="mk-btn mh-btn" href={GUEST_PATH}>Try it now, no sign-up</a>
+        ) : primary.kind === "desktop" ? (
+          <a className="mk-btn mh-btn" href={site.webAppPath} onClick={(event) => { stayInBrowser(); site.go(event); }}>Open in your browser</a>
+        ) : null}
+      </div>
+      <p className="mh-small">{primary.note} <a href={MARKETING_PATHS.download} onClick={site.go}>Other platforms</a></p>
     </div>
   );
 }
 
-function Feature({ eyebrow, tone, title, children, visual, reverse }: { eyebrow: string; tone: string; title: string; children: ReactNode; visual: ReactNode; reverse?: boolean }) {
-  return (
-    <section className="mk-section">
-      <div className={reverse ? "mk-wrap mk-split is-reverse" : "mk-wrap mk-split"}>
-        <div>
-          <p className={`mk-eyebrow is-${tone}`}>{eyebrow}</p>
-          <h2 className="mk-h2">{title}</h2>
-          {children}
-        </div>
-        {visual}
-      </div>
-    </section>
-  );
+const FEATURE_TILES: { clip: ClipName; lead: string; rest: string; label: string; wide?: boolean }[] = [
+  { clip: "margin-note", lead: "Notes in the margin.", rest: "Select a phrase and write beside it. The page stays exactly where you left it.", label: "Writing a margin note beside a phrase" },
+  { clip: "map-view", lead: "A map of everything you know.", rest: "Every note and link drawn as one map beside the page. Click from idea to idea without losing your place.", label: "The Map beside a note, clicking from note to note" },
+  { clip: "vault-search", lead: "Ask your own notes.", rest: "Press ⌘K to find the passage, not just the file, or get an answer drawn from your vault with its sources.", label: "Search answering from the vault" },
+  { clip: "roadmap", lead: "Learn anything in order.", rest: "Type a goal and AI drafts a roadmap of lessons inside your vault, ready to read, question and extend.", label: "Typing a goal, AI drafts a roadmap, opening lesson one" },
+  { clip: "explore", lead: "Explore past the edge of your notes.", rest: "Pull Wikipedia and AI topics onto the map like shelves in a library, read about each one, and keep what’s useful as a note.", label: "Wikipedia shelves on the map, AI topic details, saving one as a note", wide: true },
+];
+
+const AI_STEPS: { title: string; call: ReactNode }[] = [
+  { title: "Search every note by words or meaning", call: <><b>search_vault</b>(<i>"rapamycin dose and immune effects"</i>)</> },
+  { title: "Read a document and see what it links to", call: <><b>read_document</b>(<em>"mTOR and rapamycin"</em>) · <b>list_related</b>(…)</> },
+  { title: "Save an answer as a new note, linked to its source", call: <><b>create_document</b>(title: <i>"Weekly dosing trials"</i>, parent: <em>"mTOR and rapamycin"</em>)</> },
+  { title: "Turn a course or syllabus into a study roadmap", call: <><b>create_roadmap</b>(<i>"Biology of aging, 12 weeks"</i>)</> },
+  { title: "Edit only what AI wrote, never your own lines", call: <><b>update_document</b>(…) <i>// your lines stay yours</i></> },
+];
+
+const ICON_FEATURES: { title: string; text: string; icon: ReactNode }[] = [
+  { title: "Plain Markdown", text: "Open your notes in any editor.", icon: <><path d="M6 3h9l4 4v14H6z" /><path d="M14 3v5h5M9 13h7M9 17h5" /></> },
+  { title: "Your own keys", text: "Use any model you already pay for.", icon: <><circle cx="8" cy="15" r="4" /><path d="M11 12l8-8m-3 3 3 3m-6 0 2 2" /></> },
+  { title: "Agent mode", text: "AI works through your notes step by step.", icon: <><path d="M12 3l2 5 5 2-5 2-2 5-2-5-5-2 5-2z" /><path d="M19 16l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z" /></> },
+  { title: "Wiki links", text: "Type [[ to link any note to another.", icon: <><path d="M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1" /><path d="M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1" /></> },
+  { title: "Code that runs", text: "Python, SQL and JavaScript cells in a page.", icon: <path d="M8 8l-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14" /> },
+  { title: "Search that answers", text: "Find the line, or ask the whole vault.", icon: <><circle cx="11" cy="11" r="6" /><path d="M20 20l-4.5-4.5" /></> },
+  { title: "Hide from AI", text: "Private notes stay out of every request.", icon: <><path d="M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6z" /><path d="M4 4l16 16" /></> },
+  { title: "Quiet by default", text: "Extra tools stay off until you want them.", icon: <><path d="M4 5h16v11H4zM8 20h8" /><path d="M8 9h3M8 12h5" /></> },
+];
+
+function Lead({ lead, children }: { lead: string; children: ReactNode }) {
+  return <p className="mh-lead"><strong>{lead}</strong> <span>{children}</span></p>;
 }
 
 function HomePage({ site }: { site: SiteContext }) {
-  // One sample vault feeds both live previews, so a side document made in one shows up on the map.
-  const [vault, setVault] = useState(createDemoVault);
+  const hasDesktop = Boolean(site.links.mac || site.links.windows || site.links.linux);
   return (
-    <>
-      <section className="mk-hero">
-        <div className="mk-wrap">
-          <p className="mk-eyebrow is-sage">FOR MAC, THE WEB AND CHROME</p>
-          <h1 className="mk-h1">Think in the margins.</h1>
-          <p className="mk-lede">Read, write and think with AI in one document. Select any passage to leave a margin note beside it, or open a side document for the new idea it gave you. Then see how everything connects on the Map.</p>
-          <PrimaryActions site={site} />
+    <div className="mh">
+      <section className="mh-wrap mh-grid mh-hero" aria-label="Introduction">
+        <div className="mh-tile mh-pad mh-intro">
+          <span className="mh-mark"><Logo size={64} /></span>
+          <h1 className="mh-h1">Meet Margin Chat. <span>A second brain for hard problems.</span></h1>
+          <HeroActions site={site} />
         </div>
-        <div className="mk-wrap mk-hero-preview"><Clip name="web-docs" label="Margin Chat on a computer: making a margin note and a side document from a passage" /></div>
-      </section>
-
-      <section className="mk-section" id="see-it-working">
-        <div className="mk-wrap">
-          <p className="mk-eyebrow is-sage">SEE IT WORKING</p>
-          <h2 className="mk-h2">The same vault on your computer, beside any web page, and on your phone.</h2>
-          <p className="mk-body is-intro">These are recordings of the real app, not mockups.</p>
-          <SeeItWorking />
-        </div>
-      </section>
-
-      <section className="mk-section is-roomy">
-        <div className="mk-wrap">
-          <h2 className="mk-h2 is-wide">Chats scroll away. Ideas shouldn’t.</h2>
-          <p className="mk-body is-intro">A normal AI chat is one long line. Every tangent pushes the original question further up the page, and the good answers end up buried in a history you never reopen. In Margin Chat everything is a document, and each tangent gets its own place beside the words that started it.</p>
-          <div className="mk-grid3">
-            <div className="mk-point is-coral"><h3>Notes in the margin</h3><p>Select a sentence to comment on it or ask AI about it. The note sits beside that passage and the document stays where you left it.</p></div>
-            <div className="mk-point is-sage"><h3>Side documents for new ideas</h3><p>When a passage sparks something bigger, open a side document in its own pane, linked to the words it came from.</p></div>
-            <div className="mk-point is-violet"><h3>See the shape of it</h3><p>Open the map and your notes become a graph you can arrange, cluster and grow.</p></div>
+        <div className="mh-tile mh-stage">
+          <NightSky />
+          <div className="mh-window">
+            <div className="mh-window-bar" aria-hidden="true"><i /><i /><i /><span>mTOR and rapamycin</span></div>
+            <Clip name="askai" className="mh-video" label="Highlighting a sentence and asking AI: the answer opens as a linked side document" />
           </div>
         </div>
       </section>
 
-      <section className="mk-section" id="features">
-        <div className="mk-wrap">
-          <p className="mk-eyebrow is-coral">BRANCHES AND NOTES</p>
-          <div className="mk-split is-tight">
-            <h2 className="mk-h2">Follow a tangent without losing your place.</h2>
-            <p className="mk-body">Select any passage and open a side document beside it, linked to the words you highlighted. The original stays exactly where you left it. Try it below: this is the real editor, running on a sample vault in your browser.</p>
-          </div>
-          <Suspense fallback={<div className="mk-live-loading" role="status">Loading the live preview…</div>}>
-            <LiveSideDocumentPreview vault={vault} setVault={setVault} />
-          </Suspense>
-          <p className="mk-live-caption">Nothing here is saved or sent anywhere. Reload the page to start over.</p>
+      <section className="mh-wrap mh-grid" aria-label="What Margin Chat is">
+        <div className="mh-tile mh-pad">
+          <Lead lead="Margin Chat is where you think a hard problem through, with AI beside you.">
+            Highlight any line to write a note in its margin or ask AI about it. The answer opens as its own document, linked to the words that started it, so a tangent never buries the question. Everything you write is plain Markdown on your own disk, drawn as one map you can walk through.
+          </Lead>
         </div>
       </section>
 
-      <Feature
-        eyebrow="YOUR VAULT"
-        tone="sage"
-        title="Plain Markdown, on your own disk."
-        reverse
-        visual={(
-          <pre className="mk-panel mk-code" aria-label="Example note file">
-            <span className="is-muted">~/Vault/Reading/who-could-read-in-1500.md</span>{"\n\n"}
-            <span className="is-sage">---</span>{"\n"}
-            parent: <span className="is-coral">"[[The printing press]]"</span>{"\n"}
-            related:{"\n"}
-            {"  - "}<span className="is-coral">"[[Reformation]]"</span>{"\n"}
-            source: chat{"\n"}
-            <span className="is-sage">---</span>{"\n"}
-            <span className="is-ink"># Who could read in 1500?</span>{"\n"}
-            Signatures on marriage registers suggest…{"\n\n"}
-            {"```mermaid\ngraph LR; Press-->Books-->Readers\n```"}
-          </pre>
-        )}
-      >
-        <p className="mk-body">Point Margin Chat at a folder and your notes stay ordinary files you can open in any editor. Links between notes are written as wikilinks in the frontmatter, so the connections travel with the files.</p>
-        <ul className="mk-list">
-          <li>Live Preview editor with Mermaid diagrams</li>
-          <li>Video and YouTube embeds with clickable timestamps</li>
-          <li>Optional cloud vault so your notes are on every device</li>
-        </ul>
-      </Feature>
-
-      <section className="mk-section" id="maps">
-        <div className="mk-wrap">
-          <p className="mk-eyebrow is-violet">MAPS</p>
-          <div className="mk-split is-tight">
-            <h2 className="mk-h2">See how your ideas connect, then grow the map.</h2>
-            <p className="mk-body">The map draws every note and link in your vault. Search a topic to pull in its Wikipedia article and related pages, or ask AI to suggest what belongs next to it.</p>
-          </div>
-          <Suspense fallback={<MapPreview />}>
-            <LiveMapPreview vault={vault} setVault={setVault} />
-          </Suspense>
-          <p className="mk-live-caption">This is the real Map view. Drag the canvas, zoom, switch between Canvas, Focus and Clusters, and open a card to read it. Side documents you created above appear here too.</p>
-          <div className="mk-grid3 is-compact">
-            <div><h3 className="mk-h3">Canvas</h3><p className="mk-body">Place notes where you want them, drag to arrange, and tidy up in one click.</p></div>
-            <div><h3 className="mk-h3">Focus</h3><p className="mk-body">Center one note and see only what it links to and from.</p></div>
-            <div><h3 className="mk-h3">Clusters</h3><p className="mk-body">Group notes by their links or by your own groups, even across thousands of notes.</p></div>
-          </div>
-        </div>
+      <section className="mh-wrap mh-grid mh-two" id="features" aria-label="Features">
+        {FEATURE_TILES.map((tile) => (
+          <article key={tile.clip} className={`mh-tile mh-feature${tile.wide ? " is-wide" : ""}`}>
+            <div className="mh-shot"><Clip name={tile.clip} className="mh-video" label={tile.label} /></div>
+            <Lead lead={tile.lead}>{tile.rest}</Lead>
+          </article>
+        ))}
       </section>
+      <p className="mh-wrap mh-small mh-note">These are recordings of the real app, using a sample vault about aging research.</p>
 
-      <section className="mk-section">
-        <div className="mk-wrap">
-          <h2 className="mk-h2">And the rest of the toolkit</h2>
-          <div className="mk-grid3">
-            <div className="mk-panel mk-card"><h3 className="mk-h3">Agent mode</h3><p className="mk-body">Switch Ask AI to Agent and it works through your notes on its own, showing each step it takes.</p></div>
-            <div className="mk-panel mk-card"><h3 className="mk-h3">Search that shows the passage</h3><p className="mk-body">Results open as rendered previews with your search terms highlighted, so you find the line, not just the file.</p></div>
-            <div className="mk-panel mk-card"><h3 className="mk-h3">Titles that write themselves</h3><p className="mk-body">New chats and notes get a short, sensible title automatically, so your vault stays readable.</p></div>
-          </div>
-        </div>
-      </section>
-
-      <section className="mk-section" id="ai-apps">
-        <div className="mk-wrap">
-          <p className="mk-eyebrow is-violet">SECOND BRAIN</p>
-          <div className="mk-split is-tight">
-            <h2 className="mk-h2">Bring the AI you already pay for.</h2>
-            <div>
-              <p className="mk-body">Connect Claude, ChatGPT, Gemini, Muse, Claude Code or Cursor to your vault. While you chat there, they search your notes and save what you make together into Margin Chat, so every app adds to the same second brain.</p>
-              <p><a className="mk-strong-link" href={MARKETING_PATHS.connect} onClick={site.go}>Set up your AI apps →</a></p>
-            </div>
-          </div>
-          <a className="mk-connect-teaser-link" href={MARKETING_PATHS.connect} onClick={site.go}>
-            <picture>
-              <source media="(max-width: 640px)" srcSet="/connect/ai-apps-to-margin-chat-narrow.svg" width={480} height={1220} />
-              <img className="mk-connect-teaser" src="/connect/ai-apps-to-margin-chat.svg" width={1200} height={660} loading="lazy" alt="Your AI apps connect to Margin Chat's MCP server, which searches and reads your vault and can create documents or add to them, but never edits or deletes." />
-            </picture>
-          </a>
-        </div>
-      </section>
-
-      <section className="mk-section">
-        <div className="mk-wrap">
-          <h2 className="mk-h2">Wherever you read</h2>
-          <p className="mk-body is-intro">One account, the same vault, four ways in.</p>
-          <div className="mk-grid4">
-            <a className="mk-panel mk-card mk-card-link" href={MARKETING_PATHS.download} onClick={site.go}><strong>Desktop app</strong><span>{site.links.mac || site.links.windows || site.links.linux ? "macOS, Windows and Linux." : "Coming soon."}</span></a>
-            <a className="mk-panel mk-card mk-card-link" href={site.webAppPath} onClick={site.go}><strong>Web</strong><span>Any modern browser, nothing to install.</span></a>
-            <a className="mk-panel mk-card mk-card-link" href={MARKETING_PATHS.download} onClick={site.go}><strong>Chrome extension</strong><span>Your workspace docked beside any web page.</span></a>
-            <a className="mk-panel mk-card mk-card-link" href={site.webAppPath} onClick={site.go}><strong>Phone</strong><span>Swipe in for the sidebar. + and the mic sit by your thumb.</span></a>
-          </div>
-        </div>
-      </section>
-
-      <section className="mk-section">
-        <div className="mk-wrap mk-split is-top">
+      <section className="mh-wrap" id="ai-apps" aria-labelledby="mh-ai-title">
+        <div className="mh-band">
           <div>
-            <h2 className="mk-h2">Simple pricing</h2>
-            <p className="mk-body">The desktop app is free with your own AI keys and no account. Cloud and Cloud + AI add the web and every device, free for the trial.</p>
-            <p><a className="mk-strong-link" href={MARKETING_PATHS.pricing} onClick={site.go}>See full pricing →</a></p>
+            <h2 className="mh-h2" id="mh-ai-title">Your AI apps can read and write your vault.</h2>
+            <p className="mh-lead"><span>Keep using the AI you already pay for. Connect it once and it searches your notes while you chat, then saves what you make together back into Margin Chat.</span></p>
+            <div className="mh-steps">
+              {AI_STEPS.map((step, index) => (
+                <details key={step.title} open={index === 0}>
+                  <summary>{step.title}</summary>
+                  <code>{step.call}</code>
+                </details>
+              ))}
+            </div>
+            <div className="mh-apps" aria-label="Works with">
+              {["Claude", "ChatGPT", "Gemini", "Muse", "Claude Code", "Cursor"].map((app) => <span key={app}>{app}</span>)}
+            </div>
+            <p><a className="mk-strong-link" href={MARKETING_PATHS.connect} onClick={site.go}>Set up your AI apps →</a></p>
           </div>
-          <div className="mk-grid3">
-            <div className="mk-plan-mini"><strong>Free</strong><span className="mk-price">$0</span><span>Desktop app, no account. Your own API keys.</span></div>
-            <div className={`mk-plan-mini${site.cloudAvailable === false ? " is-unavailable" : ""}`}><strong>Cloud{site.cloudAvailable === false ? <small> · Coming soon</small> : null}</strong><span className="mk-price">$10<small>/mo</small></span><span>Your own API keys. Cloud vault that syncs automatically.</span></div>
-            <div className="mk-plan-mini is-featured"><strong>Cloud + AI</strong><span className="mk-price">$20<small>/mo</small></span><span>Includes $20 of AI credit every month. Cloud vault.</span></div>
+          <div className="mh-chat" aria-label="Example of an AI app using Margin Chat">
+            <div className="mh-msg is-me">What did my notes say about weekly rapamycin doses? Save a summary next to them.</div>
+            <div className="mh-tool"><i /><span><b>search_vault</b> · 6 passages in 3 notes</span></div>
+            <div className="mh-tool"><i /><span><b>read_document</b> · mTOR and rapamycin</span></div>
+            <div className="mh-msg">Your note on <u>mTOR and rapamycin</u> asks whether a low weekly dose slows aging in humans. Two linked notes cite the 2009 mouse study and one trial on immune response in older adults. I’ve saved a short summary beside them.</div>
+            <div className="mh-tool"><i /><span><b>create_document</b> · Weekly dosing trials</span></div>
+            <div className="mh-saved"><Logo size={16} />Saved to your vault, linked to “mTOR and rapamycin”</div>
+            <p className="mh-small">Sample conversation.</p>
           </div>
         </div>
       </section>
 
-      <section className="mk-section is-cta">
-        <div className="mk-wrap">
-          <h2 className="mk-h1 is-cta">Your next tangent deserves a margin.</h2>
-          <PrimaryActions site={site} />
+      <section className="mh-wrap mh-grid mh-files" aria-label="Your files and keys">
+        <div className="mh-tile mh-pad">
+          <div className="mh-path">~/iCloud/Vault/Aging/mTOR and rapamycin.md</div>
+          <pre className="mh-code" aria-label="Example note file">
+            <span className="is-coral">---</span>{"\n"}
+            <span className="is-coral">parent:</span> <span className="is-sage">"[[Why we age]]"</span>{"\n"}
+            <span className="is-coral">related:</span>{"\n"}
+            {"  - "}<span className="is-sage">"[[Autophagy]]"</span>{"\n"}
+            {"  - "}<span className="is-sage">"[[Caloric restriction]]"</span>{"\n"}
+            <span className="is-coral">---</span>{"\n"}
+            <span className="is-ink"># mTOR and rapamycin</span>{"\n"}
+            mTOR is a protein that senses nutrients and{"\n"}tells the cell to grow. Rapamycin blocks it.
+          </pre>
+        </div>
+        <div className="mh-tile mh-pad">
+          <h2 className="mh-h2">Your files. Your keys.</h2>
+          <p className="mh-lead"><span>The desktop app is free and needs no account. Point it at a folder and your notes stay ordinary Markdown files, links and all.</span></p>
+          <ul className="mh-ticks">
+            <li><CheckIcon /><span><strong>Bring your own AI.</strong> Add an OpenAI, Anthropic or Gemini key and pay them directly.</span></li>
+            <li><CheckIcon /><span><strong>Sync with what you have.</strong> Keep the folder in iCloud Drive or Google Drive.</span></li>
+            <li><CheckIcon /><span><strong>Hide anything from AI.</strong> One switch keeps a note out of every AI request.</span></li>
+          </ul>
         </div>
       </section>
-    </>
+
+      <section className="mh-wrap mh-grid mh-two" aria-label="Platforms">
+        <div className="mh-tile mh-pad">
+          <Lead lead="Made for the computer you think on.">A desktop app first, with the same vault on the web, your phone and beside any page in Chrome.</Lead>
+          <dl className="mh-pills">
+            <dt>Apps</dt>
+            <dd><span className={site.links.mac ? "is-on" : undefined}>Mac</span><span>Web</span><span>iPhone &amp; Android</span><span>Chrome extension</span></dd>
+            <dt>{hasDesktop ? "Also" : "Coming"}</dt>
+            <dd>{!site.links.mac ? <span>Mac app</span> : null}<span>Windows</span><span>Linux</span></dd>
+          </dl>
+        </div>
+        <div className="mh-tile mh-pad mh-maker">
+          <div className="mh-dots" aria-hidden="true"><i className="is-sage" /><i className="is-violet" /><i className="is-coral" /></div>
+          <Lead lead="Built for one hard problem first.">Margin Chat started as a tool for working on longevity research with AI. It works the same for any question too big for one chat.</Lead>
+        </div>
+      </section>
+
+      <section className="mh-wrap" aria-label="More features">
+        <div className="mh-tile mh-icons">
+          {ICON_FEATURES.map((feature) => (
+            <div key={feature.title}>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{feature.icon}</svg>
+              <h3>{feature.title}</h3>
+              <p>{feature.text}</p>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <section className="mh-wrap mh-pricing" aria-labelledby="mh-price-title">
+        <h2 className="mh-h2" id="mh-price-title">Free to start. Pay for the cloud when you want it.</h2>
+        <div className="mh-grid mh-plans">
+          <div className="mh-tile mh-pad mh-plan">
+            <h3>Free</h3><div className="mh-price">$0</div>
+            <p>The desktop app with your own AI keys.</p>
+            <ul><li>No account needed</li><li>Vault folder on your disk</li><li>iCloud or Google Drive sync</li></ul>
+            <a className="mk-btn mh-btn is-solid" href={MARKETING_PATHS.download} onClick={site.go}>Download the app</a>
+          </div>
+          <div className={`mh-tile mh-pad mh-plan${site.cloudAvailable === false ? " is-unavailable" : ""}`}>
+            <h3>Cloud{site.cloudAvailable === false ? <small> · Coming soon</small> : null}</h3><div className="mh-price">$10<small> / month</small></div>
+            <p>Your vault on every device, your own keys.</p>
+            <ul><li>Web and phone</li><li>Cloud vault that syncs itself</li><li>Connect Claude, ChatGPT and Gemini</li></ul>
+            <a className="mk-btn mh-btn" href={MARKETING_PATHS.pricing} onClick={site.go}>14-day free trial</a>
+          </div>
+          <div className="mh-tile mh-pad mh-plan is-featured">
+            <h3>Cloud + AI</h3><div className="mh-price">$20<small> / month</small></div>
+            <p>Everything in Cloud, and we run the models.</p>
+            <ul><li>$20 of AI credit every month</li><li>Unused credit rolls over</li><li>Chrome extension</li></ul>
+            <a className="mk-btn mk-btn-primary mh-btn" href={MARKETING_PATHS.pricing} onClick={site.go}>14-day free trial</a>
+          </div>
+        </div>
+      </section>
+
+      <section className="mh-wrap mh-cta" aria-label="Get Margin Chat">
+        <Logo size={56} />
+        <h2 className="mh-h2">Give your next idea a margin.</h2>
+        <HeroActions site={site} />
+      </section>
+    </div>
   );
 }
 
@@ -534,16 +542,17 @@ function DownloadPage({ site }: { site: SiteContext }) {
   let firstOpen: string | null = null;
   const version = links.desktopVersion ? ` Version ${links.desktopVersion}.` : "";
   const installer = (href: string, label: string, tone = "primary") => <a className={`mk-btn mk-btn-${tone} mk-btn-lg`} href={downloadHref(href, "download-page")} onClick={offerDesktopAgain}><DownloadIcon />{label}</a>;
-  if (tab === "mac") {
-    // The Mac app isn't notarized by Apple, so the web app added to the Dock is the main way in; the download is for
-    // people who want their vault as a folder of Markdown files on the Mac.
+  if (tab === "mac" && links.mac) {
+    title = "Margin Chat for macOS";
+    body = `Free, with no account. Your vault is a folder of Markdown files on your Mac, and AI runs on your own keys. Apple Silicon and Intel.${version}`;
+    actions = <>{installer(links.mac, "Download for Mac")}{webApp("Open in your browser", "ghost")}</>;
+    // Not notarized by Apple yet, so Gatekeeper stops the first open.
+    firstOpen = "Apple hasn’t checked the app yet, so the first time you open it macOS says it can’t verify it. Choose Done, open System Settings, then Privacy & Security, scroll down and choose Open Anyway. After that it opens normally.";
+  } else if (tab === "mac") {
     title = "Margin Chat for macOS";
     body = "Open Margin Chat, then add it to your Dock so it opens in its own window like any other app."
       + " In Safari, choose File, then Add to Dock. In Chrome, open the ⋮ menu, then Cast, save, and share, then Install page as app.";
-    actions = <>{webApp()}{links.mac ? installer(links.mac, "Download the Mac app", "ghost") : null}</>;
-    firstOpen = links.mac
-      ? `The Mac app keeps your vault as a folder of Markdown files you can open in other apps. Apple hasn’t checked it, so the first time you open it, macOS says it can’t verify the app: open System Settings, then Privacy & Security, and choose Open Anyway. Apple Silicon and Intel.${version}`
-      : null;
+    actions = webApp();
   } else if (tab === "windows" && links.windows) {
     title = "Margin Chat for Windows";
     body = `The desktop app keeps your vault on your PC and tells you when an update is ready. For 64-bit Windows 10 and 11.${version}`;

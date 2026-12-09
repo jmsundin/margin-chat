@@ -44,7 +44,7 @@ async function click(element: HTMLElement) {
 
 try {
   await act(async () => { root.render(createElement(App)); });
-  await flushUntil(() => container.textContent?.includes("Think in the margins.") ?? false, "Signed-out visitors should see the landing page");
+  await flushUntil(() => container.textContent?.includes("Meet Margin Chat.") ?? false, "Signed-out visitors should see the landing page");
   assert(container.textContent?.includes("Open the web app"), "Windows visitors are offered the web app");
   assert(container.textContent?.includes("Windows app is coming soon"));
 
@@ -58,9 +58,8 @@ try {
   assert.equal(selected?.textContent, "Windows", "The download page preselects the visitor's system");
   const macTab = [...container.querySelectorAll('[role="tab"]')].find((tab) => tab.textContent === "macOS") as unknown as HTMLElement;
   await click(macTab);
-  assert(container.textContent?.includes("Add to Dock"), "The Mac tab explains adding the web app to the Dock");
-  const macDownload = [...container.querySelectorAll("a")].find((anchor) => anchor.textContent?.trim() === "Download the Mac app");
-  assert.equal(macDownload?.getAttribute("href"), "/api/downloads/desktop/mac?from=download-page", "A published Mac build is still offered from the server's list");
+  const macDownload = [...container.querySelectorAll("a")].find((anchor) => anchor.textContent?.trim() === "Download for Mac");
+  assert.equal(macDownload?.getAttribute("href"), "/api/downloads/desktop/mac?from=download-page", "A published Mac build comes first on the Mac tab");
   assert(container.textContent?.includes("Open Anyway"), "The Mac download says how to open an app Apple hasn't checked");
   const linuxTab = [...container.querySelectorAll('[role="tab"]')].find((tab) => tab.textContent === "Linux") as unknown as HTMLElement;
   await click(linuxTab);

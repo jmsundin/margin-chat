@@ -100,8 +100,8 @@ export interface PrimaryDownload {
 }
 
 export function primaryDownload(platform: VisitorPlatform, links: DownloadLinks): PrimaryDownload {
-  // The Mac app isn't notarized by Apple, so on a Mac the web app (added to the Dock) comes first; the download page
-  // still offers the app.
+  // Once a Mac build is published, the free desktop app (no account) comes first; until then the web app, added to the Dock.
+  if (platform === "mac" && links.mac) return { kind: "desktop", label: "Download for Mac", note: "Free, no account. Apple Silicon and Intel.", href: links.mac };
   if (platform === "mac") return { kind: "web", label: "Open the web app", note: "Add it to your Dock: in Safari choose File, then Add to Dock." };
   if (platform === "windows" && links.windows) return { kind: "desktop", label: "Download for Windows", note: "Windows 10 and 11, 64-bit", href: links.windows };
   if (platform === "linux" && links.linux) return { kind: "desktop", label: "Download for Linux", note: "AppImage for 64-bit Intel and AMD", href: links.linux };
