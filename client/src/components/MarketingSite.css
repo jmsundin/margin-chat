@@ -354,3 +354,11 @@
 @media (prefers-reduced-motion: reduce) {
   .mh-pulse { animation: none; }
 }
+
+/* Touch screens: the header and footer links are finger-sized (they were about 22px tall on a phone). */
+@media (pointer: coarse) {
+  .mk .mk-nav > a:not(.mk-btn) { display: inline-flex; align-items: center; min-height: 40px; }
+  .mk-nav { row-gap: 0; }
+  .mk-footer nav { gap: 2px; }
+  .mk-footer nav a { display: inline-flex; align-items: center; min-height: 40px; }
+}
