@@ -170,7 +170,7 @@ export interface ThreadSummary {
   id: string;
   kind?: "chat" | "note";
   /** Set when the document shows a PDF or image from the vault. */
-  fileKind?: "pdf" | "image" | "html";
+  fileKind?: "pdf" | "image" | "html" | "file";
   groupId?: string | null;
   preview: string;
   title: string;

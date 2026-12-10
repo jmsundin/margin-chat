@@ -23,20 +23,22 @@ describe("planVaultUpload", () => {
     expect(plan.added).toEqual(["Ideas.md", "Groceries.txt"]);
   });
 
-  test("adds PDFs and photos as files, and names what it leaves out", () => {
+  test("adds PDFs, photos and any other file, and names what it leaves out", () => {
     const plan = planVaultUpload([
       upload("Paper.pdf", text("%PDF-1.7")),
       upload("IMG_0001.JPG", new Uint8Array([1, 2, 3])),
       upload("Huge.pdf", { length: 300 * 1024 * 1024 + 1 } as Uint8Array),
       upload("Song.mp3", new Uint8Array([1])),
+      upload("LICENSE", new Uint8Array([1])),
       upload("Broken.md", new Uint8Array([0xff, 0xfe, 0xfd])),
     ], [], now);
+    expect(plan.files["Song.mp3"]).toMatchObject({ encoding: "base64", contentType: "audio/mpeg" });
     expect(plan.files["Paper.pdf"]).toMatchObject({ encoding: "base64", contentType: "application/pdf" });
     expect(plan.files["IMG_0001.jpg"]).toMatchObject({ encoding: "base64", contentType: "image/jpeg" });
-    expect(plan.skipped.map((item) => item.name)).toEqual(["Huge.pdf", "Song.mp3", "Broken.md"]);
+    expect(plan.skipped.map((item) => item.name)).toEqual(["Huge.pdf", "LICENSE", "Broken.md"]);
     expect(plan.createdAtByPath["Paper.pdf"]).toBe("2026-10-22T17:00:00.000Z");
-    expect(describeVaultUpload(plan)).toBe("Added 2 files to your vault. Not added: “Huge.pdf” is larger than 300 MB, the most a vault file can sync; "
-      + "“Song.mp3” isn’t a note, PDF, image, HTML page or zip; “Broken.md” isn’t readable text.");
+    expect(describeVaultUpload(plan)).toBe("Added 3 files to your vault. Not added: “Huge.pdf” is larger than 300 MB, the most a vault file can sync; "
+      + "“LICENSE” has no file extension, or is a kind of file Margin Chat leaves alone; “Broken.md” isn’t readable text.");
   });
 
   test("keeps a zipped page and the files it loads together in a folder named after the zip", () => {

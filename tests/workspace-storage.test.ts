@@ -273,7 +273,7 @@ describe("portable folder companions", () => {
     expect(companions[descriptor]).toBeDefined();
   });
 
-  test("discovers only managed attachments/conflicts/settings and keeps Markdown attachments binary", async () => {
+  test("discovers managed attachments/conflicts/settings and every other file, and keeps Markdown attachments binary", async () => {
     const folder = memoryDirectory({
       "Attachments/doc/original.md": new Uint8Array([35, 32, 83, 111, 117, 114, 99, 101]),
       "Attachments/doc/metadata.json": '{"id":"doc"}',
@@ -281,26 +281,38 @@ describe("portable folder companions", () => {
       "workspace.json": '{"settings":"portable"}',
       "Private/unrelated.bin": new Uint8Array([255, 254]),
       "Unrelated.txt": "Keep untouched.",
+      "Latin-1.txt": new Uint8Array([0x63, 0x61, 0x66, 0xe9]),
     });
     const { files } = await readConnectedDirectoryCompanions(folder.handle);
-    expect(Object.keys(files).sort()).toEqual(["Attachments/doc/metadata.json", "Attachments/doc/original.md", "_conflicts/offline/Note.md", "workspace.json"]);
+    // A text file that isn't UTF-8 is kept byte for byte instead of stopping the scan.
+    expect(files["Latin-1.txt"]).toEqual({ content: "Y2Fm6Q==", encoding: "base64", contentType: "text/plain" });
+    expect(Object.keys(files).sort()).toEqual(["Attachments/doc/metadata.json", "Attachments/doc/original.md", "Latin-1.txt", "Private/unrelated.bin", "Unrelated.txt",
+      "_conflicts/offline/Note.md", "workspace.json"]);
     expect(files["Attachments/doc/original.md"]).toEqual({ content: "IyBTb3VyY2U=", encoding: "base64" });
+    expect(files["Private/unrelated.bin"]).toEqual({ content: "//4=", encoding: "base64", contentType: "application/octet-stream" });
+    expect(files["Unrelated.txt"]).toEqual({ content: "Keep untouched.", contentType: "text/plain" });
     expect(files["_conflicts/offline/Note.md"].content).toBe("Offline note.");
     expect(folder.writes).toHaveLength(0);
   });
 
-  test("writes binary originals and portable settings without touching other paths", async () => {
-    const folder = memoryDirectory({ "Other/file.bin": new Uint8Array([99]), "Notes/existing.md": "Keep note." });
+  test("never writes over a file on disk it didn't expect", async () => {
+    const folder = memoryDirectory({ "Other/file.bin": new Uint8Array([99]) });
+    await expect(syncConnectedDirectoryCompanions(folder.handle, { "Other/file.bin": { content: "Bw==", encoding: "base64" } }, {}))
+      .rejects.toBeInstanceOf(LocalDirectoryConflictError);
+    expect(folder.files.get("Other/file.bin")).toEqual(new Uint8Array([99]));
+    expect(folder.writes).toHaveLength(0);
+  });
+
+  test("writes binary originals and portable settings without touching Markdown", async () => {
+    const folder = memoryDirectory({ "Notes/existing.md": "Keep note." });
     const next = {
       "Attachments/id/file.bin": { content: "AP+AQA==", encoding: "base64" as const },
       "_conflicts/offline/Note.md": { content: "Conflict copy." },
       "workspace.json": { content: '{"files":[]}' },
-      "Other/file.bin": { content: "unrelated input ignored" },
       "Notes/existing.md": { content: "unrelated input ignored" },
     };
     const { files: synced } = await syncConnectedDirectoryCompanions(folder.handle, next, {});
     expect(folder.files.get("Attachments/id/file.bin")).toEqual(new Uint8Array([0, 255, 128, 64]));
-    expect(folder.files.get("Other/file.bin")).toEqual(new Uint8Array([99]));
     expect(folder.files.get("Notes/existing.md")).toBe("Keep note.");
     expect(Object.keys(synced)).toHaveLength(3);
     const { files: reread } = await readConnectedDirectoryCompanions(folder.handle, synced);

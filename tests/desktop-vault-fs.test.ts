@@ -184,12 +184,13 @@ describe("the page hearing the desktop app's watcher", () => {
       for (let tries = 0; tries < 150 && heard === 0; tries += 1) await new Promise((resolve) => setTimeout(resolve, 20));
       expect(heard).toBe(1);
 
-      // The scan lists files the app doesn't sync, for Vault settings.
+      // Every file is synced now, so the scan lists none the app leaves alone; noise isn't listed at all.
       await writeFile(path.join(root, "Budget.xlsx"), "x");
       await writeFile(path.join(root, ".DS_Store"), "x");
       const unsynced: string[] = [];
-      await storage.listLocalDirectoryFiles("user-1", status.directoryId, unsynced);
-      expect(unsynced).toEqual(["Budget.xlsx"]);
+      const listing = await storage.listLocalDirectoryFiles("user-1", status.directoryId, unsynced);
+      expect(unsynced).toEqual([]);
+      expect(listing?.map((file) => file.path)).toEqual(["Budget.xlsx"]);
     } finally {
       stop();
       watchers.closeAll();
@@ -197,11 +198,9 @@ describe("the page hearing the desktop app's watcher", () => {
     }
   });
 
-  test("only files Margin Chat leaves alone count as unsynced", async () => {
+  test("every file syncs, so none count as unsynced", async () => {
     const { isUnsyncedFolderFile } = await import("../client/src/lib/workspaceStorage");
-    expect(isUnsyncedFolderFile("Budget.xlsx")).toBe(true);
-    expect(isUnsyncedFolderFile("Projects/notes.txt")).toBe(true);
-    for (const synced of ["Note.md", "Papers/Paper.pdf", "photo.png", "workspace.json", ".DS_Store", "Paper.pdf.crdownload", ".hidden/x.txt"]) {
+    for (const synced of ["Budget.xlsx", "Projects/notes.txt", "Note.md", "Papers/Paper.pdf", "photo.png", "workspace.json", ".DS_Store", "Paper.pdf.crdownload", ".hidden/x.txt"]) {
       expect(isUnsyncedFolderFile(synced)).toBe(false);
     }
   });

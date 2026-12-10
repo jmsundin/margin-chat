@@ -22,7 +22,7 @@ import { recordDocumentHistory } from "./documentHistory";
 import { WORKING_SET_IDLE_MS, claimWorkingSetCheck, loadOpenedDocuments, recordOpenedDocuments, workspaceReferenceIds } from "./vaultWorkingSet";
 import { createVaultFileRenderer, hasSameAuthoredState, normalizeVaultMarkdownIdentities, stateToVaultFiles, vaultFileListings, vaultToState, workspaceFromVault } from "./vaultWorkspace";
 import {
-  isVaultFileDocumentPath, loadAddedVaultFileDates, recordAddedVaultFileDates, vaultFileContentType, vaultFileDocumentId, withAddedVaultFileDates,
+  vaultFileDocumentPaths, loadAddedVaultFileDates, recordAddedVaultFileDates, vaultFileContentType, vaultFileDocumentId, withAddedVaultFileDates,
   withoutUntouchedVaultFileDocuments, type VaultFileListing,
 } from "./vaultFileDocuments";
 import { describeVaultUpload, planVaultUpload } from "./vaultUpload";
@@ -48,6 +48,8 @@ type StorageMode = "loading" | "fallback" | "local" | "server";
 const RECENT_DOCUMENT_COUNT = 12;
 /** Families downloading at once while recent documents stream in. */
 const STREAM_WIDTH = 3;
+/** New files one folder scan takes in, in bytes; a folder with more is taken in over several scans. */
+const FOLDER_SCAN_NEW_BYTES = 160 * 1024 * 1024;
 const MANUAL_SYNC_MIN_MS = 800;
 /** How long keys typed together wait to be saved on this device as one. */
 const LOCAL_SAVE_DELAY_MS = 400;
@@ -168,6 +170,8 @@ export function useMarkdownVault(args: {
   const folderStats = useRef<DirectoryStats>({});
   /** PDFs and images in the connected folder, including ones too large to sync. */
   const localFiles = useRef<VaultFileListing[]>([]);
+  /** Files in the folder the last scan left for the next one; writes to the folder leave them alone. */
+  const folderDeferred = useRef<Set<string>>(new Set());
   const mounted = useRef(true);
   const queue = useRef(Promise.resolve());
   const localInFlight = useRef<Promise<VaultSnapshot> | null>(null);
@@ -455,7 +459,7 @@ export function useMarkdownVault(args: {
   }
 
   function forgetFolder() {
-    folderId.current = null; folder.current = null; folderCompanions.current = {}; folderStats.current = {}; localFiles.current = [];
+    folderId.current = null; folder.current = null; folderCompanions.current = {}; folderStats.current = {}; localFiles.current = []; folderDeferred.current = new Set();
     if (mounted.current) setUnsyncedFiles([]);
   }
 
@@ -498,9 +502,14 @@ export function useMarkdownVault(args: {
     const listing = await listLocalDirectoryFiles(storageUserId, status.directoryId, unsynced);
     if (!listing) return;
     if (unsynced && mounted.current) setUnsyncedFiles((current) => current.join("\n") === unsynced.sort().join("\n") ? current : unsynced);
-    const read = await readLocalDirectoryCompanions(storageUserId, folderCompanions.current, status.directoryId, listing, folderStats.current);
+    const read = await readLocalDirectoryCompanions(storageUserId, folderCompanions.current, status.directoryId, listing, folderStats.current,
+      // Tests set a smaller batch on the page to see a folder taken in over several scans.
+      { maxNewBytes: (globalThis as { MARGIN_FOLDER_SCAN_NEW_BYTES?: number }).MARGIN_FOLDER_SCAN_NEW_BYTES ?? FOLDER_SCAN_NEW_BYTES });
     if (!read) return;
     localFiles.current = listing;
+    folderDeferred.current = new Set(read.deferred ?? []);
+    // A folder with more new files than one scan takes in is read again once this refresh is done.
+    if (read.deferred?.length) window.setTimeout(() => { if (mounted.current) scheduleAutomaticRefresh(true); }, 0);
     const reading = await takeInFolderScan(engine, { id: status.directoryId, name: status.directoryName ?? "your vault folder" },
       { workspace: folder.current, companions: folderCompanions.current, stats: folderStats.current },
       { markdown: incoming, listing, companions: read }, {
@@ -520,7 +529,10 @@ export function useMarkdownVault(args: {
   async function writeFolder(snapshot: VaultSnapshot) {
     if (!folder.current || !folderId.current) return;
     const directoryId = folderId.current;
-    const write = folderWrite(snapshot, { workspace: folder.current, companions: folderCompanions.current, stats: folderStats.current });
+    // A file on disk that hasn't been read yet is left as it is, even if the vault has a copy from elsewhere.
+    const deferred = folderDeferred.current;
+    const files = deferred.size ? Object.fromEntries(Object.entries(snapshot.files).filter(([path]) => !deferred.has(path))) : snapshot.files;
+    const write = folderWrite({ ...snapshot, files }, { workspace: folder.current, companions: folderCompanions.current, stats: folderStats.current });
     let written: Awaited<ReturnType<typeof writeLocalDirectory>>;
     try {
       written = await writeLocalDirectory(storageUserId, write, directoryId);
@@ -1076,8 +1088,9 @@ export function useMarkdownVault(args: {
       let snapshot = await engine.read();
       const path = resolveVaultMediaPath(target, [...Object.keys(snapshot.files), ...Object.keys(snapshot.deferred ?? {})]);
       if (!path) {
-        // A file too large to sync opens from the connected folder on this device.
-        const local = resolveVaultMediaPath(target, localFiles.current.filter((file) => file.localOnly).map((file) => file.path));
+        // A file in the connected folder that the vault doesn't hold (too large to sync, or not taken in yet)
+        // opens straight from the folder on this device.
+        const local = resolveVaultMediaPath(target, localFiles.current.map((file) => file.path));
         const blob = local && folderId.current ? await readLocalDirectoryFile(storageUserId, local, folderId.current) : null;
         return local && blob ? { path: local, blob } : null;
       }
@@ -1379,7 +1392,7 @@ export function useMarkdownVault(args: {
           recordAddedVaultFileDates(storageUserId, plan.createdAtByPath);
           documentIds = [
             ...markdown.map((record) => record.id),
-            ...Object.keys(files).filter((path) => isVaultFileDocumentPath(path)).map((path) => vaultFileDocumentId(path)),
+            ...vaultFileDocumentPaths(Object.keys(files)).map((path) => vaultFileDocumentId(path)),
           ];
           recordOpenedDocuments(storageUserId, documentIds);
           recordDocumentHistory(storageUserId, documentIds);

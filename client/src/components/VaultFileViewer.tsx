@@ -17,7 +17,7 @@ import { registerHtmlScreen } from "../lib/htmlScreens";
 import { getPlayContent, hasPlayContent, subscribePlayContent } from "../lib/playContent";
 import { decodeHtmlPageData, encodeHtmlPageData, htmlPageDataPath, loadHtmlStorage, newerHtmlPageData, saveHtmlStorage, sameHtmlPageData, type HtmlPageData } from "../lib/htmlPageData";
 import {
-  imageAreaFromSourceId, imageAreaQuote, imageAreaSourceId, pdfPageFromSourceId, pdfPageSourceId, pdfPageText, vaultFileTitle,
+  imageAreaFromSourceId, imageAreaQuote, imageAreaSourceId, isTextVaultFile, pdfPageFromSourceId, pdfPageSourceId, pdfPageText, vaultFileContentType, vaultFileTitle,
   type ImageArea,
 } from "../lib/vaultFileDocuments";
 import "./VaultFileViewer.css";
@@ -107,7 +107,7 @@ function useVaultFile(path: string, holdNewer: boolean): { file: Loaded; newer: 
   return { file: state, newer, loadNewer };
 }
 
-/** Shows a PDF, image or HTML page from the vault, with passages and areas people can select, note and ask about. */
+/** Shows a PDF, image, HTML page or any other file from the vault, with passages and areas people can select, note and ask about. */
 export default function VaultFileViewer(props: VaultFileViewerProps) {
   const { file, newer, loadNewer } = useVaultFile(props.file.path, props.file.kind === "html");
   const name = vaultFileTitle(props.file.path);
@@ -117,7 +117,54 @@ export default function VaultFileViewer(props: VaultFileViewerProps) {
   return props.file.kind === "pdf"
     ? <PdfView {...props} blob={file.blob} />
     : props.file.kind === "html" ? <HtmlView {...props} blob={file.blob} onLoadNewer={newer ? loadNewer : undefined} />
+    : props.file.kind === "file" ? <PlainFileView path={props.file.path} blob={file.blob} />
     : <ImageView {...props} blob={file.blob} />;
+}
+
+/** The most of a text file shown at once; the whole file is still there to save. */
+const MAX_TEXT_PREVIEW_BYTES = 2 * 1024 * 1024;
+
+function fileSizeLabel(bytes: number) {
+  if (bytes < 1024) return `${bytes} bytes`;
+  const units = ["KB", "MB", "GB"];
+  let value = bytes / 1024;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) { value /= 1024; unit += 1; }
+  return `${value < 10 ? value.toFixed(1) : Math.round(value)} ${units[unit]}`;
+}
+
+/** Any other file: text shown as text, sound and video played, and every file can be saved as it is. */
+function PlainFileView(props: { path: string; blob: Blob }) {
+  const name = vaultFileTitle(props.path);
+  const type = props.blob.type || vaultFileContentType(props.path);
+  const media = /^audio\//u.test(type) ? "audio" : /^video\//u.test(type) ? "video" : null;
+  const textual = !media && isTextVaultFile(props.path, type);
+  const [url, setUrl] = useState<string | null>(null);
+  const [text, setText] = useState<string | null>(null);
+  useEffect(() => {
+    const next = URL.createObjectURL(props.blob);
+    setUrl(next);
+    return () => URL.revokeObjectURL(next);
+  }, [props.blob]);
+  useEffect(() => {
+    setText(null);
+    if (!textual) return;
+    let cancelled = false;
+    void props.blob.slice(0, MAX_TEXT_PREVIEW_BYTES).text().then((value) => { if (!cancelled) setText(value); }, () => undefined);
+    return () => { cancelled = true; };
+  }, [props.blob, textual]);
+  return <div className="vault-file-viewer vault-plain-file">
+    <div className="vault-plain-file-bar">
+      <span className="vault-plain-file-meta">{fileSizeLabel(props.blob.size)}</span>
+      <span className="vault-file-toolbar-spacer" />
+      {url ? <a className="vault-plain-file-save" href={url} download={name}>Save a copy</a> : null}
+    </div>
+    {media === "audio" && url ? <audio className="vault-plain-file-media" src={url} controls preload="metadata" /> : null}
+    {media === "video" && url ? <video className="vault-plain-file-media" src={url} controls preload="metadata" /> : null}
+    {textual ? text === null ? <div className="vault-file-status" role="status">Opening {name}…</div>
+      : <pre className="vault-plain-file-text" tabIndex={0}>{text}{props.blob.size > MAX_TEXT_PREVIEW_BYTES ? "\n…" : ""}</pre> : null}
+    {!media && !textual ? <p className="vault-file-status">Margin Chat can’t show “{name}” here. It’s kept in your vault as it is; save a copy to open it in another app.</p> : null}
+  </div>;
 }
 
 const MIN_SCALE = 0.25;

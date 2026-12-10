@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { createEmptyState } from "../client/src/initialState";
 import {
-  addVaultFileDocuments, imageAreaFromSourceId, imageAreaQuote, imageAreaSourceId, isSyncableVaultFileSize, isVaultFileDocumentPath,
+  addVaultFileDocuments, isTextVaultFile, vaultFileContentType, vaultFileDocumentPaths, vaultFileKind, imageAreaFromSourceId, imageAreaQuote, imageAreaSourceId, isSyncableVaultFileSize, isVaultFileDocumentPath,
   pdfPageFromSourceId, pdfPageSourceId, pdfPageText, pdfTextForAI, vaultFileDocumentId, withoutUntouchedVaultFileDocuments,
 } from "../client/src/lib/vaultFileDocuments";
 import { stateToVaultFiles, vaultFileListings, vaultToState } from "../client/src/lib/vaultWorkspace";
@@ -152,15 +152,18 @@ function memoryDirectory(initial: Record<string, string | Uint8Array>) {
   return { handle: directory(), files };
 }
 
-describe("a connected folder's PDFs and images", () => {
-  test("sync byte for byte, large ones included", async () => {
+describe("a connected folder's files", () => {
+  test("sync byte for byte, large ones and any kind included", async () => {
     const big = new Uint8Array(5 * 1024 * 1024).fill(7);
     const folder = memoryDirectory({ "Note.md": "Hello.", "Papers/Small.pdf": new Uint8Array([37, 80, 68, 70]), "Pics/Cat.jpg": new Uint8Array([255, 216]),
-      "Books/Big.pdf": big, ".obsidian/icon.png": new Uint8Array([1]), "Other/data.bin": new Uint8Array([2]) });
+      "Books/Big.pdf": big, ".obsidian/icon.png": new Uint8Array([1]), "Other/data.bin": new Uint8Array([2]), "Other/.DS_Store": new Uint8Array([3]),
+      "node_modules/x/index.js": "x", "workspace.json": "{}" });
     const listing = await listConnectedDirectoryFiles(folder.handle);
-    expect(listing.map((file) => [file.path, Boolean(file.localOnly)]).sort()).toEqual([["Books/Big.pdf", false], ["Papers/Small.pdf", false], ["Pics/Cat.jpg", false]]);
+    expect(listing.map((file) => [file.path, Boolean(file.localOnly)]).sort())
+      .toEqual([["Books/Big.pdf", false], ["Other/data.bin", false], ["Papers/Small.pdf", false], ["Pics/Cat.jpg", false]]);
     const { files: companions, stats } = await readConnectedDirectoryCompanions(folder.handle, undefined, listing);
-    expect(Object.keys(companions).sort()).toEqual(["Books/Big.pdf", "Papers/Small.pdf", "Pics/Cat.jpg"]);
+    expect(Object.keys(companions).sort()).toEqual(["Books/Big.pdf", "Other/data.bin", "Papers/Small.pdf", "Pics/Cat.jpg", "workspace.json"]);
+    expect(companions["Other/data.bin"]).toEqual({ content: "Ag==", encoding: "base64", contentType: "application/octet-stream" });
     expect(companions["Papers/Small.pdf"]).toEqual({ content: "JVBERg==", encoding: "base64", contentType: "application/pdf" });
     expect(companions["Pics/Cat.jpg"].contentType).toBe("image/jpeg");
     expect(companions["Books/Big.pdf"].content.length).toBe(Math.ceil(big.length / 3) * 4);
@@ -257,5 +260,74 @@ describe("AI reads the file a conversation is about", () => {
       { type: "image", source: { type: "base64", media_type: "image/jpeg", data: "/9j/" } },
       { type: "text", text: "What is this?" },
     ]);
+  });
+});
+
+describe("any other file in the vault", () => {
+  test("is a plain file document, except notes, settings, noise and Margin Chat's own folders", () => {
+    for (const path of ["Data/table.csv", "Sheet.xlsx", "Talk.mp3", "Clip.mov", "Book.epub", "LICENSE", "Notes/notes.txt", "Notes/workspace.json", "Code/main.py"]) {
+      expect([path, vaultFileKind(path)]).toEqual([path, "file"]);
+      expect(isVaultFileDocumentPath(path)).toBe(true);
+    }
+    for (const path of ["Note.md", "Notes/Deep.MD", "workspace.json", "margin-chat-workspace-user-1.json", "~$Sheet.xlsx", "Notes/.DS_Store",
+      "Thumbs.db", "draft.tmp", "Song.mp3.crdownload", "node_modules/x/index.js", ".obsidian/app.json", "Attachments/abc/clip.bin",
+      ".margin-chat/history/x/conflict.json", "_conflicts/x/conflict.json", "Hidden/.secret/file.bin"]) {
+      expect([path, isVaultFileDocumentPath(path)]).toEqual([path, false]);
+    }
+    expect(vaultFileKind("Paper.pdf")).toBe("pdf");
+    expect(vaultFileKind("Cat.JPG")).toBe("image");
+    expect(vaultFileKind("Game/Game.html")).toBe("html");
+  });
+
+  test("text files open as text; office files and recordings keep their own type", () => {
+    expect(vaultFileContentType("Data/table.csv")).toBe("text/csv");
+    expect(vaultFileContentType("main.py")).toBe("text/x-python");
+    expect(vaultFileContentType("Sheet.xlsx")).toBe("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    expect(vaultFileContentType("Talk.mp3")).toBe("audio/mpeg");
+    expect(vaultFileContentType("blob.bin")).toBe("application/octet-stream");
+    expect(isTextVaultFile("Data/table.csv")).toBe(true);
+    expect(isTextVaultFile("data.json")).toBe(true);
+    expect(isTextVaultFile("Sheet.xlsx")).toBe(false);
+    expect(isTextVaultFile("blob.bin")).toBe(false);
+  });
+
+  test("an HTML page's scripts and data load and sync but aren't documents of their own", () => {
+    const paths = ["Game/Game.html", "Game/engine.js", "Game/vendor/lib.wasm", "Game/sprite.png", "Data/table.csv", "top.html", "script.js"];
+    expect(vaultFileDocumentPaths(paths).sort()).toEqual(["Data/table.csv", "Game/Game.html", "Game/sprite.png", "script.js", "top.html"]);
+    const state = addVaultFileDocuments(createEmptyState(), paths.map((path) => ({ path })));
+    expect(Object.values(state.conversations).flatMap((conversation) => conversation.vaultFile ? [conversation.vaultFile.path] : []).sort())
+      .toEqual(["Data/table.csv", "Game/Game.html", "Game/sprite.png", "script.js", "top.html"]);
+    expect(state.conversations[vaultFileDocumentId("Data/table.csv")].vaultFile).toEqual({ path: "Data/table.csv", kind: "file" });
+  });
+
+  test("a scan reads new files a batch at a time, but always reads files the vault already holds", async () => {
+    const one = new Uint8Array(30).fill(1);
+    const folder = memoryDirectory({ "a.bin": one, "b.bin": one, "c.bin": one, "Note.md": "Hello." });
+    const listing = await listConnectedDirectoryFiles(folder.handle);
+    const first = await readConnectedDirectoryCompanions(folder.handle, undefined, listing, undefined, { maxNewBytes: 40 });
+    expect(Object.keys(first.files).filter((path) => path.endsWith(".bin"))).toHaveLength(1);
+    expect(first.deferred).toHaveLength(2);
+    // A single file larger than a batch is still read, alone.
+    const big = await readConnectedDirectoryCompanions(folder.handle, undefined, listing, undefined, { maxNewBytes: 10 });
+    expect(Object.keys(big.files).filter((path) => path.endsWith(".bin"))).toHaveLength(1);
+    // The next scan keeps what it has and reads one more; files already held never wait, however large.
+    const second = await readConnectedDirectoryCompanions(folder.handle, first.files, listing, first.stats, { maxNewBytes: 40 });
+    expect(Object.keys(second.files).filter((path) => path.endsWith(".bin"))).toHaveLength(2);
+    const held = await readConnectedDirectoryCompanions(folder.handle, second.files, listing, second.stats, { maxNewBytes: 1 });
+    expect(Object.keys(held.files).filter((path) => path.endsWith(".bin"))).toHaveLength(3);
+    expect(held.deferred).toBeUndefined();
+    // Without a batch size, everything is read at once (the desktop app's own sync).
+    const all = await readConnectedDirectoryCompanions(folder.handle, undefined, listing);
+    expect(Object.keys(all.files).filter((path) => path.endsWith(".bin"))).toHaveLength(3);
+  });
+
+  test("AI gets a text file's text, and only the name of other files", () => {
+    const text = vaultFileInstruction(validateVaultFileContext({ name: "table.csv", kind: "file", text: "a,b\n1,2" }));
+    expect(text!.instruction).toContain("table.csv");
+    expect(text!.instruction).toContain("a,b\n1,2");
+    const binary = vaultFileInstruction(validateVaultFileContext({ name: "Sheet.xlsx", kind: "file", note: "This kind of file can't be read as text, so only its name was sent." }));
+    expect(binary!.instruction).toContain("only its name was sent");
+    expect(binary!.warnings).toEqual(["AI saw only this file's name."]);
+    expect(() => validateVaultFileContext({ name: "x", kind: "zip" })).toThrow();
   });
 });

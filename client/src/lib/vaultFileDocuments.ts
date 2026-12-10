@@ -61,8 +61,67 @@ export function isSyncableVaultFileSize(size: number) {
   return size <= MAX_VAULT_MEDIA_BYTES;
 }
 
+/** Plain-text and data files a browser can show as text, by extension. */
+const TEXT_CONTENT_TYPES: Record<string, string> = {
+  txt: "text/plain", text: "text/plain", log: "text/plain", markdown: "text/markdown", csv: "text/csv", tsv: "text/tab-separated-values",
+  json: "application/json", jsonl: "application/x-ndjson", ndjson: "application/x-ndjson", xml: "application/xml", yaml: "text/yaml", yml: "text/yaml",
+  toml: "text/plain", ini: "text/plain", cfg: "text/plain", conf: "text/plain", env: "text/plain", rtf: "application/rtf", tex: "text/x-tex",
+  bib: "text/plain", org: "text/plain", rst: "text/plain", adoc: "text/plain", srt: "text/plain", vtt: "text/vtt", ics: "text/calendar",
+  css: "text/css", js: "text/javascript", mjs: "text/javascript", cjs: "text/javascript", ts: "text/plain", tsx: "text/plain", jsx: "text/plain",
+  py: "text/x-python", rb: "text/plain", go: "text/plain", rs: "text/plain", java: "text/plain", kt: "text/plain", swift: "text/plain",
+  c: "text/plain", h: "text/plain", cpp: "text/plain", hpp: "text/plain", cs: "text/plain", php: "text/plain", sh: "text/plain",
+  zsh: "text/plain", bash: "text/plain", ps1: "text/plain", sql: "text/plain", r: "text/plain", lua: "text/plain", ipynb: "application/json",
+  canvas: "application/json", excalidraw: "application/json",
+};
+
+const OTHER_CONTENT_TYPES: Record<string, string> = {
+  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", doc: "application/msword",
+  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", xls: "application/vnd.ms-excel",
+  pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation", ppt: "application/vnd.ms-powerpoint",
+  odt: "application/vnd.oasis.opendocument.text", ods: "application/vnd.oasis.opendocument.spreadsheet", epub: "application/epub+zip",
+  zip: "application/zip", gz: "application/gzip", wasm: "application/wasm", woff: "font/woff", woff2: "font/woff2", ttf: "font/ttf", otf: "font/otf",
+};
+
+const extensionOf = (path: string) => /\.([a-z0-9]+)$/iu.exec(path)?.[1]?.toLowerCase() ?? "";
+
 export function vaultFileContentType(path: string) {
-  return PDF.test(path) ? "application/pdf" : HTML.test(path) ? "text/html" : mediaContentType(path);
+  if (PDF.test(path)) return "application/pdf";
+  if (HTML.test(path)) return "text/html";
+  const extension = extensionOf(path);
+  return TEXT_CONTENT_TYPES[extension] ?? OTHER_CONTENT_TYPES[extension] ?? mediaContentType(path);
+}
+
+/** Whether a file's bytes are worth showing (and giving AI) as text. */
+export function isTextVaultFile(path: string, contentType = vaultFileContentType(path)) {
+  return /^text\//u.test(contentType) || /^application\/(?:json|x-ndjson|xml|rtf)$/u.test(contentType) || /\+(?:json|xml)$/u.test(contentType);
+}
+
+/** Folders holding an HTML page below the top of the vault: their other files are the page's scripts and data. */
+function pageFolders(paths: Iterable<string>) {
+  const folders = new Set<string>();
+  for (const path of paths) {
+    if (vaultFileKind(path) !== "html" || !path.includes("/")) continue;
+    folders.add(path.slice(0, path.lastIndexOf("/")).normalize("NFC").toLowerCase());
+  }
+  return folders;
+}
+
+/**
+ * A plain file (not a PDF, image or page) in a folder with an HTML page, or in a folder inside it: a game's
+ * scripts, styles and data. It loads and syncs like any vault file, but isn't listed as a document of its own.
+ */
+export function isHtmlPageAssetPath(path: string, folders: Set<string>) {
+  if (vaultFileKind(path) !== "file" || !folders.size) return false;
+  const parts = path.normalize("NFC").toLowerCase().split("/");
+  for (let end = parts.length - 1; end > 0; end -= 1) if (folders.has(parts.slice(0, end).join("/"))) return true;
+  return false;
+}
+
+/** The paths among `paths` that open as documents of their own. */
+export function vaultFileDocumentPaths(paths: Iterable<string>) {
+  const all = [...paths];
+  const folders = pageFolders(all);
+  return all.filter((path) => isVaultFileDocumentPath(path) && !isHtmlPageAssetPath(path, folders));
 }
 
 function referencedIds(state: Pick<AppState, "conversations">) {
@@ -104,17 +163,19 @@ export function withoutUntouchedVaultFileDocuments(state: AppState): AppState {
 }
 
 /**
- * Adds a document for each PDF and image that has none yet. A file whose
- * companion Markdown already exists keeps that document.
+ * Adds a document for each file that has none yet: PDFs, images, pages and any other file, except an
+ * HTML page's own scripts and data. A file whose companion Markdown already exists keeps that document.
  */
 export function addVaultFileDocuments(state: AppState, listings: Iterable<VaultFileListing>): AppState {
   const claimed = new Set(Object.values(state.conversations).flatMap((conversation) =>
     conversation.vaultFile ? [conversation.vaultFile.path.normalize("NFC").toLowerCase()] : []));
+  const all = [...listings];
+  const folders = pageFolders(all.map((listing) => listing.path));
   let conversations: AppState["conversations"] | null = null;
-  for (const listing of listings) {
+  for (const listing of all) {
     const kind = vaultFileKind(listing.path);
     const key = listing.path.normalize("NFC").toLowerCase();
-    if (!kind || !isVaultFileDocumentPath(listing.path) || claimed.has(key)) continue;
+    if (!kind || !isVaultFileDocumentPath(listing.path) || claimed.has(key) || isHtmlPageAssetPath(listing.path, folders)) continue;
     claimed.add(key);
     const id = vaultFileDocumentId(listing.path);
     if (state.conversations[id]) continue;
@@ -188,5 +249,5 @@ export function pdfTextForAI(pages: string[]) {
 
 /** What a file is called in lists and in what AI is told. */
 export function vaultFileKindLabel(kind: VaultFileKind) {
-  return kind === "pdf" ? "PDF" : kind === "html" ? "HTML page" : "image";
+  return kind === "pdf" ? "PDF" : kind === "html" ? "HTML page" : kind === "file" ? "file" : "image";
 }

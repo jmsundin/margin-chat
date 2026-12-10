@@ -133,7 +133,7 @@ describe("the desktop app's device copy", () => {
 });
 
 describe("desktop sync of the vault folder", () => {
-  test("files dropped into the folder reach another device; files it doesn't sync stay as they are", async () => {
+  test("files dropped into the folder reach another device, whatever kind they are; noise stays as it is", async () => {
     const remote = cloud();
     const phone = otherDevice(remote.transport);
     await edit(phone, { "Known.md": file("---\nmargin-chat-id: known-note\n---\n# Known\n\nWritten on the phone.\n") });
@@ -144,7 +144,8 @@ describe("desktop sync of the vault folder", () => {
     await writeFile(path.join(app.root, "Plain.md"), "# Plain\n\nDropped in from Finder.\n");
     await writeFile(path.join(app.root, "Known.md"), (await folderFile(app.root, "Known.md")).replace("Written on the phone.", "Written on the phone.\n\nEdited in another app."));
     await writeFile(path.join(app.root, "Paper.pdf"), Buffer.from("%PDF-1.4 dropped"));
-    await writeFile(path.join(app.root, "Sheet.xlsx"), "not synced");
+    await writeFile(path.join(app.root, "Sheet.xlsx"), "a spreadsheet");
+    await writeFile(path.join(app.root, "~$Sheet.xlsx"), "an office lock file");
     await app.sync.syncNow();
     expect(app.sync.status()).toMatchObject({ state: "synced", pending: 0 });
 
@@ -153,8 +154,10 @@ describe("desktop sync of the vault folder", () => {
     expect(onPhone["Known.md"].content).toContain("Edited in another app.");
     expect(onPhone["Known.md"].content).toContain("margin-chat-id: known-note");
     expect(Buffer.from(onPhone["Paper.pdf"].content, "base64").toString()).toBe("%PDF-1.4 dropped");
-    expect(onPhone["Sheet.xlsx"]).toBeUndefined();
-    expect(await folderFile(app.root, "Sheet.xlsx")).toBe("not synced");
+    expect(Buffer.from(onPhone["Sheet.xlsx"].content, "base64").toString()).toBe("a spreadsheet");
+    expect(onPhone["~$Sheet.xlsx"]).toBeUndefined();
+    expect(await folderFile(app.root, "Sheet.xlsx")).toBe("a spreadsheet");
+    expect(await folderFile(app.root, "~$Sheet.xlsx")).toBe("an office lock file");
     // One document per identity: nothing was duplicated.
     expect(Object.keys(onPhone).filter((name) => name.endsWith(".md") && !name.startsWith(".margin-chat/")).sort()).toEqual(["Known.md", "Plain.md"]);
   });
