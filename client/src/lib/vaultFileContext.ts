@@ -2,9 +2,9 @@ import { isHiddenFromAI } from "@margin-chat/workspace-contracts";
 import type { Conversation, VaultFileReference } from "../types";
 import type { VaultMedia } from "./vaultMedia";
 import { getConversationPath } from "./tree";
-import { pdfPageFromSourceId, pdfTextForAI, vaultFileTitle } from "./vaultFileDocuments";
+import { isTextVaultFile, pdfPageFromSourceId, pdfTextForAI, vaultFileTitle } from "./vaultFileDocuments";
 
-/** What the server receives about the PDF, image or HTML page a conversation is about. */
+/** What the server receives about the PDF, image, HTML page or other file a conversation is about. */
 export interface VaultFileContext {
   name: string;
   kind: VaultFileReference["kind"];
@@ -98,11 +98,17 @@ export async function loadVaultFileContext(media: VaultMedia | null, found: { fi
       const { htmlTextForAI } = await import("./htmlDocuments");
       return { ...base, text: htmlTextForAI(await blob.text()).slice(0, MAX_TEXT) };
     }
+    if (file.kind === "file") {
+      return isTextVaultFile(file.path, blob.type || undefined)
+        ? { ...base, text: (await blob.slice(0, MAX_TEXT * 4).text()).slice(0, MAX_TEXT) }
+        : { ...base, note: "This kind of file can't be read as text, so only its name was sent." };
+    }
     if (/svg/iu.test(blob.type) || /\.svg$/iu.test(file.path)) return { ...base, text: (await blob.text()).slice(0, 40_000) };
     const image = await sendableImage(blob);
     return image ? { ...base, image } : { ...base, note: "The image was too large to send, so only its name was sent." };
   } catch {
     return { ...base, note: file.kind === "pdf" ? "The PDF's text couldn't be read, so only its name was sent."
+      : file.kind === "file" ? "The file couldn't be read, so only its name was sent."
       : file.kind === "html" ? "The page's text couldn't be read, so only its name was sent." : "The image couldn't be read, so only its name was sent." };
   }
 }

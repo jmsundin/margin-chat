@@ -139,12 +139,14 @@ const folderDeletionScenario = process.argv.includes("--folder-mass-delete");
 const onlyCopyScenario = process.argv.includes("--only-copy");
 const desktopGateScenario = process.argv.includes("--desktop-gate");
 const typingBatchScenario = process.argv.includes("--typing-batch");
+const anyFileScenario = process.argv.includes("--any-file");
+const freeAccount = process.argv.includes("--free");
 let projectionPending = projectionScenario;
 let commitRequests = 0;
 function vaultResponse(result: any) {
   return Response.json(projectionPending ? { ...result, projection: { status: "pending", revision: result.manifest?.revision ?? result.revision } } : result);
 }
-if (!emptySettingsScenario && !historyScenario && !focusScenario && !partialScenario && !workingSetScenario && !folderDeletionScenario && !onlyCopyScenario && !desktopGateScenario && !typingBatchScenario) await remote.commit(user.id, [{ path: "Notes/phone.md", content: "# From phone\n\nCloud Markdown arrived.", baseRevision: null }]);
+if (!emptySettingsScenario && !historyScenario && !focusScenario && !partialScenario && !workingSetScenario && !folderDeletionScenario && !onlyCopyScenario && !desktopGateScenario && !typingBatchScenario && !anyFileScenario) await remote.commit(user.id, [{ path: "Notes/phone.md", content: "# From phone\n\nCloud Markdown arrived.", baseRevision: null }]);
 const initialNetwork = deferred();
 const networkEntered = deferred();
 let networkReleased = false;
@@ -1215,8 +1217,107 @@ async function checkDesktopGate() {
   checks.push("with the window hidden, the folder and the cloud still sync both ways");
   console.log(JSON.stringify({ checks }));
 }
+/**
+ * Every kind of file in a connected folder opens from the folder; paid and admin accounts upload them, free
+ * accounts keep them on this device. A big folder is taken in a batch at a time without touching files not yet read.
+ */
+async function checkAnyFile() {
+  const checks: string[] = [];
+  if (freeAccount) { user.role = "user"; user.billing = { accessKind: "free" }; }
+  (globalThis as any).MARGIN_FOLDER_SCAN_NEW_BYTES = 40;
+  networkReleased = true;
+  initialNetwork.resolve();
+  const put = async (folder: any, name: string, bytes: Uint8Array | string) => {
+    const writer = await (await folder.getFileHandle(name, { create: true })).createWritable();
+    await writer.write(typeof bytes === "string" ? new TextEncoder().encode(bytes) : bytes);
+    await writer.close();
+  };
+  const read = async (folder: any, name: string) => new Uint8Array(await (await (await folder.getFileHandle(name)).getFile()).arrayBuffer());
+  const names = async (folder: any) => { const found: string[] = []; for await (const [name] of folder.entries()) found.push(name); return found.sort(); };
+  const data = await connectedFolder.getDirectoryHandle("Data", { create: true });
+  const clips = await connectedFolder.getDirectoryHandle("Clips", { create: true });
+  const game = await connectedFolder.getDirectoryHandle("Game", { create: true });
+  await put(connectedFolder, "Note.md", "# Note\n\nA note beside the files.\n");
+  await put(data, "table.csv", "a,b\n1,2\n");
+  await put(connectedFolder, "Sheet.xlsx", new Uint8Array([80, 75, 3, 4, 9, 9]));
+  await put(connectedFolder, "~$Sheet.xlsx", "office lock");
+  for (const name of ["a.bin", "b.bin", "c.bin"]) await put(clips, name, new Uint8Array(30).fill(name.charCodeAt(0)));
+  await put(game, "Game.html", "<script src=engine.js></script>");
+  await put(game, "engine.js", "var engine = 1;");
+  await act(async () => { root.render(createElement(Host)); });
+  await until(() => current?.vault.ready, "The vault did not open.");
+  await act(async () => { await current.vault.chooseDirectory(); });
+  const files = () => Object.values(current.state.conversations).filter((conversation: any) => conversation.vaultFile).map((conversation: any) => conversation.vaultFile);
+  const listed = ["Clips/a.bin", "Clips/b.bin", "Clips/c.bin", "Data/table.csv", "Game/Game.html", "Sheet.xlsx"];
+  // Folder files are listed right away, before each is taken in.
+  await until(() => listed.every((path) => files().some((file: any) => file.path === path)), "Files in the folder were not listed as documents.");
+  const vaultFiles = async () => (await local.read())!.files;
+  const taken = ["Clips/a.bin", "Clips/b.bin", "Clips/c.bin", "Data/table.csv", "Sheet.xlsx", "Game/engine.js"];
+  // A batch is 40 bytes here, so the folder comes in over several scans, each started by the one before.
+  await until(async () => { const held = await vaultFiles(); return taken.every((path) => held[path]); }, "The folder's files were not all taken in.", 6000);
+  for (let scan = 0; scan < 2; scan += 1) await act(async () => { await current.vault.syncNow().catch(() => undefined); });
+  const held = await vaultFiles();
+  for (const path of taken) {
+    assert(held[path], `“${path}” was not taken into the vault.`);
+  }
+  assert.equal(held["~$Sheet.xlsx"], undefined, "An office lock file was taken in.");
+  assert.deepEqual(files().map((file: any) => [file.path, file.kind]).sort(),
+    [["Clips/a.bin", "file"], ["Clips/b.bin", "file"], ["Clips/c.bin", "file"], ["Data/table.csv", "file"], ["Game/Game.html", "html"], ["Sheet.xlsx", "file"]],
+    "Documents did not match the folder's files (a page's script, or a lock file, was listed).");
+  checks.push("every kind of file is listed and taken in, a batch at a time; lock files and a page's scripts aren't documents");
+
+  // Nothing in the folder was rewritten, copied or duplicated while it was taken in over several scans.
+  assert.deepEqual(await read(connectedFolder, "Sheet.xlsx"), new Uint8Array([80, 75, 3, 4, 9, 9]));
+  assert.deepEqual(await read(clips, "c.bin"), new Uint8Array(30).fill("c".charCodeAt(0)));
+  assert.deepEqual(await names(clips), ["a.bin", "b.bin", "c.bin"], "Copies of files appeared in the folder.");
+  assert.deepEqual(await names(data), ["table.csv"]);
+  assert.equal(new TextDecoder().decode(await read(connectedFolder, "~$Sheet.xlsx")), "office lock", "The lock file was touched.");
+  assert.equal(current.vault.conflicts?.length ?? 0, 0, "Taking the folder in reported conflicts.");
+  checks.push("the folder's files are left exactly as they were");
+
+  const opened = await current.vault.media.read("Data/table.csv");
+  assert.equal(await opened.blob.text(), "a,b\n1,2\n", "A text file did not open.");
+  assert.equal(opened.blob.type, "text/csv");
+  checks.push("a file opens on this device");
+
+  const cloudPaths = async () => Object.entries((await remote.snapshot(user.id)).manifest.files)
+    .filter(([, entry]: [string, any]) => !entry.deleted).map(([path]) => path);
+  if (freeAccount) {
+    assert.equal(commitRequests, 0, "A free account uploaded files.");
+    assert.equal((await cloudPaths()).length, 0, "A free account's files reached the cloud.");
+    checks.push("a free account keeps every file on this device");
+  } else {
+    const cloud = await cloudPaths();
+    for (const path of ["Clips/a.bin", "Clips/b.bin", "Clips/c.bin", "Data/table.csv", "Sheet.xlsx", "Game/Game.html", "Game/engine.js"]) {
+      assert(cloud.includes(path), `“${path}” was not uploaded.`);
+    }
+    assert(!cloud.includes("~$Sheet.xlsx"), "A lock file was uploaded.");
+    const sheet = await remote.readFile({ userId: user.id, path: "Sheet.xlsx" });
+    assert.deepEqual(new Uint8Array(sheet.bytes), new Uint8Array([80, 75, 3, 4, 9, 9]), "The uploaded file's bytes changed.");
+    checks.push("an admin's files upload byte for byte");
+  }
+
+  // A file added later shows up and (for paid accounts) uploads; one removed in the folder goes to Recently deleted.
+  await put(connectedFolder, "Later.docx", new Uint8Array([1, 2, 3]));
+  await connectedFolder.removeEntry("Sheet.xlsx");
+  await act(async () => { await current.vault.syncNow().catch(() => undefined); });
+  await act(async () => { await current.vault.syncNow().catch(() => undefined); });
+  assert(files().some((file: any) => file.path === "Later.docx"), "A file added later was not listed.");
+  assert((await vaultFiles())["Later.docx"], "A file added later was not taken in.");
+  assert.equal((await vaultFiles())["Sheet.xlsx"], undefined, "A file removed in the folder stayed.");
+  assert(current.vault.recentlyDeleted.some((entry: any) => entry.files.some((file: any) => file.path === "Sheet.xlsx")),
+    "A removed file was not kept in Recently deleted.");
+  if (!freeAccount) {
+    const cloud = await cloudPaths();
+    assert(cloud.includes("Later.docx"), "A file added later was not uploaded.");
+    assert(!cloud.includes("Sheet.xlsx"), "A file removed in the folder stayed in the cloud.");
+  } else assert.equal(commitRequests, 0, "A free account uploaded files.");
+  checks.push("added files arrive, removed ones go to Recently deleted");
+  console.log(JSON.stringify({ checks }));
+}
 try {
-  if (typingBatchScenario) await checkTypingBatch();
+  if (anyFileScenario) await checkAnyFile();
+  else if (typingBatchScenario) await checkTypingBatch();
   else if (desktopGateScenario) await checkDesktopGate();
   else if (onlyCopyScenario) await checkOnlyCopy();
   else if (folderDeletionScenario) await checkFolderMassDeletion();

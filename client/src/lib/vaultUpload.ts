@@ -1,5 +1,5 @@
 import { MAX_VAULT_MEDIA_BYTES, MAX_VAULT_MEDIA_LABEL, safeName } from "./documentMedia";
-import { isVaultFileDocumentPath, vaultFileContentType } from "./vaultFileDocuments";
+import { isVaultFileDocumentPath, vaultFileContentType, vaultFileKind } from "./vaultFileDocuments";
 import { bytesToBase64, importVault } from "./vaultLocal";
 import type { VaultFile } from "./vaultTypes";
 
@@ -61,7 +61,8 @@ function pageBundle(files: Record<string, VaultFile>, zipName: string, taken: Se
   const paths = Object.keys(files);
   if (files["vault-export.json"] || files["workspace.json"] || paths.some((path) => MARKDOWN.test(path))) return null;
   const pages = paths.filter((path) => HTML_PAGE.test(path) && !path.includes("/"));
-  if (!pages.length || !paths.some((path) => !isVaultFileDocumentPath(path) || path.includes("/"))) return null;
+  // Pictures and PDFs beside a page are documents of their own; scripts, styles, data or folders make it a bundle.
+  if (!pages.length || !paths.some((path) => !isVaultFileDocumentPath(path) || vaultFileKind(path) === "file" || path.includes("/"))) return null;
   const name = fileBase(zipName);
   let folder = name;
   for (let copy = 2; [...taken].some((path) => path.startsWith(`${folder.toLowerCase()}/`)); copy += 1) folder = `${name} ${copy}`;
@@ -81,7 +82,7 @@ export function planVaultUpload(uploads: VaultUpload[], existingPaths: Iterable<
         const archive = importVault(upload.bytes, (path) => !ZIP_JUNK.test(path));
         const files = archive["vault-export.json"] || archive["workspace.json"] ? archive : withoutSharedFolder(archive);
         if (!Object.keys(files).some((path) => MARKDOWN.test(path) || isVaultFileDocumentPath(path))) {
-          plan.skipped.push({ name: upload.name, reason: "has no notes, PDFs, images or HTML pages" });
+          plan.skipped.push({ name: upload.name, reason: "has no files to add" });
           continue;
         }
         // A zip keeps no dates we can read, so its notes count from the upload (a note's own `created` still wins).
@@ -95,7 +96,7 @@ export function planVaultUpload(uploads: VaultUpload[], existingPaths: Iterable<
         plan.files[path] = { content };
         plan.createdAtByPath[path] = createdAt(upload.lastModified);
         plan.added.push(upload.name);
-      } else if (isVaultFileDocumentPath(`file.${extension}`)) {
+      } else if (extension && isVaultFileDocumentPath(`file.${extension}`)) {
         if (upload.bytes.length > MAX_VAULT_MEDIA_BYTES) {
           plan.skipped.push({ name: upload.name, reason: `is larger than ${MAX_VAULT_MEDIA_LABEL}, the most a vault file can sync` });
           continue;
@@ -105,7 +106,7 @@ export function planVaultUpload(uploads: VaultUpload[], existingPaths: Iterable<
         plan.createdAtByPath[path] = createdAt(upload.lastModified);
         plan.added.push(upload.name);
       } else {
-        plan.skipped.push({ name: upload.name, reason: "isn’t a note, PDF, image, HTML page or zip" });
+        plan.skipped.push({ name: upload.name, reason: "has no file extension, or is a kind of file Margin Chat leaves alone" });
       }
     } catch (error) {
       plan.skipped.push({ name: upload.name, reason: error instanceof TypeError ? "isn’t readable text" : error instanceof Error ? error.message : "couldn’t be read" });

@@ -147,3 +147,18 @@ test("keys typed together share one save on this device, hiding or closing the a
   if (exitCode !== 0) throw new Error(`Typing save integration failed:\n${stdout}\n${stderr}`);
   expect(JSON.parse(stdout.trim().split("\n").at(-1)!).checks).toHaveLength(5);
 }, 15000);
+
+for (const account of ["admin", "free"] as const) {
+  test(`every kind of file in a connected folder opens on this device; ${account === "admin" ? "an admin's upload to the cloud" : "a free account's stay on this device"}`, async () => {
+    const child = Bun.spawn([process.execPath, "tests/helpers/vaultHookHarness.ts", "--any-file", ...(account === "free" ? ["--free"] : [])], {
+      cwd: new URL("..", import.meta.url).pathname, stdout: "pipe", stderr: "pipe",
+    });
+    const timeout = setTimeout(() => child.kill(), 15000);
+    const [stdout, stderr, exitCode] = await Promise.all([
+      new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited,
+    ]);
+    clearTimeout(timeout);
+    if (exitCode !== 0) throw new Error(`Any-file integration failed:\n${stdout}\n${stderr}`);
+    expect(JSON.parse(stdout.trim().split("\n").at(-1)!).checks).toHaveLength(5);
+  }, 20000);
+}

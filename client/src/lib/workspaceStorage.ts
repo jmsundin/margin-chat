@@ -293,7 +293,7 @@ const FOLDER_WATCH_MAX_MS = 60_000;
 const FOLDER_WATCH_BACKSTOP_MS = 60_000;
 
 /**
- * Calls `onChange` soon after a Markdown file, PDF or image is added, edited, renamed or
+ * Calls `onChange` soon after any file Margin Chat takes in is added, edited, renamed or
  * removed in the connected folder by another app. Uses the browser's folder
  * observer where there is one, and otherwise compares cheap scans while the
  * page is visible. Returns a function that stops watching.
@@ -605,10 +605,29 @@ export async function readLocalDirectoryCompanions(
   directoryId?: string,
   listing?: VaultFileListing[],
   stats?: DirectoryStats,
-): Promise<{ files: Record<string, VaultFile>; stats: DirectoryStats } | null> {
+  options?: CompanionReadOptions,
+): Promise<CompanionRead | null> {
   const handle = await getStoredDirectoryHandle(userId, directoryId);
   if (!handle || (await queryDirectoryPermission(handle)) !== "granted") return null;
-  return scanWhileFolderSettles(handle.name, () => readConnectedDirectoryCompanions(handle, knownFiles, listing, stats));
+  return scanWhileFolderSettles(handle.name, () => readConnectedDirectoryCompanions(handle, knownFiles, listing, stats, options));
+}
+
+export interface CompanionReadOptions {
+  /**
+   * The most bytes of files new to the vault one scan reads (at least one file is always read). The rest wait
+   * for the next scan, so a folder full of large files is taken in a batch at a time instead of all at once.
+   */
+  maxNewBytes?: number;
+}
+
+export interface CompanionRead {
+  files: Record<string, VaultFile>;
+  stats: DirectoryStats;
+  /**
+   * Files new to the vault that this scan left for the next one (see CompanionReadOptions.maxNewBytes).
+   * Until they are read, a write to the folder must leave them alone.
+   */
+  deferred?: string[];
 }
 
 /** The PDFs and images in the connected folder, with their sizes and dates; `unsynced` collects files it doesn't sync. */
@@ -682,13 +701,25 @@ export async function readConnectedDirectoryCompanions(
   knownFiles?: Record<string, VaultFile>,
   listing?: VaultFileListing[],
   knownStats?: DirectoryStats,
-): Promise<{ files: Record<string, VaultFile>; stats: DirectoryStats }> {
+  options: CompanionReadOptions = {},
+): Promise<CompanionRead> {
   const handle = toVaultFs(folder);
   const known = knownFiles ? companionFiles(knownFiles) : null;
   const files = listing ?? await listConnectedDirectoryFiles(handle);
   // A file too large to sync stays in the folder; it opens from there on this device.
   const localOnly = new Set(files.filter((file) => file.localOnly).map((file) => file.path));
-  const paths: string[] = [...Object.keys(known ?? {}), "workspace.json", ...files.filter((file) => !file.localOnly).map((file) => file.path)]
+  // Files the vault already holds are always read (left out, they would look deleted); new ones a batch at a time.
+  let budget = options.maxNewBytes ?? Infinity;
+  const deferred: string[] = [];
+  const taken = files.filter((file) => {
+    if (file.localOnly) return false;
+    if (known?.[file.path] || budget === Infinity) return true;
+    const size = file.size ?? 0;
+    if (budget <= 0 || (size > budget && budget < (options.maxNewBytes ?? Infinity))) { deferred.push(file.path); return false; }
+    budget -= size;
+    return true;
+  });
+  const paths: string[] = [...Object.keys(known ?? {}), "workspace.json", ...taken.map((file) => file.path)]
     .filter((path) => !localOnly.has(path));
   for await (const { name, kind } of handle.list("")) {
     if (kind === "directory" && /^(?:attachments|_conflicts|\.margin-chat)$/i.test(name)) {
@@ -752,16 +783,25 @@ export async function readConnectedDirectoryCompanions(
   const companions: Record<string, VaultFile> = { ...reused };
   for (const [path, bytes] of bytesByPath) {
     const metadata = known?.[path];
-    const binary = metadata ? metadata.encoding === "base64" : binaryCopies.has(path)
+    let binary = metadata ? metadata.encoding === "base64" : binaryCopies.has(path)
       || /^attachments\//i.test(path) && !/\/metadata\.json$/u.test(path) || !/\.(?:md|markdown|json|txt)$/i.test(path);
+    let text: string | null = null;
+    if (!binary) {
+      try { text = new TextDecoder("utf-8", { fatal: true }).decode(bytes); }
+      catch (error) {
+        // Someone's own text or data file that isn't UTF-8 is kept byte for byte; Margin Chat's own files must be text.
+        if (!isVaultFileDocumentPath(path)) throw error;
+        binary = true;
+      }
+    }
     companions[path] = {
-      content: binary ? bytesToBase64(bytes) : new TextDecoder("utf-8", { fatal: true }).decode(bytes),
+      content: binary ? bytesToBase64(bytes) : text!,
       ...(binary ? { encoding: "base64" as const } : {}),
       ...(metadata?.contentType ? { contentType: metadata.contentType }
         : isVaultFileDocumentPath(path) ? { contentType: vaultFileContentType(path) } : {}),
     };
   }
-  return { files: companions, stats };
+  return { files: companions, stats, ...(deferred.length ? { deferred } : {}) };
 }
 
 const sameCompanion = (a: VaultFile | undefined, b: VaultFile | undefined) =>
