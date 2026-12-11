@@ -43,6 +43,7 @@ import { useAuthorshipMode, useDocumentAuthorship } from "../lib/documentAuthors
 import type { AgentProgress } from "../lib/useChatStreams";
 import { MobileComposerViewport, useMobileKeyboard } from "./MobileKeyboard";
 import { defaultSelectionDestination } from "../lib/selectionDestination";
+import { askAIQuickActions, relatedNotesQuery, type AskAIQuickAction } from "../lib/askAIQuickActions";
 import "./DocumentPanel.css";
 
 type DocumentValue = NonNullable<Conversation["document"]>;
@@ -88,6 +89,8 @@ export interface DocumentPanelProps {
   claimHighlights?: Record<string, Array<{ claimId: string; verdict: string; label: string; from: number; to: number }>>;
   /** Open the claims view at a claim, from its underlined words. */
   onOpenClaim?: (claimId: string) => void;
+  /** Opens vault search for this text; the Ask AI box offers it as "Find related notes". */
+  onFindRelated?: (query: string) => void;
   marginWidth?: number;
   /** Marks only: a dot per note beside its passage; the note opens from the dot. */
   marginMarks?: boolean;
@@ -405,14 +408,32 @@ export default function DocumentPanel(props: DocumentPanelProps) {
     setPrompt("");
     previous?.restoreFocus({ restoreSpaces });
   }
-  function submit() {
-    if (!invocation || !prompt.trim() || props.isSubmitting) return;
+  function submit(text = prompt) {
+    if (!invocation || !text.trim() || props.isSubmitting) return;
     props.onSubmit({ blockId: invocation.blockId, from: invocation.selection?.startOffset ?? invocation.offset,
       to: invocation.selection?.endOffset ?? invocation.offset, quote: invocation.selection?.quote,
-      prompt, destination, replaceSelection, sourceContent: invocation.markdown });
+      prompt: text, destination, replaceSelection, sourceContent: invocation.markdown });
     setInvocation(null);
     setPrompt("");
   }
+  const quickActions = invocation ? askAIQuickActions({ title: conversation.title, contents: document.blocks.map((block) => block.content), quote: invocation.selection?.quote })
+    .filter((action) => action.prompt || props.onFindRelated) : [];
+  /** A chip sends its prompt at once; words already typed in the box go along as extra direction. */
+  function runQuickAction(action: AskAIQuickAction) {
+    if (!invocation) return;
+    if (!action.prompt) {
+      const query = relatedNotesQuery({ title: conversation.title, quote: invocation.selection?.quote });
+      dismissAI(false);
+      props.onFindRelated?.(query);
+      return;
+    }
+    const extra = prompt.trim();
+    submit(extra ? `${action.prompt}\n\n${extra}` : action.prompt);
+  }
+  const quickActionChips = quickActions.length ? <div className="document-ai-quick" role="group" aria-label="Quick asks">
+    {quickActions.map((action) => <button key={action.id} type="button" disabled={Boolean(action.prompt) && props.isSubmitting}
+      onClick={() => runQuickAction(action)}>{action.label}</button>)}
+  </div> : null;
   const streamingIds = document.generations.filter((generation) => generation.status === "streaming" && props.isSubmitting).flatMap((generation) => generation.blockIds);
   // The page follows the answer only while its newest words are in view; scrolling away or editing stops that.
   useFollowStream(bodyRef, streamingIds.length > 0);
@@ -656,7 +677,7 @@ export default function DocumentPanel(props: DocumentPanelProps) {
   function renderAIComposer() {
     if (!invocation) return null;
     if (mobileKeyboard.mobile) return <MobileAIComposer formRef={composerRef} textareaRef={promptRef}
-      prompt={prompt} onPromptChange={setPrompt} onSubmit={submit} onClose={() => dismissAI()}
+      prompt={prompt} onPromptChange={setPrompt} onSubmit={() => submit()} onClose={() => dismissAI()} quickActions={quickActionChips}
       quote={invocation.selection?.quote} disabled={props.isSubmitting}
       options={<>
         <div className="document-ai-options"><div role="group" aria-label="Response destination">
@@ -676,6 +697,7 @@ export default function DocumentPanel(props: DocumentPanelProps) {
             <div className="document-ai-fields">
             {invocation.selection?.quote ? <blockquote>{invocation.selection.quote}</blockquote> : null}
             <textarea data-mobile-keyboard inputMode={mobileKeyboard.inputMode} aria-label="AI prompt" placeholder="What would you like to write or explore?" value={prompt} onChange={(event)=>setPrompt(event.target.value)} ref={promptRef} rows={2} onKeyDown={(event)=>{if(event.key==="Enter"&&!event.shiftKey&&!event.nativeEvent.isComposing){event.preventDefault();submit();}}}/>
+            {quickActionChips}
             <div className="document-ai-options"><div role="group" aria-label="Response destination"><button aria-pressed={destination==="inline"} onClick={()=>setDestination("inline")} type="button">In this document</button><button aria-pressed={destination==="side"} onClick={()=>setDestination("side")} type="button">Side document ↗</button></div>
               {invocation.selection && destination==="inline" ? <label><input type="checkbox" checked={replaceSelection} onChange={(event)=>setReplaceSelection(event.target.checked)}/>Replace selection</label> : null}</div>
             </div>

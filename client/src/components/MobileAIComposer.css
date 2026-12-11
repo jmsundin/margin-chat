@@ -64,3 +64,7 @@
 .mobile-ai-entry textarea::placeholder { color: var(--muted); opacity: 1; }
 .mobile-ai-send { display: grid; place-items: center; flex: 0 0 44px; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; background: var(--accent); color: var(--bg); touch-action: manipulation; }
 .mobile-ai-send:disabled { opacity: .4; cursor: default; }
+/* Phone: the quick asks scroll sideways in one row so the box stays short above the keyboard. */
+.mobile-ai-composer .document-ai-quick { flex:0 0 auto; flex-wrap:nowrap; overflow-x:auto; margin:0 0 6px; padding:0 2px; scrollbar-width:none; }
+.mobile-ai-composer .document-ai-quick::-webkit-scrollbar { display:none; }
+.mobile-ai-composer .document-ai-quick button { flex:0 0 auto; min-height:36px; padding:6px 12px; font-size:13px; white-space:nowrap; touch-action:manipulation; }
