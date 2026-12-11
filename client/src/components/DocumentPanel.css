@@ -131,3 +131,8 @@
 .chat-panel.document-panel.is-roadmap { display: flex; flex-direction: column; overflow: hidden; }
 /* A document opened beside a roadmap is a plain page: no card of its own. */
 .roadmap-sheet-scroll > .chat-panel.document-panel { border: 0; border-radius: 0; box-shadow: none; margin: 0; }
+/* One-click asks under the Ask AI box: about four, chosen for a selection, an empty document or one with text. */
+.document-ai-quick { display:flex; flex-wrap:wrap; gap:6px; margin:4px 0 2px; }
+.document-ai-quick button { padding:5px 11px; border-radius:999px; border:1px solid var(--line); background:transparent; color:var(--ink); font:inherit; font-size:12px; cursor:pointer; }
+.document-ai-quick button:hover:not(:disabled), .document-ai-quick button:focus-visible { border-color:var(--accent); background:var(--accent-soft); }
+.document-ai-quick button:disabled { opacity:.5; cursor:default; }

@@ -7345,6 +7345,7 @@ function WorkspaceAppContent({
       childNavigation={view === "graph" ? renderChildrenMenu(conversation, view, dock) : undefined}
       claimHighlights={view === "chat" ? getClaimHighlights(conversation) : undefined}
       onOpenClaim={(claimId) => setClaimsView({ id: conversation.id, focus: claimId })}
+      onFindRelated={(query) => { setSearchQuery(query); handleOpenSearch(); }}
       marginNotes={(mode === "board" || mode === "code") && view === "chat" ? [] : getMarginItems(conversation, view)} marginWidth={marginMarks ? marksWidth : getMarginColumnWidth(conversation) + DOCUMENT_MARGIN_GUTTER + 10}
       marginMarks={marginMarks} marginNoteWidth={Math.min(320, Math.max(220, getMarginColumnWidth(conversation)))}
       activeMarginNoteId={activeConversation.id}

@@ -15,6 +15,8 @@ export interface MobileAIComposerProps {
   initiallyOpenOptions?: boolean;
   testId?: string;
   options: ReactNode;
+  /** One-click asks shown above the text box, always in view. */
+  quickActions?: ReactNode;
   formRef?: RefObject<HTMLFormElement | null>;
   textareaRef?: RefObject<HTMLTextAreaElement | null>;
   className?: string;
@@ -24,7 +26,7 @@ export interface MobileAIComposerProps {
 export default function MobileAIComposer({
   prompt, onPromptChange, onSubmit, onClose, quote, contextLabel,
   disabled = false, textareaId, promptLabel = "AI prompt", placeholder = "Ask Margin…",
-  options, formRef, textareaRef, className = "", initiallyOpenOptions = true, testId,
+  options, quickActions, formRef, textareaRef, className = "", initiallyOpenOptions = true, testId,
 }: MobileAIComposerProps) {
   const localTextareaRef = useRef<HTMLTextAreaElement>(null);
   const inputRef = textareaRef ?? localTextareaRef;
@@ -78,6 +80,7 @@ export default function MobileAIComposer({
     </div>
     {expanded === "quote" && quote ? <blockquote id={contextId} className="mobile-ai-quote">{quote}</blockquote> : null}
     {expanded === "options" ? <div id={optionsId} className="mobile-ai-options" role="region" aria-label="Prompt options">{options}</div> : null}
+    {quickActions}
     <div className="mobile-ai-entry">
       <textarea ref={inputRef} id={textareaId} aria-label={promptLabel} placeholder={placeholder} value={prompt} inputMode="text" rows={1}
         onChange={(event) => onPromptChange(event.target.value)}
