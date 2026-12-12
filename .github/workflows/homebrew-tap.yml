@@ -1,0 +1,81 @@
+name: Homebrew tap
+
+# Points the Homebrew cask at a published Mac build, so
+# `brew install --cask jmsundin/tap/margin-chat` installs it.
+# Runs on its own when a desktop release is published from the Releases page,
+# and is called by Desktop publish and Desktop release (a release published
+# with the workflow token starts no other workflow). Needs the
+# HOMEBREW_TAP_TOKEN secret; without it the cask is printed in the summary.
+on:
+  release:
+    types: [published]
+  workflow_call:
+    inputs:
+      version:
+        required: true
+        type: string
+    secrets:
+      HOMEBREW_TAP_TOKEN:
+        required: false
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Published desktop version, for example 0.2.0
+        required: true
+        type: string
+
+concurrency:
+  group: margin-chat-homebrew-tap
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  cask:
+    if: github.event_name != 'release' || startsWith(github.event.release.tag_name, 'desktop-v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Write the cask
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ inputs.version || github.event.release.tag_name }}
+        run: |
+          VERSION="${VERSION#desktop-v}"; VERSION="${VERSION#v}"
+          TAG="desktop-v$VERSION"
+          IS_DRAFT=$(gh release view "$TAG" --json isDraft --jq .isDraft) || { echo "No release $TAG."; exit 1; }
+          if [ "$IS_DRAFT" = "true" ]; then echo "$TAG is still a draft. Publish it first."; exit 1; fi
+          DMG="Margin-Chat-$VERSION-mac-universal.dmg"
+          gh release download "$TAG" --pattern "$DMG" --dir dmg
+          SHA=$(sha256sum "dmg/$DMG" | cut -d' ' -f1)
+          node scripts/homebrew-cask.mjs "$VERSION" "$SHA" "$GH_REPO" > margin-chat.rb
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+      - name: Push it to the tap
+        env:
+          TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          TAP: ${{ vars.HOMEBREW_TAP_REPO || 'jmsundin/homebrew-tap' }}
+        run: |
+          if [ -z "$TOKEN" ]; then
+            echo "::warning::No HOMEBREW_TAP_TOKEN secret, so the tap was not updated. The cask is in the run summary."
+            { echo "### Homebrew cask (tap not updated)"; echo; echo '```ruby'; cat margin-chat.rb; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          git clone --depth 1 "https://x-access-token:${TOKEN}@github.com/${TAP}.git" tap
+          mkdir -p tap/Casks
+          cp margin-chat.rb tap/Casks/margin-chat.rb
+          cd tap
+          if git diff --quiet -- Casks/margin-chat.rb && git ls-files --error-unmatch Casks/margin-chat.rb >/dev/null 2>&1; then
+            echo "The tap already has Margin Chat $VERSION." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Casks/margin-chat.rb
+          git commit -m "margin-chat $VERSION"
+          git push origin HEAD
+          echo "Homebrew tap $TAP now installs Margin Chat $VERSION." >> "$GITHUB_STEP_SUMMARY"

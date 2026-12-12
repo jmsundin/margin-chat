@@ -4,7 +4,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { vector } from "@electric-sql/pglite-pgvector";
 import { loadMigrations, migrateDatabase } from "../server/db/migrations.mjs";
 import { recordDesktopDownload } from "../server/db/downloadRepository.mjs";
-import { createDesktopDownloadService, describeDownloadRequest, parseDesktopRelease } from "../server/downloads/index.mjs";
+import { createDesktopDownloadService, describeDownloadRequest, homebrewInstallCommand, parseDesktopRelease } from "../server/downloads/index.mjs";
 import { createApiHandler } from "../server/routes/api.mjs";
 import { primaryDownload, readDownloadLinks, withDesktopRelease, downloadHref } from "../client/src/lib/platform";
 
@@ -80,6 +80,23 @@ test("a public repository needs no token and sends visitors to the public file",
   expect(await service.describe()).toMatchObject({ available: true, commit: version.commit });
   expect(await service.download({ target: "windows", details: {} })).toBe("https://github.com/jmsundin/margin-chat/releases/download/desktop-v0.2.0/Margin-Chat-0.2.0-win-x64-setup.exe");
   expect(saved).toHaveLength(1);
+});
+
+test("the Homebrew command is offered only when a cask is named and a Mac build is published", async () => {
+  expect(homebrewInstallCommand("jmsundin/tap/margin-chat")).toBe("brew install --cask jmsundin/tap/margin-chat");
+  expect(homebrewInstallCommand("jmsundin/tap/margin-chat; rm -rf ~")).toBeNull();
+  expect(homebrewInstallCommand("margin-chat")).toBeNull();
+  expect(homebrewInstallCommand(undefined)).toBeNull();
+  const named = createDesktopDownloadService({ database: {}, env: { DESKTOP_RELEASES_TOKEN: "token", DESKTOP_HOMEBREW_CASK: "jmsundin/tap/margin-chat" }, fetchImpl: fakeGitHub([]) });
+  expect((await named.describe()).homebrew).toBe("brew install --cask jmsundin/tap/margin-chat");
+  const unnamed = createDesktopDownloadService({ database: {}, env: { DESKTOP_RELEASES_TOKEN: "token" }, fetchImpl: fakeGitHub([]) });
+  expect((await unnamed.describe()).homebrew).toBeNull();
+  const noMac = createDesktopDownloadService({
+    database: {},
+    env: { DESKTOP_RELEASES_TOKEN: "token", DESKTOP_HOMEBREW_CASK: "jmsundin/tap/margin-chat" },
+    fetchImpl: fakeGitHub([], { latest: { ...release, assets: release.assets.filter((asset: any) => !asset.name.endsWith(".dmg")) } }),
+  });
+  expect((await noMac.describe()).homebrew).toBeNull();
 });
 
 test("the release is cached and recording stops per address after the limit", async () => {
@@ -158,4 +175,16 @@ test("the site offers each system's installer once a release is published", () =
   expect(primaryDownload("windows", links)).toMatchObject({ kind: "desktop", label: "Download for Windows", href: "/api/downloads/desktop/windows" });
   expect(primaryDownload("linux", links).kind).toBe("web");
   expect(downloadHref("/api/downloads/desktop/mac", "hero")).toBe("/api/downloads/desktop/mac?from=hero");
+});
+
+test("the Homebrew cask installs the published Mac build and checks its file", async () => {
+  const { homebrewCask } = await import("../scripts/homebrew-cask.mjs");
+  const sha256 = "b".repeat(64);
+  const cask = homebrewCask({ version: "0.2.0", sha256 });
+  expect(cask).toContain('version "0.2.0"');
+  expect(cask).toContain(`sha256 "${sha256}"`);
+  expect(cask).toContain("releases/download/desktop-v#{version}/Margin-Chat-#{version}-mac-universal.dmg");
+  expect(cask).toContain('app "Margin Chat.app"');
+  expect(() => homebrewCask({ version: "0.2.0\"; system(\"x", sha256 })).toThrow();
+  expect(() => homebrewCask({ version: "0.2.0", sha256: "nope" })).toThrow();
 });

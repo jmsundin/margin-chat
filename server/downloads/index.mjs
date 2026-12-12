@@ -12,6 +12,16 @@ export const DESKTOP_TARGETS = Object.freeze({
   "linux-deb": { platform: "linux", label: "Linux (.deb)", match: (name) => /\.deb$/iu.test(name) },
 });
 
+// "owner/tap/cask", as in `brew install --cask jmsundin/tap/margin-chat`.
+const HOMEBREW_CASK = /^[a-z0-9][a-z0-9-]*\/[a-z0-9][a-z0-9-]*\/[a-z0-9][a-z0-9-]*$/u;
+
+/** The Homebrew command to show beside the Mac download, or null. Set
+ * DESKTOP_HOMEBREW_CASK once the tap holds the cask (docs/desktop-release.md). */
+export function homebrewInstallCommand(value) {
+  const cask = typeof value === "string" ? value.trim().toLowerCase() : "";
+  return HOMEBREW_CASK.test(cask) ? `brew install --cask ${cask}` : null;
+}
+
 const RELEASE_CACHE_MS = 5 * 60 * 1000;
 const GITHUB_API = "https://api.github.com";
 // Bots and retries should not flood the table; every request still downloads.
@@ -89,6 +99,7 @@ export function createDesktopDownloadService({ database, env = process.env, fetc
   const repository = env.DESKTOP_RELEASES_REPO?.trim() || "jmsundin/margin-chat";
   const token = env.DESKTOP_RELEASES_TOKEN?.trim() || "";
   const recordsByAddress = createRateLimiter({ ...RECORDS_PER_ADDRESS, now });
+  const homebrew = homebrewInstallCommand(env.DESKTOP_HOMEBREW_CASK);
   let cached = null;
 
   const github = (path, init = {}) => fetchImpl(`${GITHUB_API}/repos/${repository}${path}`, {
@@ -156,6 +167,8 @@ export function createDesktopDownloadService({ database, env = process.env, fetc
       files: Object.fromEntries(Object.entries(release.files).map(([target, file]) => [target, {
         name: file.name, size: file.size, label: DESKTOP_TARGETS[target].label, href: `/api/downloads/desktop/${target}`,
       }])),
+      // The cask installs the published .dmg, so it is only offered beside one.
+      homebrew: homebrew && release.files.mac ? homebrew : null,
     };
   }
 

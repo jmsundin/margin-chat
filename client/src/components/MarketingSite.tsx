@@ -525,6 +525,47 @@ function tabForPlatform(platform: VisitorPlatform): DownloadTab {
   return platform;
 }
 
+/** The Mac app is signed but not notarized by Apple, so macOS blocks the first
+ * open until the person allows it once in System Settings. */
+function MacFirstOpen({ homebrew }: { homebrew: string }) {
+  const [copied, setCopied] = useState(false);
+  const copy = () => {
+    void navigator.clipboard?.writeText(homebrew).then(() => {
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
+    }, () => undefined);
+  };
+  return (
+    <div className="mk-first-open">
+      <h3 className="mk-h3">The first time you open it</h3>
+      <p className="mk-muted">Apple hasn’t reviewed Margin Chat yet, so macOS asks you to allow it once.</p>
+      <ol className="mk-steps">
+        <li>Open the .dmg and drag Margin Chat into Applications.</li>
+        <li>Open Margin Chat. When macOS says it can’t check the app, choose <b>Done</b>.</li>
+        <li>Open <b>System Settings</b>, then <b>Privacy &amp; Security</b>. Scroll down and choose <b>Open Anyway</b> next to Margin Chat, then confirm with your password or Touch ID.</li>
+      </ol>
+      <div className="mk-settings-sketch" aria-hidden="true">
+        <span className="mk-settings-sketch-title">Privacy &amp; Security</span>
+        <span className="mk-settings-sketch-row">
+          <span>“Margin Chat” was blocked to protect your Mac.</span>
+          <span className="mk-settings-sketch-button">Open Anyway</span>
+        </span>
+      </div>
+      <p className="mk-muted">After that it opens normally. On macOS 14 Sonoma or earlier you can instead Control-click Margin Chat in Applications, choose Open, then Open again.</p>
+      {homebrew && (
+        <div className="mk-homebrew">
+          <h3 className="mk-h3">Or install with Homebrew</h3>
+          <p className="mk-muted">Paste this in Terminal. Homebrew installs Margin Chat into Applications and it opens without the steps above.</p>
+          <div className="mk-homebrew-command">
+            <code>{homebrew}</code>
+            <button type="button" className="mk-btn mk-btn-ghost" onClick={copy}>{copied ? "Copied" : "Copy"}</button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function DownloadPage({ site }: { site: SiteContext }) {
   const detected = tabForPlatform(site.platform);
   const [tab, setTab] = useState<DownloadTab>(detected);
@@ -539,7 +580,7 @@ function DownloadPage({ site }: { site: SiteContext }) {
   let body: string;
   let actions: ReactNode;
   // The installers are not code-signed yet, so the system warns on first open.
-  let firstOpen: string | null = null;
+  let firstOpen: ReactNode = null;
   const version = links.desktopVersion ? ` Version ${links.desktopVersion}.` : "";
   const installer = (href: string, label: string, tone = "primary") => <a className={`mk-btn mk-btn-${tone} mk-btn-lg`} href={downloadHref(href, "download-page")} onClick={offerDesktopAgain}><DownloadIcon />{label}</a>;
   if (tab === "mac" && links.mac) {
@@ -547,7 +588,7 @@ function DownloadPage({ site }: { site: SiteContext }) {
     body = `Free, with no account. Your vault is a folder of Markdown files on your Mac, and AI runs on your own keys. Apple Silicon and Intel.${version}`;
     actions = <>{installer(links.mac, "Download for Mac")}{webApp("Open in your browser", "ghost")}</>;
     // Not notarized by Apple yet, so Gatekeeper stops the first open.
-    firstOpen = "Apple hasn’t checked the app yet, so the first time you open it macOS says it can’t verify it. Choose Done, open System Settings, then Privacy & Security, scroll down and choose Open Anyway. After that it opens normally.";
+    firstOpen = <MacFirstOpen homebrew={links.homebrew} />;
   } else if (tab === "mac") {
     title = "Margin Chat for macOS";
     body = "Open Margin Chat, then add it to your Dock so it opens in its own window like any other app."
@@ -557,7 +598,7 @@ function DownloadPage({ site }: { site: SiteContext }) {
     title = "Margin Chat for Windows";
     body = `The desktop app keeps your vault on your PC and tells you when an update is ready. For 64-bit Windows 10 and 11.${version}`;
     actions = <>{installer(links.windows, "Download for Windows")}{webApp("Open in your browser", "ghost")}</>;
-    firstOpen = "If Windows shows “Windows protected your PC”, choose More info, then Run anyway.";
+    firstOpen = <p className="mk-muted">If Windows shows “Windows protected your PC”, choose More info, then Run anyway.</p>;
   } else if (tab === "linux" && (links.linux || links.linuxDeb)) {
     title = "Margin Chat for Linux";
     body = `The AppImage runs on most distributions; the .deb installs on Debian, Ubuntu and ChromeOS Linux. For 64-bit Intel and AMD.${version}`;
@@ -565,7 +606,7 @@ function DownloadPage({ site }: { site: SiteContext }) {
       {links.linux && installer(links.linux, "Download AppImage")}
       {links.linuxDeb && installer(links.linuxDeb, "Download .deb", links.linux ? "ghost" : "primary")}
     </>;
-    firstOpen = "Make the AppImage executable (right-click, Properties, or chmod +x) before you run it.";
+    firstOpen = <p className="mk-muted">Make the AppImage executable (right-click, Properties, or chmod +x) before you run it.</p>;
   } else if (tab === "ios" || tab === "android") {
     title = `Margin Chat on ${PLATFORM_LABELS[tab]}`;
     body = tab === "ios"
@@ -605,7 +646,7 @@ function DownloadPage({ site }: { site: SiteContext }) {
             <h2 className="mk-h2">{title}</h2>
             <p className="mk-body">{body}</p>
             <div className="mk-actions">{actions}</div>
-            {firstOpen && <p className="mk-muted">{firstOpen}</p>}
+            {firstOpen}
           </div>
         </div>
       </section>
