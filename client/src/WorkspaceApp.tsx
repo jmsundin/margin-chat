@@ -145,7 +145,7 @@ import { getThreadCategoryLabel } from "./lib/threadCategories";
 import { getDocumentBlockAuthorship, normalizeAIExecution, normalizeAIInstruction, normalizeAISettings, normalizeDocumentDock, type DocumentDockNode } from "@margin-chat/workspace-contracts";
 import { prepareAIContext } from "./lib/aiContext";
 import ConnectorOverlay from "./components/ConnectorOverlay";
-import { buildConnectorOcclusions, buildDocumentConnector, intersectConnectorRects, type ConnectorRect, type DocumentConnectorEndpoint } from "./lib/documentConnectors";
+import { buildConnectorOcclusions, buildDocumentConnector, findPassageAnchor, findSideDocumentOrigin, intersectConnectorRects, type ConnectorRect, type DocumentConnectorEndpoint } from "./lib/documentConnectors";
 import { fillTopicIntros, keepExploredItems, replaceTopicIntro, topicIntros, topicSummaryIntro } from "./lib/keepExplored";
 import type { MapExploration } from "./lib/mapExploration";
 import { connectPublicTopics, findSavedPublicTopic, savePublicTopic, wikipediaConnectionKind } from "./lib/publicTopicWorkspace";
@@ -2973,6 +2973,11 @@ function WorkspaceAppContent({
             markerViewport: viewport && bodyRect ? intersectConnectorRects(viewport, bodyRect) : viewport };
         }
 
+        const passageAnchor = (conversationId: string, anchorId: string) =>
+          findPassageAnchor(panelRefs.current[conversationId], anchorRefs.current[anchorId], anchorId);
+        const sideDocumentOrigin = (conversationId: string) =>
+          findSideDocumentOrigin(panelRefs.current[conversationId], branchOriginRefs.current[conversationId]);
+
         const minimizedNodeElements = Array.from(canvasRef.current?.querySelectorAll<HTMLElement>("[data-minimized-node-id]") ?? []);
         const activePath = getConversationPath(
           state.conversations,
@@ -3003,8 +3008,8 @@ function WorkspaceAppContent({
 
             const connection = buildDocumentConnector({
               id: `tree-${childConversation.id}`,
-              source: endpoint(parentConversation, anchorRefs.current[childConversation.id], { conversationId: parentConversation.id, anchorId: childConversation.id }),
-              target: endpoint(childConversation, branchOriginRefs.current[childConversation.id], { conversationId: childConversation.id }),
+              source: endpoint(parentConversation, passageAnchor(parentConversation.id, childConversation.id), { conversationId: parentConversation.id, anchorId: childConversation.id }),
+              target: endpoint(childConversation, sideDocumentOrigin(childConversation.id), { conversationId: childConversation.id }),
               active: activePathIds.has(childConversation.id),
             });
             if (connection) nextConnections.push(connection);
@@ -3032,7 +3037,7 @@ function WorkspaceAppContent({
             }
             continue;
           }
-          const sourceElement = child.branchAnchor ? anchorRefs.current[child.id] : panelRefs.current[parentConversation.id]?.querySelector(".document-header");
+          const sourceElement = child.branchAnchor ? passageAnchor(parentConversation.id, child.id) : panelRefs.current[parentConversation.id]?.querySelector(".document-header");
           const connection = buildDocumentConnector({
             id: `minimized-${child.id}`,
             source: endpoint(parentConversation, sourceElement, { conversationId: parentConversation.id, anchorId: child.id }),
@@ -3055,7 +3060,7 @@ function WorkspaceAppContent({
             if (linked.block) targetEndpoint.title = `${linked.conversation.title || "Untitled document"} · ${excerpt(linked.block.content.replace(/[#*_`]/g, ""), 48)}`;
             const connection = buildDocumentConnector({
               id: `link-${link.id}`,
-              source: endpoint(conversation, anchorRefs.current[link.id], { conversationId: conversation.id, anchorId: link.id }),
+              source: endpoint(conversation, passageAnchor(conversation.id, link.id), { conversationId: conversation.id, anchorId: link.id }),
               target: targetEndpoint,
               active: [conversation.id, linked.conversation.id].includes(state.activeConversationId),
             });
@@ -3120,7 +3125,7 @@ function WorkspaceAppContent({
     if (layout) resizeObserver.observe(layout);
     layout?.querySelectorAll(".document-workspace-dock, .document-workspace-scrolling, .document-body").forEach((element) => resizeObserver.observe(element));
     const mutationObserver = new MutationObserver(requestUpdate);
-    if (layout) mutationObserver.observe(layout, { subtree: true, childList: true, characterData: true });
+    if (layout) mutationObserver.observe(layout, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["data-annotation-branches"] });
     window.addEventListener("resize", requestUpdate);
     window.addEventListener("scroll", requestUpdate, true);
     canvasRef.current?.addEventListener("scroll", requestUpdate);

@@ -120,6 +120,29 @@ export function buildDocumentConnector({ id, source, target, active }: {
   return { id, start, end, active, variant: "curve" };
 }
 
+/**
+ * The passage a side document or link curves from. Refs are registered a frame after the editor redraws,
+ * so a missing or detached ref falls back to the passage mark in the live document.
+ */
+export function findPassageAnchor(panel: Element | null | undefined, registered: Element | null | undefined, anchorId: string): Element | null {
+  if (registered?.isConnected) return registered;
+  const marks = Array.from(panel?.querySelectorAll<HTMLElement>("[data-annotation-branches]") ?? []).filter((element) => {
+    try { return (JSON.parse(element.dataset.annotationBranches ?? "[]") as unknown[]).includes(anchorId); } catch { return false; }
+  });
+  return marks.at(-1) ?? null;
+}
+
+/**
+ * Where a side document's curve ends. Its header normally quotes the passage it came from; when the page's
+ * path replaces that line (the document you're on), the curve ends on its own crumb, or the header itself.
+ */
+export function findSideDocumentOrigin(panel: Element | null | undefined, registered: Element | null | undefined): Element | null {
+  if (registered?.isConnected && registered.getClientRects().length) return registered;
+  const header = panel?.querySelector(".document-header");
+  const current = Array.from(header?.querySelectorAll('[aria-current="page"]') ?? []).find((element) => element.getClientRects().length);
+  return current ?? header ?? panel?.querySelector("[data-document-block-id]") ?? panel ?? null;
+}
+
 export function groupConnectorContinuations(connections: ConnectionLine[]) {
   const groups: { connections: ConnectionLine[]; left: number; top: number; width: number; marginSide: "left" | "right" }[] = [];
   for (const connection of connections) {
