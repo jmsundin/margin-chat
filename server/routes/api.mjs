@@ -1140,6 +1140,14 @@ export function createApiHandler({
           await stream.end();
           return;
         }
+        if (route?.id === "vaultRelated") {
+          const documentId = url.searchParams.get("id") ?? "";
+          if (!documentId || documentId.length > 300) throw new HttpError(400, "Name the document to find related documents for.");
+          const limit = Math.max(1, Math.min(30, Number(url.searchParams.get("limit")) || 12));
+          const related = vaultPassages.available ? await vaultPassages.related({ userId, documentId, limit }) : { results: [], indexed: false };
+          await sendStreamingJson(response, 200, related, { "Cache-Control": "private, no-store" });
+          return;
+        }
         if (route?.id === "vaultChanges") {
           const since = url.searchParams.get("since");
           await sendStreamingJson(response, 200, await vaultService.changes(userId, /^\d{1,15}$/u.test(since ?? "") ? Number(since) : -1), { "Cache-Control": "private, no-store" });

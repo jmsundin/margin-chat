@@ -1194,6 +1194,10 @@ export function useMarkdownVault(args: {
       ? (query: string, options: { limit?: number; signal?: AbortSignal }, onEvent: (event: VaultSearchEvent) => void) =>
         engine.transport.search!(query, options, onEvent)
       : undefined,
+    /** Documents close in meaning to one document, found by the server (paid cloud vault only). */
+    relatedCloud: enabled && engine.transport.related
+      ? (documentId: string, options?: { limit?: number; signal?: AbortSignal }) => engine.transport.related!(documentId, options)
+      : undefined,
     /** Download documents still only in the cloud, by id, without changing what is shown (a roadmap's steps). */
     async loadCloudDocuments(ids: string[]) {
       const wanted = new Set(ids);

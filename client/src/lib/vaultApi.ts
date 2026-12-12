@@ -2,6 +2,7 @@ import { apiFetch, apiServerUrl } from "./apiTransport";
 import { ApiError } from "./apiError";
 import { validVaultPath, VaultFileUploadError, type VaultCommitReceipt, type VaultEntry, type VaultFile, type VaultFoundDocument, type VaultIndex, type VaultIndexEntry, type VaultManifest, type VaultRelatedPassage, type VaultSearchEvent, type VaultSearchPassage, type VaultTransport, type VaultUploadProgress } from "./vaultTypes";
 import { pastedLinesForSave } from "./pastedLines";
+import type { CloudRelatedResult } from "./relatedDocuments";
 import { bytesToBase64, defaultVaultContentType as defaultContentType, vaultFileBytes, vaultFileRevision } from "./vaultLocal";
 
 /** Lines pasted from the clipboard recently, so the server credits them to "Pasted" (see pastedLines). */
@@ -111,6 +112,22 @@ function readFoundDocument(value: unknown): VaultFoundDocument | null {
     ...(value.hiddenFromAI === true ? { hiddenFromAI: true } : {}),
     ...(passage ? { passage } : {}),
   };
+}
+
+const text = (value: unknown, maximum = 2000) => typeof value === "string" ? value.slice(0, maximum) : "";
+const relatedSide = (value: unknown) => isRecord(value) ? { snippet: text(value.snippet, 400), heading: typeof value.heading === "string" ? value.heading : null,
+  blockId: typeof value.blockId === "string" ? value.blockId : null, pageNumber: Number.isSafeInteger(value.pageNumber) ? value.pageNumber as number : null } : undefined;
+
+/** The server's related documents, leaving out anything malformed. */
+export function readRelated(value: unknown): CloudRelatedResult {
+  if (!isRecord(value) || !Array.isArray(value.results)) return { results: [], indexed: false };
+  const results = value.results.flatMap((entry) => {
+    if (!isRecord(entry) || typeof entry.id !== "string" || !entry.id || !Number.isFinite(entry.similarity)) return [];
+    return [{ id: entry.id, title: text(entry.title, 300), similarity: entry.similarity as number,
+      sourceKind: typeof entry.sourceKind === "string" ? entry.sourceKind : "conversation", kind: typeof entry.kind === "string" ? entry.kind : undefined,
+      updatedAt: typeof entry.updatedAt === "string" ? entry.updatedAt : null, mine: relatedSide(entry.mine), theirs: relatedSide(entry.theirs) }];
+  });
+  return { results, indexed: value.indexed === true, ...(typeof value.warning === "string" ? { warning: value.warning } : {}) };
 }
 
 function readSearchEvent(value: unknown): VaultSearchEvent | null {
@@ -322,6 +339,12 @@ export function createVaultTransport(userId?: string, onProjectionStatus?: (stat
         const event = readSearchEvent(line);
         if (event) onEvent(event);
       }
+    },
+    async related(documentId, { limit = 12, signal } = {}) {
+      const response = await accountRequest(`/api/vault/related?${new URLSearchParams({ id: documentId, limit: String(limit) })}`, {
+        signal: signal && typeof AbortSignal.any === "function" ? AbortSignal.any([signal, AbortSignal.timeout(30_000)]) : signal ?? AbortSignal.timeout(30_000),
+      });
+      return readRelated(await response.json());
     },
     async read(path: string, entry: VaultEntry): Promise<VaultFile> {
       // A large file's answer is a short-lived link to download it from storage instead of its bytes.

@@ -66,6 +66,7 @@ import DocumentNewButtons, { SideDocumentIcon } from "./components/DocumentNewBu
 import DocumentLinkPicker from "./components/DocumentLinkPicker";
 import { SpaceMenuContext, SpaceStartPanel, SpaceSwitcher, SpaceTiles, type SpaceMenuActions } from "./components/Spaces";
 import DocumentTabs from "./components/DocumentTabs";
+import { DocumentRelatedReading } from "./components/RelatedReading";
 import { DocumentCompass, DocumentKeepReading, DocumentMapButton, DocumentNavigationSwitcher, DocumentTopicOutline, type NeighborRelation } from "./components/DocumentNavigator";
 import { PAGE_SHEET, SHEET_NARROW_MAP, fitDocumentSheet, getDefaultDocumentSheet, getDocumentSheetStops, getDocumentSheetEdge, getDocumentSheetMapBox, loadLastDocumentSheet, saveLastDocumentSheet, settleDocumentSheet, type DocumentSheet, type DocumentSheetEdge } from "./lib/documentSheet";
 import { getDocumentNeighbors, loadDocumentNavigationStyle, saveDocumentNavigationStyle, type DocumentNavigationStyle } from "./lib/documentNeighbors";
@@ -5471,6 +5472,18 @@ function WorkspaceAppContent({
   }
 
   /** A document Explore makes from a Wikipedia passage or answer, under a saved topic note when there is one. */
+  /** A Wikipedia article from Keep reading, kept as a note connected to the page it was found under, and opened beside it. */
+  function handleKeepWikipediaArticle(sourceId: string, topic: PublicTopic) {
+    const id = createId("note-conversation");
+    const note = { id, noteId: createId("note"), createdAt: new Date().toISOString(), title: topic.label.slice(0, 100), linkedTo: sourceId,
+      content: `${topic.description ? `${topic.description}\n\n` : ""}Source: [${topic.label} on Wikipedia](${topic.wikipediaUrl})\n` };
+    setState((current) => createMapNote(current, note));
+    setVaultAddedNotice(`“${topic.label}” was added to your vault, connected to this page.`);
+    // The new note is its own family, so it opens as a guest beside the page (as openLinkedDocumentBeside does).
+    setLinkGuests((current) => [...current.filter((guest) => guest.id !== id), { id, sourceId }]);
+    setBesideRequest((current) => ({ id, sequence: (current?.sequence ?? 0) + 1 }));
+  }
+
   function handleCreateExploreDocument({ title, content, parentId }: { title: string; content: string; parentId?: string }): string | null {
     const note = { id: createId("note-conversation"), noteId: createId("note"), createdAt: new Date().toISOString(), title: title.slice(0, 100), content };
     const next = parentId && state.conversations[parentId] ? addMapChildNote(state, { ...note, parentId, activate: false }) : createMapNote(state, note);
@@ -7498,7 +7511,12 @@ function WorkspaceAppContent({
       </p> : view === "chat" && !embedded && !inMargin ? renderFeatureHint(conversation) : undefined}
       // A note in the margin sits on the page it would point back to, so it has no "Keep reading".
       bodyFooter={!embedded && !inMargin && !ownScreen && view === "chat" && conversation.id === activeConversation.id && documentNeighbors
-        ? <DocumentKeepReading neighbors={{ ...documentNeighbors, children: getChildTabDocuments(conversation) }} lesson={lessonOf(conversation)} onOpen={handleOpenNeighbor} /> : null}
+        ? <>
+          <DocumentKeepReading neighbors={{ ...documentNeighbors, children: getChildTabDocuments(conversation) }} lesson={lessonOf(conversation)} onOpen={handleOpenNeighbor} />
+          <DocumentRelatedReading conversation={conversation} state={state} relatedCloud={vault.relatedCloud}
+            onOpen={(id) => handleSelectConversation(id, { nextViewMode: "chat" })} onOpenBeside={openSearchResultBeside}
+            onLink={(id) => handleSetMapConnection(conversation.id, id, true)} onKeepArticle={(topic) => handleKeepWikipediaArticle(conversation.id, topic)} />
+        </> : null}
       // Full screen is in the document's ⋯ menu; the header shows only the way back out.
       fullScreenToggle={!embedded && view === "chat" && !dockHeader && maximized ? renderFullScreenButton(conversation) : undefined}
       documentMenu={dockHeader || bareHeader ? null : view === "graph" ? renderMapDocumentMenu(conversation, dock) : renderDocumentMenu(conversation)}
@@ -8603,6 +8621,12 @@ function WorkspaceAppContent({
             } : undefined}
             onExploreTopic={handleExploreTopic}
             canExploreWithAI={user.role === "admin" || user.billing.hasAccess || user.apiKeys.hasAny}
+            related={askableConversation ? {
+              conversation: askableConversation, state, relatedCloud: vault.relatedCloud,
+              onOpen: (id, mode) => { handleCloseSearch(); if (mode === "beside") openSearchResultBeside(id); else handleSelectConversation(id, { nextViewMode: "chat" }); },
+              onLink: (id) => handleSetMapConnection(askableConversation.id, id, true),
+              onKeepArticle: (topic) => { handleCloseSearch(); handleKeepWikipediaArticle(askableConversation.id, topic); },
+            } : undefined}
             onOpenDocument={handleOpenVaultSearchDocument}
             onOpenPassage={handleOpenVaultSearchPassage}
             onQueryChange={setSearchQuery}

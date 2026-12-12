@@ -1,0 +1,57 @@
+.vault-search-views { display: flex; gap: 2px; padding: 0 14px; border-bottom: 1px solid var(--line); }
+.vault-search-views button { padding: 8px 12px 9px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; }
+.vault-search-views button[aria-selected="true"] { border-bottom-color: var(--accent); color: var(--ink); font-weight: 600; }
+.vault-search-views button:hover { color: var(--ink); }
+.vault-search-views button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+.search-related { display: flex; flex: 1; min-height: 0; }
+.search-related-list { flex: 1 1 52%; min-width: 0; overflow: auto; padding: 4px 0 10px; }
+.search-related-list ul { margin: 0; padding: 0; list-style: none; }
+.search-related-row { display: flex; align-items: flex-start; gap: 10px; padding: 7px 16px; cursor: pointer; }
+.search-related-row.is-selected { background: var(--button-active-surface); }
+.search-related-dot { display: inline-grid; flex: none; place-items: center; width: 12px; height: 12px; margin-top: 4px; border-radius: 50%; font-size: 8px; font-weight: 700; }
+.search-related-dot.is-near { border: 2px dashed #c2410c; }
+.search-related-dot.is-wiki { width: 16px; height: 16px; margin-top: 2px; border: 1.5px dashed #2563eb; color: #2563eb; }
+.search-related-dot.is-linked { background: var(--muted); }
+.search-related-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.search-related-title { overflow: hidden; color: var(--ink); font-size: 14px; white-space: nowrap; text-overflow: ellipsis; }
+.search-related-detail { display: -webkit-box; overflow: hidden; color: var(--muted); font-size: 12px; line-height: 1.4; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.search-related-empty { padding: 4px 16px 8px; color: var(--muted); font-size: 13px; }
+
+.search-related-preview { display: flex; flex: 1 1 48%; flex-direction: column; gap: 10px; min-width: 0; overflow: auto; padding: 16px 18px; border-left: 1px solid var(--line); }
+.search-related-preview h3 { margin: 0; font-size: 17px; }
+.search-related-kicker { margin: 0; color: var(--muted); font-size: 11px; font-weight: 600; letter-spacing: .03em; text-transform: uppercase; }
+.search-related-why { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
+.search-related-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.search-related-pair figure { margin: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; }
+.search-related-pair figcaption { margin-bottom: 4px; overflow: hidden; color: var(--muted); font-size: 11px; white-space: nowrap; text-overflow: ellipsis; }
+.search-related-pair blockquote { margin: 0; font-size: 13px; line-height: 1.5; }
+.search-related-quiet { border-color: transparent !important; background: none !important; color: var(--muted) !important; }
+.search-related-link { align-self: center; color: var(--accent); font-size: 13px; }
+
+.search-related-map { position: relative; flex: 1 1 58%; min-width: 0; min-height: 360px; overflow: hidden; }
+.search-related-edges { position: absolute; inset: 0; width: 100%; height: 100%; }
+.search-related-edge { fill: none; stroke-width: 1.5; }
+.search-related-edge.is-linked { stroke: color-mix(in srgb, var(--muted) 70%, transparent); }
+.search-related-edge.is-near { stroke: #c2410c; stroke-dasharray: 4 4; opacity: .45; }
+.search-related-edge.is-wiki { stroke: #2563eb; stroke-dasharray: 2 5; opacity: .35; }
+.search-related-center, .search-related-node { position: absolute; max-width: 140px; overflow: hidden; transform: translate(-50%, -50%); white-space: nowrap; text-overflow: ellipsis; }
+.search-related-center { z-index: 1; padding: 7px 12px; border-radius: 10px; background: var(--accent); color: #fff; font-size: 13px; font-weight: 600; max-width: 170px; }
+.vault-search .search-related-node { display: inline-flex; align-items: center; gap: 5px; padding: 5px 10px; border: 1.5px solid var(--line); border-radius: 8px; background: var(--surface, var(--button-surface)); color: var(--ink); font: inherit; font-size: 12px; line-height: 1.3; cursor: pointer; }
+.vault-search .search-related-node.is-near { border: 1.5px dashed #c2410c; border-radius: 999px; }
+.vault-search .search-related-node.is-wiki { border: 1.5px dashed #2563eb; border-radius: 999px; color: #1d4ed8; }
+.vault-search .search-related-node.is-selected { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent); }
+.search-related-node:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.search-related-w { font-size: 10px; font-weight: 700; }
+.search-related-legend { position: absolute; left: 10px; bottom: 8px; display: flex; flex-wrap: wrap; gap: 4px 12px; color: var(--muted); font-size: 11px; }
+.search-related-legend span { display: inline-flex; align-items: center; gap: 5px; }
+.search-related-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; }
+.search-related-legend i.is-linked { background: var(--muted); }
+.search-related-legend i.is-near { border: 1.5px dashed #c2410c; }
+.search-related-legend i.is-wiki { border: 1.5px dashed #2563eb; }
+@media (max-width: 640px) {
+  .search-related { flex-direction: column; overflow: auto; }
+  .search-related-preview { border-top: 1px solid var(--line); border-left: 0; }
+  .search-related-map { min-height: 300px; }
+  .search-related-pair { grid-template-columns: minmax(0, 1fr); }
+}

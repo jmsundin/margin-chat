@@ -1,0 +1,78 @@
+import { describe, expect, test } from "bun:test";
+import { renderToStaticMarkup } from "react-dom/server";
+import { createEmptyState } from "../client/src/initialState";
+import { buildWordIndex, markNotRelated, relatedByWords, relatedExclusions, relatedFromCloud, wikipediaQueryFor } from "../client/src/lib/relatedDocuments";
+import { readRelated } from "../client/src/lib/vaultApi";
+import RelatedReading from "../client/src/components/RelatedReading";
+import type { Conversation } from "../client/src/types";
+
+const at = "2026-12-01T01:00:00.000Z";
+function doc(id: string, title: string, text: string, extra: Partial<Conversation> = {}): Conversation {
+  const root = createEmptyState().conversations[createEmptyState().rootId];
+  return { ...root, id, title, parentId: null, childIds: [], messages: [], kind: "note", updatedAt: at,
+    document: { schemaVersion: 1, prompts: [], generations: [], blocks: [{ id: `${id}-b`, kind: "markdown", content: text, createdAt: at, updatedAt: at }] }, ...extra } as Conversation;
+}
+const vault = (...docs: Conversation[]) => ({ conversations: Object.fromEntries(docs.map((d) => [d.id, d])) });
+
+const store = new Map<string, string>();
+(globalThis as { localStorage?: unknown }).localStorage = {
+  getItem: (key: string) => store.get(key) ?? null, setItem: (key: string, value: string) => void store.set(key, value),
+  removeItem: (key: string) => void store.delete(key),
+};
+
+const SLEEP = "Deep sleep replays the day's memories. Spindles during slow wave sleep move memories from the hippocampus to the cortex, and cerebrospinal fluid clears waste.";
+const GLYMPH = "The glymphatic system clears waste from the brain with cerebrospinal fluid, mostly during slow wave sleep, which may protect memories.";
+const OTHER = ["Groceries list for the weekend party with friends and family and neighbours", "Garden planting schedule for tomatoes peppers and basil in spring weather"];
+
+describe("documents related to the open one", () => {
+  const state = vault(doc("sleep", "Sleep and memory", SLEEP), doc("glymph", "Glymphatic system", GLYMPH), ...OTHER.map((text, at) => doc(`other-${at}`, `Other ${at}`, text)));
+
+  test("on this device, by the words they share, never the document itself", () => {
+    const found = relatedByWords(buildWordIndex(state), "sleep", new Set(["sleep"]));
+    expect(found.map((entry) => entry.id)).toEqual(["glymph"]);
+    expect(found[0].basis).toBe("words");
+    expect(found[0].shared?.length).toBeGreaterThanOrEqual(3);
+  });
+
+  test("leaves out what is already connected and what was marked not related", () => {
+    const linked = { ...state, conversations: { ...state.conversations, sleep: { ...state.conversations.sleep, linkedConversationIds: ["glymph"] } } };
+    expect(relatedExclusions(linked.conversations.sleep, linked).has("glymph")).toBe(true);
+    markNotRelated("glymph", "sleep");
+    expect(relatedExclusions(state.conversations.sleep, state).has("glymph")).toBe(true);
+    store.clear();
+  });
+
+  test("reads the server's answer, keeping only documents with the passages that matched", () => {
+    const result = readRelated({ indexed: true, results: [
+      { id: "glymph", title: "Glymphatic system", similarity: 0.81, sourceKind: "conversation", mine: { snippet: "fluid clears waste" }, theirs: { snippet: "clears waste from the brain" } },
+      { id: "file-1", title: "paper.pdf", similarity: 0.7, sourceKind: "vault-file" },
+      { title: "no id", similarity: 1 },
+    ] });
+    expect(result.results).toHaveLength(2);
+    const shown = relatedFromCloud(result, state, new Set());
+    expect(shown.map((entry) => entry.id)).toEqual(["glymph"]);
+    expect(shown[0].theirs?.snippet).toBe("clears waste from the brain");
+  });
+
+  test("looks a document up on Wikipedia by its title, or its words when the title says little", () => {
+    expect(wikipediaQueryFor(state.conversations.sleep)).toBe("Sleep and memory");
+    const untitled = doc("u", "Untitled", GLYMPH + " " + GLYMPH);
+    const index = buildWordIndex(vault(untitled, ...Object.values(state.conversations)));
+    expect(wikipediaQueryFor(untitled, index).split(" ").length).toBeGreaterThan(1);
+  });
+
+  test("Keep reading lists them with why, and Wikipedia only once asked for", () => {
+    const related = relatedFromCloud(readRelated({ indexed: true, results: [{ id: "glymph", title: "Glymphatic system", similarity: 0.8, theirs: { snippet: "clears waste" } }] }), state, new Set());
+    const actions = { onShowWikipedia: () => undefined, onOpen: () => undefined, onOpenBeside: () => undefined, onLink: () => undefined, onNotRelated: () => undefined, onKeepArticle: () => undefined };
+    const off = renderToStaticMarkup(<RelatedReading related={related} wikipedia={null} wikipediaOn={false} {...actions} />);
+    expect(off).toContain("Related in your vault");
+    expect(off).toContain("“clears waste”");
+    expect(off).toContain("Show Wikipedia too");
+    expect(off).not.toContain("From Wikipedia");
+    const on = renderToStaticMarkup(<RelatedReading related={[]} wikipediaOn wikipedia={[{ id: "Q1", aliases: [], label: "Memory consolidation", description: "process",
+      wikidataUrl: "https://www.wikidata.org/wiki/Q1", wikipediaUrl: "https://en.wikipedia.org/wiki/Memory_consolidation", retrievedAt: at }]} {...actions} />);
+    expect(on).toContain("From Wikipedia");
+    expect(on).toContain("Memory consolidation");
+    expect(on).toContain("Keep in vault");
+  });
+});

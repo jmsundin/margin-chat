@@ -6,6 +6,7 @@ import { getEmbeddingApiKey } from "../documents/index.mjs";
 import { quantizeEmbedding, TOPIC_EMBEDDING_DIMENSIONS, TOPIC_EMBEDDING_MODEL } from "../documents/topics.mjs";
 import { buildFilePassages, buildSourcePassages, LEAD_CHARACTERS, MAX_SOURCE_CHARACTERS, passageEmbeddingInput } from "./passages.mjs";
 import { passageSnippet, vaultSearchTerms } from "./search.mjs";
+import { rankRelatedDocuments } from "./relatedDocuments.mjs";
 
 /**
  * Search over every saved document, note, chat, uploaded file and PDF in the
@@ -314,11 +315,25 @@ export function createVaultPassageService({ database, env = process.env, vault =
     return { results, meaning: Boolean(vector), ...notice };
   }
 
+  /**
+   * Documents close in meaning to `documentId`, each with the pair of passages that matched best.
+   * Uses stored embeddings only, so it costs no AI request. `indexed: false` when the document
+   * has no embedded passages yet (just written, or search by meaning is off).
+   */
+  async function related({ userId, documentId, exclude = [], limit = 12 }) {
+    if (!available || !database.nearDocumentPassages) return { results: [], indexed: false };
+    const current = await settings(userId);
+    if (!current.cloudEmbeddings) return { results: [], indexed: false, warning: PASSAGE_EMBEDDINGS_OFF, warningKind: "off" };
+    const pairs = await database.nearDocumentPassages({ userId, documentId, model: PASSAGE_EMBEDDING_MODEL });
+    const results = rankRelatedDocuments(pairs, { exclude: new Set([documentId, ...exclude]), limit });
+    return { results, indexed: pairs.length > 0 };
+  }
+
   /** An uploaded file's or a vault PDF's text as indexed, for reading it whole. */
   async function readFile({ userId, fileId }) {
     if (!available || !database.readFilePassages) return null;
     return database.readFilePassages({ userId, fileId });
   }
 
-  return { available, status, setCloudEmbeddings, sync, search, readFile };
+  return { available, status, setCloudEmbeddings, sync, search, related, readFile };
 }

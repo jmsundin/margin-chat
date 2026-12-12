@@ -15,6 +15,7 @@ import { matchFeatures, setFeature, useFeatures, type FeatureInfo } from "../lib
 import type { PublicTopic } from "../lib/publicKnowledge";
 import { searchWikipediaTopics } from "../lib/wikipedia";
 import { aiTopic, type TopicVia } from "./ExploreTopicSearch";
+import SearchRelatedView, { type SearchRelatedActions, type SearchRelatedMode } from "./SearchRelatedView";
 import "./VaultSearchPalette.css";
 
 export type VaultSearchOpenMode = "here" | "beside";
@@ -125,7 +126,7 @@ const isMac = () => typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(n
  * Cmd+O (variant "switcher"): titles only, like a quick switcher. When no title matches, Enter creates
  * a document with the typed title; Shift+Enter always does.
  */
-export default function VaultSearchPalette({ isOpen, variant = "search", onClose: closePalette, query: savedQuery, onQueryChange, provider, conversations, currentConversationId, currentFamilyTitle, openingPath, onOpenDocument, onOpenPassage, onCreateDocument, onExplore: exploreHandler, onKeepOpen: keepOpenHandler, onAnswer: answerHandler, onShowOnMap: showOnMapHandler, askTitle, onAskAboutDocument: askHandler, onExploreTopic: exploreTopicHandler, canExploreWithAI = false }: {
+export default function VaultSearchPalette({ isOpen, variant = "search", onClose: closePalette, query: savedQuery, onQueryChange, provider, conversations, currentConversationId, currentFamilyTitle, openingPath, onOpenDocument, onOpenPassage, onCreateDocument, onExplore: exploreHandler, onKeepOpen: keepOpenHandler, onAnswer: answerHandler, onShowOnMap: showOnMapHandler, askTitle, onAskAboutDocument: askHandler, onExploreTopic: exploreTopicHandler, canExploreWithAI = false, related: relatedActions }: {
   isOpen: boolean;
   variant?: "search" | "switcher";
   onClose: () => void;
@@ -156,6 +157,8 @@ export default function VaultSearchPalette({ isOpen, variant = "search", onClose
   onExploreTopic?: (topic: PublicTopic, via: TopicVia) => void;
   /** Exploring a topic with AI needs a membership with AI turned on. */
   canExploreWithAI?: boolean;
+  /** With a document open: the Related and Map tabs, what is near it, linked or not yet. */
+  related?: SearchRelatedActions;
 }) {
   // What is typed stays here, so a keystroke redraws only the search box and not
   // the whole workspace; the workspace hears the query when search closes or hands off.
@@ -168,10 +171,27 @@ export default function VaultSearchPalette({ isOpen, variant = "search", onClose
   const onAskAboutDocument = switcher ? undefined : askHandler;
   const onExploreTopic = switcher ? undefined : exploreTopicHandler;
   const [query, setQuery] = useState(savedQuery);
+  // Find (the search), Related or Map (what is near the open document). Each opening starts on Find.
+  const [view, setView] = useState<"find" | SearchRelatedMode>("find");
+  const relatedView = !switcher && relatedActions && view !== "find" ? view : null;
+  const relatedKeys = useRef<((event: KeyboardEvent<HTMLElement>) => boolean) | null>(null);
+  // Related and Map filter by what is typed there; the search typed in Find waits for the way back.
+  const findQuery = useRef<string | null>(null);
+  function switchView(next: "find" | SearchRelatedMode) {
+    if (next === view) return;
+    if (view === "find") { findQuery.current = query; setQuery(""); }
+    else if (next === "find") { setQuery(findQuery.current ?? ""); findQuery.current = null; }
+    setView(next);
+  }
+  useEffect(() => {
+    if (isOpen) return;
+    setView("find");
+    if (findQuery.current !== null) { setQuery(findQuery.current); findQuery.current = null; }
+  }, [isOpen]);
   const [pendingEnter, setPendingEnter] = useState<{ mode: VaultSearchOpenMode; until: number } | null>(null);
   const [shownSavedQuery, setShownSavedQuery] = useState(savedQuery);
   if (savedQuery !== shownSavedQuery) { setShownSavedQuery(savedQuery); setQuery(savedQuery); }
-  const keepQuery = () => { if (query !== savedQuery) onQueryChange(query); };
+  const keepQuery = () => { const kept = findQuery.current ?? query; if (kept !== savedQuery) onQueryChange(kept); };
   const onClose = () => { keepQuery(); closePalette(); };
   const [scope, setScope] = useState<VaultSearchScope>("all");
   // Obsidian's result order (file name A to Z unless changed) and its Match case button.
@@ -335,6 +355,7 @@ export default function VaultSearchPalette({ isOpen, variant = "search", onClose
   function onKeyDown(event: KeyboardEvent<HTMLElement>) {
     event.stopPropagation();
     if (event.key === "Escape") { event.preventDefault(); onClose(); return; }
+    if (relatedView) { relatedKeys.current?.(event); return; }
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       if (!entries.length) return;
       event.preventDefault();
@@ -491,14 +512,19 @@ export default function VaultSearchPalette({ isOpen, variant = "search", onClose
         <span className="vault-search-hidden">{switcher ? "Find or create a document by title" : "Search titles and passages in your whole vault"}</span>
         <input ref={inputRef} aria-activedescendant={selected ? `${id}-${entryKey(selected)}` : undefined} aria-controls={`${id}-results`}
           aria-expanded="true" autoComplete="off" onChange={(event) => { setPendingEnter(null); setQuery(event.target.value); }}
-          placeholder={switcher ? "Find or create a document…" : onAskAboutDocument ? "Search your vault, or ask AI…" : "Search titles and passages in your whole vault…"}
+          placeholder={switcher ? "Find or create a document…" : relatedView ? `Filter what is near “${relatedActions?.conversation.title || "this document"}”…` : onAskAboutDocument ? "Search your vault, or ask AI…" : "Search titles and passages in your whole vault…"}
           role="combobox" type="search" value={query}/>
         {/* The field's own clear × hides under voice typing's mic, which sits at the field's right end; this one comes after it. */}
         {query ? <button aria-label="Clear the search" className="vault-search-clear" onClick={() => { setPendingEnter(null); setQuery(""); inputRef.current?.focus(); }}
           title="Clear" type="button"><svg aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"><circle cx="10" cy="10" r="7.5"/><path d="m7.5 7.5 5 5m0-5-5 5"/></svg></button> : null}
         <button aria-label="Close search" className="vault-search-close" onClick={onClose} type="button"><kbd>Esc</kbd><span className="vault-search-close-x" aria-hidden="true">×</span></button>
       </label>
-      {switcher ? null : <div aria-label="Narrow the search" className="vault-search-scopes" role="group">
+      {!switcher && relatedActions ? <div aria-label="Search views" className="vault-search-views" role="tablist">
+        {([["find", "Find"], ["related", "Related"], ["map", "Map"]] as const).map(([value, label]) => <button key={value} role="tab" type="button" aria-selected={view === value}
+          title={value === "find" ? "Search your vault" : value === "related" ? `Notes near “${relatedActions.conversation.title || "this document"}”, linked or not yet` : "What is near this document, on a small map"}
+          onClick={() => { switchView(value); inputRef.current?.focus(); }}>{label}</button>)}
+      </div> : null}
+      {switcher || relatedView ? null : <div aria-label="Narrow the search" className="vault-search-scopes" role="group">
         {SCOPES.filter((option) => option.id !== "roadmaps" || features.roadmaps || scope === "roadmaps").map((option) => <button aria-pressed={scope === option.id} key={option.id} onClick={() => { setScope(option.id); inputRef.current?.focus(); }}
           title={option.id === "family" && currentFamilyTitle ? `Only ${currentFamilyTitle} and the documents under it` : undefined} type="button">
           {option.id === "family" && currentFamilyTitle ? `In ${currentFamilyTitle}` : option.label}</button>)}
@@ -511,8 +537,8 @@ export default function VaultSearchPalette({ isOpen, variant = "search", onClose
           </label>
         </span>
       </div>}
-      {!switcher && searching && results?.explain && !stale ? <p className="vault-search-explain" title="How this search reads">{results.explain}</p> : null}
-      <div className="vault-search-body">
+      {!switcher && !relatedView && searching && results?.explain && !stale ? <p className="vault-search-explain" title="How this search reads">{results.explain}</p> : null}
+      {relatedView && relatedActions ? <SearchRelatedView mode={relatedView} filter={query} actions={relatedActions} keyHandler={relatedKeys} /> : <div className="vault-search-body">
         <div className="vault-search-list" ref={listRef}>
           <p className="vault-search-hidden" role="status">{status}</p>
           <ul aria-label="Search results" id={`${id}-results`} role="listbox">
@@ -597,14 +623,14 @@ export default function VaultSearchPalette({ isOpen, variant = "search", onClose
             <button onClick={() => open(selected, "beside")} type="button">Open beside <kbd>{mod}↵</kbd></button>
           </div> : null}
         </aside>
-      </div>
+      </div>}
       <footer className="vault-search-footer">
-        <span aria-hidden="true">{status}</span>
-        <span className="vault-search-keys"><kbd>↑</kbd><kbd>↓</kbd> move · <kbd>↵</kbd> open here · <kbd>{mod}↵</kbd> open beside{onKeepOpen ? <> · <kbd>⇧↵</kbd> keep open</> : null}{switcher && onCreateDocument ? <> · <kbd>⇧↵</kbd> create</> : null}</span>
-        {onShowOnMap && searching && !stale && Object.keys(spotlightFromSearch(results)).length
+        <span aria-hidden="true">{relatedView ? "" : status}</span>
+        {relatedView ? <span className="vault-search-keys"><kbd>↑</kbd><kbd>↓</kbd> move · <kbd>↵</kbd> open here · <kbd>{mod}↵</kbd> open beside · <kbd>{mod}L</kbd> link</span> : <span className="vault-search-keys"><kbd>↑</kbd><kbd>↓</kbd> move · <kbd>↵</kbd> open here · <kbd>{mod}↵</kbd> open beside{onKeepOpen ? <> · <kbd>⇧↵</kbd> keep open</> : null}{switcher && onCreateDocument ? <> · <kbd>⇧↵</kbd> create</> : null}</span>}
+        {onShowOnMap && !relatedView && searching && !stale && Object.keys(spotlightFromSearch(results)).length
           ? <button className="vault-search-explore" onClick={() => onShowOnMap(query.trim(), spotlightFromSearch(results))} title="Light what was found on the Map" type="button">Show on Map</button> : null}
-        {onKeepOpen && searching ? <button className="vault-search-explore" onClick={() => { keepQuery(); onKeepOpen(query, scope); }} title="Shift+Enter" type="button">Keep results open</button> : null}
-        {onExplore ? <button className="vault-search-explore" onClick={() => { keepQuery(); onExplore(); }} type="button">Filters and connections</button> : null}
+        {onKeepOpen && !relatedView && searching ? <button className="vault-search-explore" onClick={() => { keepQuery(); onKeepOpen(query, scope); }} title="Shift+Enter" type="button">Keep results open</button> : null}
+        {onExplore && !relatedView ? <button className="vault-search-explore" onClick={() => { keepQuery(); onExplore(); }} type="button">Filters and connections</button> : null}
       </footer>
     </section>
   </div>;
