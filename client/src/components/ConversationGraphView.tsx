@@ -275,12 +275,12 @@ function topicHue(id: string) {
   return Math.round((hash % 997) * 137.508) % 360;
 }
 
-/** One line on where Muse Wonder's sorting stands. */
+/** One line on where the AI's sorting stands. */
 function museStatus({ loading, error, total, sorted }: { loading: boolean; error: string | null; total: number; sorted: number }) {
-  if (error) return `Muse Wonder couldn't sort your documents: ${error}`;
-  if (!total) return "No documents Muse Wonder can see here. Documents hidden from AI stay in Not sorted.";
-  if (loading) return `Muse Wonder is sorting your documents… ${sorted.toLocaleString()} of ${total.toLocaleString()} done.`;
-  return `Muse Wonder sorted ${sorted.toLocaleString()} of ${total.toLocaleString()} documents. Documents hidden from AI stay in Not sorted.`;
+  if (error) return `The AI couldn't sort your documents: ${error}`;
+  if (!total) return "No documents the AI can see here. Documents hidden from AI stay in Not sorted.";
+  if (loading) return `AI is sorting your documents… ${sorted.toLocaleString()} of ${total.toLocaleString()} done.`;
+  return `AI sorted ${sorted.toLocaleString()} of ${total.toLocaleString()} documents. Documents hidden from AI stay in Not sorted.`;
 }
 
 function readCanvasGrouping(workspaceKey?: string): CanvasGrouping {
@@ -1373,7 +1373,7 @@ export default function ConversationGraphView({
   const topicsGrouping = canvasGrouping === "topics" || libraryActive;
   const canvasTopics = isCanvasMode && navigation.state.contentLens !== "concepts" && topicsGrouping;
   const findsTopics = isClustersMode || canvasTopics;
-  // Muse categories: Muse Wonder files each document under a category, drawn as boxes.
+  // AI categories: the AI files each document under a category, drawn as boxes.
   const canvasMuse = isCanvasMode && navigation.state.contentLens !== "concepts" && canvasGrouping === "muse";
   const isLineageMode = navigation.state.viewMode === "lineage";
   const isLandscapeMode = navigation.state.viewMode === "landscape";
@@ -4539,16 +4539,16 @@ export default function ConversationGraphView({
       </>}
     </div> : isCanvasMode ? <div className="graph-mode-context" aria-label="Map status">
       <span>{canvasGrouping === "topics" ? `Documents sit in boxes by topic, found from their links${groupBySubject ? " and meaning" : ""}. Drop a card in another box to file it there.`
-        : canvasGrouping === "muse" ? "Muse Wonder files each document under a category. Drop a card in another box to file it there yourself."
+        : canvasGrouping === "muse" ? "AI files each document under a category. Drop a card in another box to file it there yourself."
         : canvasGrouping === "groups" ? "Documents sit in the groups you made. Drop a card in another box to move it to that group."
         : "Your own board: documents stay where you put them."} Drag a card to move it{onCreateNoteAt ? ", double-click empty space to add a note" : ""}{onConnectConversation ? ", drag from a card's edge to link it" : ""}.</span>
       {canvasTopics && !jev?.enabled ? <span>Turn on Jev to group topics by meaning and name them; hub titles are shown until then.</span>
         : canvasTopics && clusterStatus ? <span>{clusterStatus}</span> : null}
-      {canvasMuse ? !jev?.enabled ? <span>Turn on Jev to let Muse Wonder sort your documents.</span> : <>
+      {canvasMuse ? !jev?.enabled ? <span>Turn on Jev to let AI sort your documents.</span> : <>
         <span>{museStatus(museCategories)}</span>
         {museCategories.error || museCategories.waiting ? <button type="button" onClick={museCategories.sortMore}>
           {museCategories.error ? "Try again" : `Sort the other ${museCategories.waiting.toLocaleString()}`}</button> : null}
-        {museCategories.sorted && !museCategories.loading ? <button type="button" title="Forget Muse Wonder's categories (not the ones you filed yourself) and sort every document again"
+        {museCategories.sorted && !museCategories.loading ? <button type="button" title="Forget the AI's categories (not the ones you filed yourself) and sort every document again"
           onClick={() => { closeViewOptions(); museCategories.sortAgain(); }}>Sort again</button> : null}
       </> : null}
     </div> : viewMode === "documents" ? <div className="graph-mode-context" aria-label="All documents status">

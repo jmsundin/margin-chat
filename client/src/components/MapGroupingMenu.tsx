@@ -4,7 +4,7 @@ export type MapGrouping = "topics" | "muse" | "groups" | "none";
 
 export const MAP_GROUPING_OPTIONS: Array<{ value: MapGrouping; label: string; description: string; shortLabel?: string }> = [
   { value: "topics", label: "Topics", description: "Found from links and meaning, named by AI" },
-  { value: "muse", label: "Muse categories", shortLabel: "Muse", description: "Muse Wonder reads each document and files it under a category" },
+  { value: "muse", label: "AI categories", shortLabel: "AI", description: "AI reads each document and files it under a category" },
   { value: "groups", label: "My groups", description: "The groups in your sidebar" },
   { value: "none", label: "None", description: "One free canvas you arrange yourself" },
 ];

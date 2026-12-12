@@ -396,7 +396,7 @@ export async function requestCodeSuggestion(args: { prompt: string; signal?: Abo
   return payload && typeof payload === "object" && "code" in payload && typeof payload.code === "string" ? payload.code : "";
 }
 
-/** Muse Wonder files each numbered document (D1, D2, ...) under a category. */
+/** The AI files each numbered document (D1, D2, ...) under a category. */
 export async function requestDocumentCategories(args: {
   content: string;
   expectedUserId?: string;
@@ -413,7 +413,7 @@ export async function requestDocumentCategories(args: {
     method: "POST",
   });
   const payload = (await readJson(response)) as { assignments?: unknown } | ErrorPayload | null;
-  ensureOk(response, payload, "Muse Wonder couldn't sort your documents.");
+  ensureOk(response, payload, "The AI couldn't sort your documents.");
   const assignments = payload && typeof payload === "object" && "assignments" in payload && Array.isArray(payload.assignments) ? payload.assignments : [];
   return assignments.filter((entry): entry is { document: number; name: string } => !!entry && typeof entry === "object"
     && Number.isInteger((entry as { document?: unknown }).document) && typeof (entry as { name?: unknown }).name === "string"

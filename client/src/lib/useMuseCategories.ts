@@ -9,7 +9,7 @@ import {
 const STORAGE_PREFIX = "margin-chat:muse-categories:v1:";
 const DEBOUNCE_MS = 1_200;
 /**
- * Documents sorted without asking, each time the view opens. Muse Wonder costs
+ * Documents sorted without asking, each time the view opens. The AI costs
  * roughly ten cents per batch, so a big vault sorts the rest only when asked.
  */
 export const MUSE_AUTO_SORT_LIMIT = MUSE_BATCH_SIZE * 6;
@@ -34,24 +34,24 @@ function writeCache(userId: string, cache: MuseCategoryCache) {
 export interface MuseCategoriesState {
   /** Category boxes for the Map. */
   groups: ReturnType<typeof museCategoryGroups>;
-  /** Muse Wonder is reading a batch right now. */
+  /** The AI is reading a batch right now. */
   loading: boolean;
   error: string | null;
-  /** Main documents Muse Wonder can see on the map, and how many have a category. */
+  /** Main documents the AI can see on the map, and how many have a category. */
   total: number;
   sorted: number;
   /** Documents left waiting because the automatic limit was reached. */
   waiting: number;
   /** Sort the documents still waiting (or retry after an error). */
   sortMore: () => void;
-  /** Forget Muse Wonder's categories (not the ones filed by hand) and sort everything again. */
+  /** Forget the AI's categories (not the ones filed by hand) and sort everything again. */
   sortAgain: () => void;
-  /** File documents under a category by hand; Muse Wonder won't move them. */
+  /** File documents under a category by hand; the AI won't move them. */
   fileUnder: (ids: string[], name: string) => void;
 }
 
 /**
- * Sorts the Map's documents into categories with Muse Wonder, a batch at a
+ * Sorts the Map's documents into categories with AI (Luna), a batch at a
  * time, and remembers each one in this browser until the document's title or
  * opening text changes. Respects the Jev preference: with AI assistance off,
  * nothing is sent. Documents hidden from AI are never sent.
@@ -102,11 +102,11 @@ export function useMuseCategories({ userId, enabled, active, ids, conversations 
           next[id] = { name: answer.name, signature: museDocumentSignature(conversation) };
         }
         writeCache(userId, next);
-        // Documents Muse Wonder skipped stay pending, but still count, so a skip can't loop.
+        // Documents the AI skipped stay pending, but still count, so a skip can't loop.
         setAllowance((value) => Math.max(0, value - batch.length));
         setRevision((value) => value + 1);
       } catch (caught) {
-        if (!controller.signal.aborted) setError(caught instanceof Error && caught.message ? caught.message : "Muse Wonder couldn't sort your documents.");
+        if (!controller.signal.aborted) setError(caught instanceof Error && caught.message ? caught.message : "The AI couldn't sort your documents.");
       } finally {
         if (!controller.signal.aborted) setLoading(false);
       }

@@ -4,8 +4,8 @@ import { getCurrentDocumentText } from "./documentSources";
 import { getConversationRootId } from "./tree";
 
 /**
- * Muse Wonder categories for the Map: each main document is filed under one
- * category by Meta's Muse Wonder, and its margin notes and side documents
+ * AI categories for the Map: each main document is filed under one
+ * category by the AI (OpenAI's Luna), and its margin notes and side documents
  * follow it into that category's box. Pure helpers; the hook that asks Muse
  * Wonder lives in useMuseCategories.
  */
@@ -22,7 +22,7 @@ export interface MuseCategoryEntry {
   name: string;
   /** What the document looked like when it was sorted; a different one means sort it again. */
   signature: string;
-  /** Filed by the person (dropped in a box), so Muse Wonder leaves it alone. */
+  /** Filed by the person (dropped in a box), so the AI leaves it alone. */
   manual?: true;
 }
 
@@ -60,13 +60,13 @@ function hash(value: string) {
   return result.toString(36);
 }
 
-/** Changes when the title or the start of the text changes, which is all Muse Wonder sees. */
+/** Changes when the title or the start of the text changes, which is all the AI sees. */
 export function museDocumentSignature(conversation: Conversation) {
   return hash(`${conversation.title.trim()}\n${museDocumentExcerpt(conversation)}`);
 }
 
 /**
- * The documents Muse Wonder files: main documents on the map that aren't hidden
+ * The documents the AI files: main documents on the map that aren't hidden
  * from AI. Children follow their main document, so they aren't sent.
  */
 export function museSortableIds(ids: Iterable<string>, conversations: Record<string, Conversation>) {

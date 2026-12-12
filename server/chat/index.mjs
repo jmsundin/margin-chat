@@ -623,7 +623,7 @@ export function createChatService({ database, documentService, env, runtimeConfi
     }
     if (kind === "document-categories") {
       const assignments = parseGeneratedDocumentCategories(result.reply);
-      if (!assignments.length) throw new HttpError(502, "Muse Wonder returned no categories.");
+      if (!assignments.length) throw new HttpError(502, "The model returned no categories.");
       return { assignments, ...(context.usageMeter ? { billing: context.usageMeter.summary() } : {}) };
     }
     // No suggestion is a fine answer: the editor just shows nothing.
