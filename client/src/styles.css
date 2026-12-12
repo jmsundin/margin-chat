@@ -13402,3 +13402,18 @@ body .live-markdown-editor {
   .update-settings { flex-direction: column; gap: 12px; }
 }
 .update-settings .thread-dialog-button:not(.is-primary) { border-color: var(--line-strong); }
+
+/* An <svg> drawing written into a document shows as a picture of itself (renderSvgPicture). */
+.markdown-svg-picture {
+  margin: 0.75em 0;
+}
+
+.markdown-svg-picture img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+.markdown-svg-picture-fill img {
+  width: 100%;
+}

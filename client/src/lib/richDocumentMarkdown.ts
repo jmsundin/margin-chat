@@ -44,7 +44,7 @@ export function getRichDocumentFallbackReason(markdown: string): string | null {
     if (reason) return;
     if (token.type === "code" && token.lang?.trim().toLowerCase() === "mermaid") reason = "Diagram";
     else if (token.type === "image") reason = "Image";
-    else if (token.type === "html" && !/^<br\s*\/?\s*>$/i.test(token.raw.trim())) reason = token.raw.startsWith("<!--") ? "Hidden comment" : "Embedded markup";
+    else if (token.type === "html" && !/^<br\s*\/?\s*>$/i.test(token.raw.trim())) reason = token.raw.startsWith("<!--") ? "Hidden comment" : /^\s*<svg\b/iu.test(token.raw) ? "SVG picture" : "Embedded markup";
   });
   return reason;
 }

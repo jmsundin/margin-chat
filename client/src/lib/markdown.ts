@@ -21,6 +21,7 @@ import { getObsidianCalloutFamily } from "./obsidianMarkdown";
 import { latexMarkedExtensions } from "./latex";
 import { installStageControls, parseDiagramStages, type DiagramStage } from "./mermaidDiagrams";
 import { isStepGridLanguage, renderStepGridFence } from "./stepGrid";
+import { svgElementEnd } from "./svgElement";
 
 function escapeHtml(value: string) {
   return value
@@ -90,6 +91,43 @@ function stagedDiagramControls(stages: DiagramStage[]) {
     "</div>",
   ].join("");
 }
+
+/**
+ * An `<svg>` element written into a document (AI apps draw diagrams this way) shows
+ * as a picture. It becomes an `<img>` of itself: there its scripts never run, its
+ * styles can't reach the page and nothing outside it loads, so it needs no cleaning.
+ */
+export function renderSvgPicture(markup: string) {
+  const text = markup.trim();
+  const named = /^<svg\b[^>]*\sxmlns\s*=/iu.test(text) ? text : text.replace(/^<svg\b/iu, '<svg xmlns="http://www.w3.org/2000/svg"');
+  const open = /^<svg\b[^>]*>/iu.exec(text)?.[0] ?? "";
+  const label = /<title\b[^>]*>([^<]{1,200})<\/title>/iu.exec(text)?.[1] ?? /\baria-label\s*=\s*"([^"]{1,200})"/iu.exec(open)?.[1] ?? "Drawing";
+  // Without its own width a drawing fills the column, as it would inline.
+  const sized = /\swidth\s*=\s*["']?\d/iu.test(open);
+  return `<p class="markdown-svg-picture${sized ? "" : " markdown-svg-picture-fill"}"><img src="data:image/svg+xml;charset=utf-8,${encodeURIComponent(named)}" alt="${escapeAttribute(label.trim())}" loading="lazy"></p>\n`;
+}
+
+const svgPictureExtension: TokenizerAndRendererExtension = {
+  name: "svgPicture",
+  level: "block",
+  start(source: string) {
+    return /^ {0,3}<svg\b/imu.exec(source)?.index;
+  },
+  tokenizer(source: string) {
+    const opening = /^ {0,3}<svg\b/iu.exec(source);
+    if (!opening) return undefined;
+    const end = svgElementEnd(source, opening[0].length - 4);
+    if (end < 0) return undefined;
+    // The element must end its line, as an HTML block would.
+    const rest = /^[ \t]*(?:\n|$)/u.exec(source.slice(end));
+    if (!rest) return undefined;
+    const raw = source.slice(0, end + rest[0].length);
+    return { type: "svgPicture", raw, text: source.slice(opening[0].length - 4, end) };
+  },
+  renderer(token) {
+    return renderSvgPicture(String(token.text ?? ""));
+  },
+};
 
 const renderer: RendererObject = {
   code(token: Tokens.Code) {
@@ -292,14 +330,14 @@ const obsidianRenderer: RendererObject = {
 };
 
 const markdown = new Marked({
-  extensions: latexMarkedExtensions,
+  extensions: [svgPictureExtension, ...latexMarkedExtensions],
   gfm: true,
   renderer,
   silent: true,
 });
 
 const obsidianMarkdown = new Marked({
-  extensions: [...obsidianInlineExtensions, ...latexMarkedExtensions],
+  extensions: [svgPictureExtension, ...obsidianInlineExtensions, ...latexMarkedExtensions],
   gfm: true,
   renderer: obsidianRenderer,
   silent: true,

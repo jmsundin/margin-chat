@@ -5,6 +5,7 @@ import { parseMediaBlock } from "./documentMedia";
 import { isDrawingMarkdown } from "./documentDrawing";
 import { readBlockLatex } from "./latexSyntax";
 import { freshDocumentBlockId, isDraftBlockId } from "./continuousDocument";
+import { svgElementEnd } from "./svgElement";
 
 /**
  * The Live Preview document editor holds a document as one Markdown text: its
@@ -77,6 +78,16 @@ function topLevelNodes(value: string): TextSpan[] {
   const cursor = parser.parse(value).cursor();
   if (!cursor.firstChild()) return nodes;
   do nodes.push({ from: cursor.from, to: cursor.to }); while (cursor.nextSibling());
+  // An <svg> drawing may hold blank lines, which end an HTML block: it stays one item, shown as one picture.
+  for (let index = 0; index < nodes.length; index += 1) {
+    const opening = /^\s*<svg\b/iu.exec(value.slice(nodes[index].from, nodes[index].to));
+    if (!opening) continue;
+    const end = svgElementEnd(value, nodes[index].from + opening[0].length - 4);
+    if (end <= nodes[index].to) continue;
+    let last = index;
+    while (last + 1 < nodes.length && nodes[last + 1].from < end) last += 1;
+    nodes.splice(index, last - index + 1, { from: nodes[index].from, to: Math.max(nodes[last].to, Math.min(end, value.length)) });
+  }
   return nodes;
 }
 
