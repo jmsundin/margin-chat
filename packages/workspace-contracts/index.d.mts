@@ -12,3 +12,4 @@ export * from "./frontmatter.mjs";
 export * from "./relations.mjs";
 export * from "./roadmap.mjs";
 export * from "./vaultFiles.mjs";
+export * from "./modelPrices.mjs";

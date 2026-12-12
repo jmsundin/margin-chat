@@ -35,6 +35,10 @@
     "./vaultQuery": {
       "types": "./vaultQuery.d.mts",
       "default": "./vaultQuery.mjs"
+    },
+    "./modelPrices": {
+      "types": "./modelPrices.d.mts",
+      "default": "./modelPrices.mjs"
     }
   }
 }

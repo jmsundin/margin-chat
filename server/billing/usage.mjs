@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { HttpError } from "../lib/errors.mjs";
 
 const MILLION = 1_000_000n;
@@ -248,17 +249,42 @@ export function createHostedUsageMeter({ env, billingService, requestId, userId,
   };
 }
 
+const usageTallies = new AsyncLocalStorage();
+
+/**
+ * Runs `perform` while noting the usage every provider call inside it reports, whoever
+ * pays for it (a personal key or hosted credit), so an answer can show its token costs.
+ * Returns `perform`'s result; `tally` receives `{ provider, model, usage }` per call.
+ */
+export function withUsageTally(tally, perform) {
+  return usageTallies.run(tally, perform);
+}
+
 export async function runMeteredProviderOperation(usageMeter, description, perform) {
   const meter = await usageMeter?.begin(description);
-  const tracker = meter ?? { markDispatched() {}, markRejected() {}, recordUsage() {} };
+  const base = meter ?? { markDispatched() {}, markRejected() {}, recordUsage() {} };
+  const tally = usageTallies.getStore();
+  let reported = null;
+  const tracker = tally ? {
+    markDispatched: () => base.markDispatched(),
+    markRejected: () => base.markRejected(),
+    recordUsage(payload, complete = true) {
+      base.recordUsage(payload, complete);
+      const next = normalizeProviderUsage(description.provider, payload, description.kind);
+      if (next) reported = next;
+    },
+  } : base;
+  const note = () => { if (tally && reported) tally.push({ provider: description.provider, model: description.model, usage: reported }); };
   let result;
   try {
     description.signal?.throwIfAborted();
     result = await perform(tracker);
   } catch (error) {
+    note();
     await meter?.finish(error);
     throw error;
   }
+  note();
   await meter?.finish();
   return result;
 }

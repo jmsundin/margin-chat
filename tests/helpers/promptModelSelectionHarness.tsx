@@ -42,7 +42,7 @@ const target = document("target", "Destination research", [["target-intro", "# D
 const child = createSideConversation({ id: "existing-side", sourceConversation: source, createdAt: date });
 source.childIds = [child.id];
 source.serviceId = "openai-api";
-source.modelId = "gpt-6-astra";
+source.modelId = "gpt-6.3-astra";
 const initial: AppState = { ...createEmptyState(), rootId: source.id, activeConversationId: source.id,
   conversations: { [source.id]: source, [target.id]: target, [child.id]: child } };
 browser.localStorage.setItem(getStateStorageKey(billingUser.id), JSON.stringify(initial));
@@ -130,7 +130,7 @@ try {
   // A saved prompt rerun must also read the newly picked model before commit.
   await click(element('.document-prompt-icon'));
   await click(element('[aria-label="Choose AI model for another version"]'));
-  await fill(element('[aria-label="Search AI models"]'), "GPT-6 Astra");
+  await fill(element('[aria-label="Search AI models"]'), "GPT-6.3 Astra");
   await click(element('[aria-label="Search results"] .picker-model-row'));
   await click(element('[aria-label="Choose AI model for another version"]'));
   await fill(element('[aria-label="Search AI models"]'), "GPT-6 Luna");
@@ -144,7 +144,7 @@ try {
 
   // Selected-passage side documents inherit the explicit model, including a batched change.
   await click(element('[aria-label="Choose AI model for another version"]'));
-  await fill(element('[aria-label="Search AI models"]'), "GPT-6 Astra");
+  await fill(element('[aria-label="Search AI models"]'), "GPT-6.3 Astra");
   await click(element('[aria-label="Search results"] .picker-model-row'));
   await click(element('[aria-label="Close prompt history"]'));
   await act(async () => editor("source-block").commands.focus());

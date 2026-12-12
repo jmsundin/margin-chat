@@ -36,9 +36,9 @@ function PickerHost() {
   return createElement("div", null,
     createElement("button", { onClick: () => setOpen(true) }, "Open models"),
     createElement(ServicePickerModal, {
-      currentServiceId: "openai-api", currentModelId: "gpt-6-astra", isOpen: open,
+      currentServiceId: "openai-api", currentModelId: "gpt-6.3-astra", isOpen: open,
       onClose: () => setOpen(false), onSelectModel: (...selection: unknown[]) => selections.push(selection),
-      recentSelections: [{ serviceId: "openai-api", modelId: "gpt-6-astra" }, { serviceId: "openai-api", modelId: "gpt-6-astra" }],
+      recentSelections: [{ serviceId: "openai-api", modelId: "gpt-6.3-astra" }, { serviceId: "openai-api", modelId: "gpt-6.3-astra" }],
     }),
   );
 }
@@ -75,7 +75,7 @@ try {
   assert(results);
   assert.equal(results.querySelectorAll('.picker-model-row').length, 3); // OpenAI only: the retired OpenAI Agent choice is no longer offered.
   await act(async () => { results.querySelector<HTMLButtonElement>('.picker-model-row')!.click(); });
-  assert.deepEqual(selections, [["openai-api", "gpt-6-astra"]]);
+  assert.deepEqual(selections, [["openai-api", "gpt-6.3-astra"]]);
   assert.equal(browser.document.activeElement, trigger);
   await act(async () => { trigger.click(); });
   await act(async () => { button("Browse by provider").click(); });

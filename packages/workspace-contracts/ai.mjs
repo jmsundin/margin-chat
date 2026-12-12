@@ -68,6 +68,8 @@ export function normalizeAIExecution(input) {
   if (agent) result.agent = agent;
   const retrieval = normalizeRetrieval(input.retrieval);
   if (retrieval) result.retrieval = retrieval;
+  const usage = normalizeUsage(input.usage);
+  if (usage) result.usage = usage;
   return result;
 }
 
@@ -206,4 +208,23 @@ function webSourcesOf(input) {
     return [{ url: url.href, title: text(source.title, 200) }];
   }).slice(0, 20);
   return sources.length ? { webSources: sources } : {};
+}
+
+const count = (value) => Number.isSafeInteger(value) && value >= 0;
+
+/** An answer's token counts and list-price costs; costs are kept only as a complete pair. */
+function normalizeUsage(input) {
+  if (!record(input) || !["inputTokens", "cachedInputTokens", "outputTokens", "reasoningTokens", "calls"].every((key) => count(input[key]))) return undefined;
+  const result = { inputTokens: input.inputTokens, cachedInputTokens: input.cachedInputTokens, outputTokens: input.outputTokens,
+    reasoningTokens: input.reasoningTokens, calls: input.calls };
+  if (count(input.inputCostMicros) && count(input.outputCostMicros)) {
+    result.inputCostMicros = input.inputCostMicros;
+    result.outputCostMicros = input.outputCostMicros;
+    if (count(input.inputMaxCostMicros) && count(input.outputMaxCostMicros)) {
+      result.inputMaxCostMicros = input.inputMaxCostMicros;
+      result.outputMaxCostMicros = input.outputMaxCostMicros;
+    }
+    if (/^\d{4}-\d{2}-\d{2}$/u.test(input.pricesCheckedAt ?? "")) result.pricesCheckedAt = input.pricesCheckedAt;
+  }
+  return result;
 }

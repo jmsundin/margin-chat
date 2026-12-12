@@ -98,6 +98,21 @@ section.ai-response-details {
   font-size: 10px;
 }
 
+.ai-routing-cost-label {
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ai-token-cost {
+  display: grid;
+  gap: 4px;
+  margin: 8px 0;
+}
+
+.ai-token-cost dd {
+  font-variant-numeric: tabular-nums;
+}
+
 .ai-vault-search {
   display: grid;
   gap: 6px;

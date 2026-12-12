@@ -19,9 +19,9 @@ import { prepareChatContext } from "./context.mjs";
 import { cannotSeeImageInstruction, modelSeesImages, vaultFileInstruction } from "./fileContext.mjs";
 import { applySemanticRouting, createSemanticRouteCandidates, isProviderAllowed, planRoutes, providerName, routingReasonForAttempt } from "./routing.mjs";
 import { PROFILE_EVIDENCE } from "./modelProfiles.mjs";
-import { DEFAULT_AGENT_BUDGET_MICROS } from "@margin-chat/workspace-contracts";
+import { DEFAULT_AGENT_BUDGET_MICROS, summarizeModelUsage } from "@margin-chat/workspace-contracts";
 import { getRuntimeDefaultModelForService } from "../lib/backendModels.mjs";
-import { createHostedUsageMeter, getHostedModelPrice } from "../billing/usage.mjs";
+import { createHostedUsageMeter, getHostedModelPrice, withUsageTally } from "../billing/usage.mjs";
 
 const PROVIDERS = Object.freeze({
   // Legacy service ID: OpenAI with agent mode always on.
@@ -530,7 +530,9 @@ export function createChatService({ database, documentService, env, runtimeConfi
         // A provider connection opening alone does not expose a client
         // stream. Once any delta or agent step is exposed, retries would corrupt a reply.
         const onDelta = async (delta) => { await ensureReady(); await handlers.onDelta?.(delta); };
-        const result = agentProvider ? await runAgent({
+        // Every model call behind this answer, for the token costs shown with it.
+        const usageCalls = [];
+        const result = await withUsageTally(usageCalls, () => agentProvider ? runAgent({
           ...args, provider: agentProvider, budgetMicros: chatRequest.ai.agentBudgetMicros ?? DEFAULT_AGENT_BUDGET_MICROS, workspace, webSearch, xSearch, questions: Boolean(chatRequest.acceptsQuestions), proposals: Boolean(chatRequest.acceptsProposals),
           ...(handlers ? {
             onDelta,
@@ -543,7 +545,8 @@ export function createChatService({ database, documentService, env, runtimeConfi
               onDocuments: async (documents) => { await ensureReady(); await handlers.onDocuments(documents); },
             } : {}),
           } : {}),
-        }) : handlers ? await provider.stream({ ...args, onDelta }) : await provider.reply(args);
+        }) : handlers ? provider.stream({ ...args, onDelta }) : provider.reply(args));
+        const usage = summarizeModelUsage(usageCalls);
         context.signal?.throwIfAborted();
         if (handlers) await ensureReady();
         const toolTruncated = result.toolTruncated === true;
@@ -561,6 +564,7 @@ export function createChatService({ database, documentService, env, runtimeConfi
               status: "complete",
               ...(result.agent ? { agent: { ...result.agent, ...(autoAgentReason ? { automatic: autoAgentReason } : {}) } } : {}),
               ...(retrieval ? { retrieval } : {}),
+              ...(usage ? { usage } : {}),
               truncated: receipt.truncated || Boolean(toolTruncated),
               warnings: toolTruncated ? [...receipt.warnings, "Workspace tool results were shortened to fit the context budget."] : receipt.warnings,
               completedAt: new Date().toISOString(),

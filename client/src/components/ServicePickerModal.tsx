@@ -5,6 +5,8 @@ import {
   type BackendServiceModel,
   type BackendServiceOption,
   getBackendServiceModel,
+  getModelPriceLabel,
+  getModelPriceNote,
   RETIRED_SERVICE_IDS,
   type RecentBackendServiceSelection,
 } from "../lib/services";
@@ -154,6 +156,7 @@ export default function ServicePickerModal({
     const licenseLabel = service.id === "huggingface-api" && model.badgeLabel
       ? model.badgeLabel === "OPEN-WEIGHT" ? "Custom license" : model.badgeLabel
       : null;
+    const priceLabel = isAuto ? null : getModelPriceLabel(service.id, model.id);
     return (
       <button
         key={`${service.id}:${model.id}`}
@@ -166,7 +169,7 @@ export default function ServicePickerModal({
         <span className="picker-model-icon" aria-hidden="true">{isAuto ? "✦" : service.iconLabel}</span>
         <span className="picker-model-copy">
           <span className="picker-model-name">{choiceLabel(choice)}{isAuto ? <span className="picker-default-label">Default</span> : null}</span>
-          <span className="picker-model-detail">{isAuto ? "GPT-6 Luna chooses a model for each reply" : service.provider}{licenseLabel ? ` · ${licenseLabel}` : ""}</span>
+          <span className="picker-model-detail">{isAuto ? "GPT-6 Luna chooses a model for each reply" : service.provider}{licenseLabel ? ` · ${licenseLabel}` : ""}{priceLabel ? <span className="picker-model-price" title={getModelPriceNote(service.id, model.id) ?? undefined}> · {priceLabel}</span> : null}</span>
         </span>
         {isCurrent ? <span className="picker-selected"><span aria-hidden="true">✓</span><span className="picker-sr-only">Selected</span></span> : null}
       </button>
