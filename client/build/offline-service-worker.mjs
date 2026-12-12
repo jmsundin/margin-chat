@@ -2,7 +2,14 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { installUpdateProtocol } from "./worker-update-protocol.mjs";
 
-const PUBLIC_FILES = ["/favicon.svg", "/icon.svg", "/manifest.webmanifest"];
+const PUBLIC_FILES = [
+  "/favicon.svg",
+  "/icon.svg",
+  "/apple-touch-icon.png",
+  "/icon-192.png",
+  "/icon-512.png",
+  "/manifest.webmanifest",
+];
 // Excalidraw's Chinese, Japanese and Korean handwriting font is ~200 files and 13 MB, half of every update's
 // download. Drawings fetch the few pieces they use from the network when they first show those characters.
 // Code block runtimes (SQLite, TypeScript and Java compilers, ~12 MB) load the first time a cell in that language runs.
