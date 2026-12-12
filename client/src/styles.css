@@ -3508,52 +3508,13 @@ button {
   transform: translateY(0) scale(1);
 }
 
+/* The edge of a document: the whole height of its side is a drag target (see workspace-improvements.css). */
 .panel-resize-handle {
-  align-items: center;
-  background: var(--panel-head-bg);
-  border: 1px solid var(--panel-border);
-  border-radius: 999px;
-  box-shadow: var(--status-shadow);
   cursor: col-resize;
-  display: flex;
-  height: 84px;
-  justify-content: center;
-  opacity: 0.76;
   position: absolute;
-  right: -13px;
-  top: 50%;
   touch-action: none;
-  transform: translateY(-50%);
-  transition:
-    opacity 180ms ease,
-    border-color 180ms ease,
-    box-shadow 180ms ease,
-    background-color 180ms ease;
   user-select: none;
-  width: 18px;
   z-index: 12;
-}
-
-.panel-resize-handle:hover,
-.panel-resize-handle:focus-visible,
-.panel-slot.is-resizing .panel-resize-handle {
-  border-color: var(--panel-active-border);
-  box-shadow: var(--panel-active-shadow);
-  opacity: 1;
-}
-
-.panel-resize-handle:focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 4px;
-}
-
-.panel-resize-handle-grip {
-  background:
-    linear-gradient(180deg, var(--accent), var(--sage)),
-    rgba(255, 255, 255, 0.18);
-  border-radius: 999px;
-  height: 42px;
-  width: 4px;
 }
 
 .panel-head {
@@ -11925,30 +11886,6 @@ body,
   border-radius: 0;
   box-shadow: none;
   transform: none;
-}
-
-.panel-resize-handle {
-  background: var(--panel-strong);
-  border: 1px solid var(--line);
-  box-shadow: none;
-  height: 64px;
-  opacity: 0;
-  right: -22px;
-  width: 12px;
-}
-
-.panel-slot:hover .panel-resize-handle,
-.panel-resize-handle:focus-visible,
-.panel-slot.is-resizing .panel-resize-handle {
-  box-shadow: none;
-  opacity: 0.8;
-}
-
-.panel-resize-handle-grip {
-  background: var(--muted);
-  height: 26px;
-  opacity: 0.5;
-  width: 2px;
 }
 
 .panel-body {

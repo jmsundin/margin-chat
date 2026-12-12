@@ -47,10 +47,6 @@
   border-color: transparent; box-shadow: none;
 }
 .is-quiet-page .conversation-canvas.is-single-document .document-minimize-button { display: none; }
-@media (hover: hover) {
-  /* The width grips stay, but only show when you point at them. */
-  .is-quiet-page .conversation-canvas.is-single-document .panel-slot:not(.is-resizing) .panel-resize-handle:not(:hover, :focus-visible) { opacity: 0; }
-}
 
 @media (hover: hover) {
   /* Full screen, Notes, Children and ⋮ wait at the top of the page until you point there. */
@@ -180,7 +176,6 @@
   .is-quiet-page .document-page-path :is(.document-compass, .document-navigation-switcher):has(:focus-visible, [aria-expanded="true"]) { opacity: 1; }
   .is-quiet-page .document-panel > .document-header .document-close-button { opacity: 0; transition: opacity .15s ease; }
   .is-quiet-page .document-panel:is(:hover, :focus-within) > .document-header .document-close-button { opacity: 1; }
-  .is-quiet-page .panel-slot:not(.is-resizing) .panel-resize-handle:not(:hover, :focus-visible) { opacity: 0; }
 
   /* Tabs are titles. Their ⋮ and × show on the tab you point at; a right click still opens the menu. */
   .is-quiet-page .document-workspace-header.is-quiet .document-tab .document-tab-icon { display: none; }
