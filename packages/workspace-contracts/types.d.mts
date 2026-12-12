@@ -11,6 +11,8 @@ export interface AISettings {
   jevEnabled?: boolean;
   /** Agent mode: the model may call workspace tools over several steps. */
   agent?: boolean;
+  /** Answers from search: what the vault lacks may come from Wikipedia, then the model's general knowledge, each labelled. */
+  outsideSources?: boolean;
   /** Spending cap for one agent run, in micro-dollars (one of the offered choices). */
   agentBudgetMicros?: number;
   /** What Agent mode may search in the saved vault: all of it unless the user limits it. */
@@ -134,7 +136,20 @@ export interface AIRetrievalRecord {
   alreadyIncluded?: number;
   /** An economical model read more matches than were sent and picked the most useful. */
   reranked?: boolean;
+  /** What the vault was searched with, when it wasn't the latest message alone (a short follow-up carries the question before it). */
+  searchedFor?: string;
   passages: AIRetrievalPassage[];
+  /** Wikipedia articles the reply was given beside the vault (answers from search only). */
+  web?: AIWebPassage[];
+}
+/** A Wikipedia article given to a reply, cited as [Wiki N]. */
+export interface AIWebPassage {
+  label?: string;
+  source: "wikipedia";
+  title: string;
+  url: string;
+  excerpt?: string;
+  cited?: boolean;
 }
 export interface AIExecutionRecord {
   schemaVersion: 1;

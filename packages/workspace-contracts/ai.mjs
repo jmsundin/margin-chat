@@ -25,6 +25,8 @@ export function normalizeAISettings(input) {
     ...(scopes.has(value.agentScope) ? { agentScope: value.agentScope } : {}),
     ...(AGENT_SERVICE_CHOICES.includes(value.agentService) ? { agentService: value.agentService } : {}),
     ...(value.agentXSearch === true ? { agentXSearch: true } : {}),
+    // Answers from search: what the vault lacks may come from Wikipedia and the model's general knowledge, labelled.
+    ...(value.outsideSources === true ? { outsideSources: true } : {}),
     // On unless switched off: Agent mode starts by itself when a prompt needs looking things up.
     ...(value.agentAuto === false ? { agentAuto: false } : {}),
     ...(Array.isArray(value.allowedProviders) ? {
@@ -106,7 +108,22 @@ function normalizeRetrieval(input) {
     ...(text(input.note, 300) ? { note: text(input.note, 300) } : {}),
     ...(alreadyIncluded ? { alreadyIncluded } : {}),
     ...(input.reranked === true ? { reranked: true } : {}),
+    ...(text(input.searchedFor, 400) ? { searchedFor: text(input.searchedFor, 400) } : {}),
     passages: (Array.isArray(input.passages) ? input.passages : []).map(normalizeRetrievalPassage).filter(Boolean).slice(0, 20),
+    ...(Array.isArray(input.web) ? { web: input.web.map(normalizeWebPassage).filter(Boolean).slice(0, 8) } : {}),
+  };
+}
+
+/** A Wikipedia article an answer was given, linked by its English Wikipedia address only. */
+function normalizeWebPassage(input) {
+  if (!record(input) || !text(input.title, 300)) return undefined;
+  const url = text(input.url, 500);
+  if (!/^https:\/\/en\.wikipedia\.org\/wiki\/[^\s]+$/u.test(url)) return undefined;
+  return {
+    ...(text(input.label, 20) ? { label: text(input.label, 20) } : {}),
+    source: "wikipedia", title: text(input.title, 300), url,
+    ...(text(input.excerpt, 240) ? { excerpt: text(input.excerpt, 240) } : {}),
+    ...(input.cited === true ? { cited: true } : {}),
   };
 }
 
