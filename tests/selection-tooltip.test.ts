@@ -70,6 +70,45 @@ describe("selected text popup positioning", () => {
   });
 });
 
+describe("selection taller than the screen", () => {
+  // Jon 2026-12-12: Select All, then Ask AI, squeezed the prompt into a strip over the header.
+  test("docks the Ask AI prompt at the bottom of the screen when the selection runs off it", () => {
+    const layout = getSelectionTooltipLayout({
+      rect: { height: 4000, left: 380, top: 150, width: 1050 },
+      tooltipHeight: 260, tooltipWidth: 760,
+      viewportHeight: 1300, viewportMargin: 16, viewportWidth: 2000,
+    });
+    expect(layout.placement).toBe("docked");
+    expect(layout.top).toBe(1300 - 16 - 260);
+    expect(layout.maxHeight).toBe(1300 - 32);
+  });
+  test("stays on screen when the selection starts above and ends below the screen", () => {
+    const layout = getSelectionTooltipLayout({
+      rect: { height: 6000, left: 380, top: -2000, width: 1050 },
+      tooltipHeight: 56, tooltipWidth: 420,
+      viewportHeight: 900, viewportMargin: 16, viewportWidth: 1400,
+    });
+    expect(layout.placement).toBe("docked");
+    expect(layout.top).toBe(900 - 16 - 56);
+  });
+  test("docks the toolbar too, so Ask AI opens where the toolbar was", () => {
+    const layout = getSelectionTooltipLayout({
+      rect: { height: 4000, left: 380, top: 120, width: 1050 },
+      tooltipHeight: 56, tooltipWidth: 420,
+      viewportHeight: 900, viewportMargin: 16, viewportWidth: 1400,
+    });
+    expect(layout.placement).toBe("docked");
+  });
+  test("keeps a small toolbar above a long selection that starts low on the screen", () => {
+    const layout = getSelectionTooltipLayout({
+      rect: { height: 4000, left: 380, top: 600, width: 1050 },
+      tooltipHeight: 56, tooltipWidth: 420,
+      viewportHeight: 900, viewportMargin: 16, viewportWidth: 1400,
+    });
+    expect(layout.placement).toBe("above");
+  });
+});
+
 describe("selected text copying", () => {
   test("writes the saved quote when the original DOM selection is gone", () => {
     const copied: Record<string, string> = {};
