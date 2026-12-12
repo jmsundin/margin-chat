@@ -51,7 +51,8 @@ export function highlight(text: string, query: string, { title = false, matchCas
     at = range.end;
   });
   if (at < text.length) parts.push(text.slice(at));
-  return parts;
+  // One span, so a title row's flex gap doesn't open up inside the word ("Autoph agy").
+  return <span className="vault-search-highlighted">{parts}</span>;
 }
 
 const SORT_KEY = "margin-chat:vault-search-sort";
@@ -264,10 +265,12 @@ export default function VaultSearchPalette({ isOpen, variant = "search", onClose
     ...(canExploreWithAI ? [{ kind: "topic" as const, hit: { key: "topic:ai", topic: aiTopic(typedTopic), via: "ai" as const } }] : []),
     ...(wikiTopics?.query === typedTopic ? wikiTopics.topics : []).map((topic) => ({ kind: "topic" as const, hit: { key: `topic:w:${topic.id}`, topic, via: "wikipedia" as const } })),
   ] : [];
-  const createEntry: Entry | null = switcher && onCreateDocument && typedTitle && !documents.some((hit) => sameTitle(hit.title, typedTitle))
+  // A search that finds nothing at all offers to start a document by that name, after asking AI.
+  const nothingFound = listFiles && searchedQuery === query && results !== null && results.complete !== false && !files.length && !foundEntries.length && !related.length;
+  const createEntry: Entry | null = (switcher || nothingFound) && onCreateDocument && typedTitle && !documents.some((hit) => sameTitle(hit.title, typedTitle))
     ? { kind: "create", hit: { key: "create:document", title: typedTitle } } : null;
   // Nothing by that title: Enter makes it. Titles that only contain the words still come first.
-  const createFirst = !!createEntry && !documents.length;
+  const createFirst = switcher && !!createEntry && !documents.length;
   const entries: Entry[] = [
     ...(createFirst ? [createEntry] : []),
     ...(askFirst ? [ASK_ENTRY] : []),
@@ -468,7 +471,7 @@ export default function VaultSearchPalette({ isOpen, variant = "search", onClose
     {createFirst ? null : <li className="vault-search-section" role="presentation"><span>New</span><span/></li>}
     {row(createEntry, <>
       <span className="vault-search-row-title vault-search-create-title"><span aria-hidden="true">+</span> Create “{createEntry.hit.title}”</span>
-      <span className="vault-search-meta">{createFirst ? "No document has this title yet" : <>New document · <kbd>⇧↵</kbd></>}</span>
+      <span className="vault-search-meta">{createFirst ? "No document has this title yet" : switcher ? <>New document · <kbd>⇧↵</kbd></> : "Nothing matches yet: start a document by this name"}</span>
     </>)}
   </> : null;
 

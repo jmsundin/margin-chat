@@ -51,7 +51,8 @@ export function getDocumentBreadcrumbs(conversations: Record<string, Conversatio
   const trail: DocumentBreadcrumbLevel[] = [];
   for (let parent = focused; ;) {
     const options = byParent.get(parent.id) ?? [];
-    const next = options.reduce<Conversation | undefined>((best, option) =>
+    // A margin note that was never opened (such as a question the AI just left beside a line) isn't a step ahead.
+    const next = options.filter((option) => !option.document?.marginNote || openedAt.has(option.id)).reduce<Conversation | undefined>((best, option) =>
       !best || (openedAt.get(option.id) ?? 0) > (openedAt.get(best.id) ?? 0) ? option : best, undefined);
     if (!next || path.includes(next) || trail.some((level) => level.document === next)) break;
     trail.push({ document: next, parent, options });

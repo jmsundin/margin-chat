@@ -43,6 +43,7 @@ import type {
   SelectionDraft,
 } from "../types";
 import "./ChatPanelImprovements.css";
+import { askConfirm } from "./ConfirmDialog";
 
 const TYPEWRITER_MIN_DURATION_MS = 180;
 const TYPEWRITER_MAX_DURATION_MS = 900;
@@ -1979,10 +1980,11 @@ export default function ChatPanel({
               </div>
               {documentActionId && onDeleteDocumentEverywhere ? (
                 <div ref={documentActionsRef} aria-label="Document actions" className="composer-document-menu" id={`document-actions-${conversation.id}`} role="group">
-                  <button disabled={documentUploadState.uploading || isSubmitting} onClick={() => {
+                  <button disabled={documentUploadState.uploading || isSubmitting} onClick={async () => {
                     const selectedDocument = conversation.documents?.find((document) => document.id === documentActionId);
                     if (!selectedDocument) return;
-                    if (window.confirm(`Delete “${selectedDocument.filename}” from every chat? This permanently deletes the document and cannot be undone.`)) {
+                    if (await askConfirm({ title: `Delete “${selectedDocument.filename}”?`, message: "It is removed from every chat that uses it. This can’t be undone.",
+                      confirmLabel: "Delete everywhere", danger: true })) {
                       onDeleteDocumentEverywhere(selectedDocument.id);
                       setDocumentActionId(null);
                     }

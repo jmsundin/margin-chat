@@ -19,3 +19,9 @@ test("the Rediscover card waits while a page tip, the phone sidebar, a note shee
   root.innerHTML = '<div role="dialog"></div><p class="document-body"></p>';
   expect(rediscoverShouldWait(root)).toBe(false);
 });
+
+test("the Rediscover card waits for a pause in typing, clicking or scrolling", async () => {
+  const { rediscoverInterrupts, REDISCOVER_PAUSE_MS } = await import("../client/src/components/RediscoverCard");
+  expect(rediscoverInterrupts(10_000, 9_000)).toBe(true);
+  expect(rediscoverInterrupts(10_000 + REDISCOVER_PAUSE_MS, 10_000)).toBe(false);
+});
