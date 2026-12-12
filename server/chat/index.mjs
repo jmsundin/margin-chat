@@ -1,4 +1,5 @@
 import { analyzeAutoRoute, AUTO_ROUTER_LABEL } from "./autoRouter.mjs";
+import { rerankVaultPassages, VAULT_RERANK_CANDIDATES } from "./vaultRerank.mjs";
 import { HttpError } from "../lib/errors.mjs";
 import { AGENT_PROVIDERS, WEB_SEARCH_PROVIDERS, X_SEARCH_PROVIDERS } from "./agent/adapters.mjs";
 import { agentNeedFromPrompt } from "./agent/autoAgent.mjs";
@@ -271,10 +272,12 @@ export function createChatService({ database, documentService, env, runtimeConfi
       ...(chatRequest.workspaceContext ?? []).map((item) => item.id)]);
     const limit = VAULT_PASSAGES_BY_MODE[ai.mode] ?? VAULT_PASSAGES_BY_MODE.balanced;
     const meaningAllowed = !ai.allowedProviders || ai.allowedProviders.includes("openai");
+    // Beyond Fast, Luna reads more candidates than will be sent and picks the most useful.
+    const rerankable = meaningAllowed && ai.mode !== "fast";
     let found;
     try {
       found = await passageService.search({
-        userId: context.userId, query: latest, limit: limit + excluded.size,
+        userId: context.userId, query: latest, limit: (rerankable ? Math.max(limit, VAULT_RERANK_CANDIDATES) : limit) + excluded.size,
         context: { ...context, allowedProviders: ai.allowedProviders },
         meaning: meaningAllowed,
       });
@@ -287,10 +290,25 @@ export function createChatService({ database, documentService, env, runtimeConfi
     // Why meaning didn't take part goes under Vault search in the reply's details, not in its warnings.
     const warnings = [];
     const note = found.meaning ? undefined : !meaningAllowed ? VAULT_WORDS_ONLY_NO_OPENAI : found.warning;
-    const passages = found.results.filter((result) => !excluded.has(result.id)).slice(0, limit);
+    let candidates = found.results.filter((result) => !excluded.has(result.id));
+    // Only when search by meaning ran: then the person's settings already send vault text to OpenAI.
+    let reranked = false;
+    if (rerankable && found.meaning && candidates.length > limit) {
+      const credential = getProviderCredential("openai-api", context);
+      try {
+        const result = await rerankVaultPassages({ messages: chatRequest.messages, passages: candidates, apiKey: credential.apiKey,
+          usageMeter: credential.source === "hosted" ? context.usageMeter : null, signal: context.signal });
+        if (result) [candidates, reranked] = [result.order, true];
+      } catch (error) {
+        context.signal?.throwIfAborted();
+        if (error?.billingFailure) throw error;
+        console.error("Vault passage rerank failed", error);
+      }
+    }
+    const passages = candidates.slice(0, limit);
     const alreadyIncluded = found.results.slice(0, limit + excluded.size).filter((result) => excluded.has(result.id)).length;
     const retrieval = {
-      status: passages.length ? "used" : "none-found", meaning: Boolean(found.meaning), ...(note ? { note } : {}),
+      status: passages.length ? "used" : "none-found", meaning: Boolean(found.meaning), ...(reranked ? { reranked: true } : {}), ...(note ? { note } : {}),
       ...(alreadyIncluded ? { alreadyIncluded } : {}),
       passages: passages.map((passage, index) => retrievalPassage(passage, `Vault ${index + 1}`)),
     };
