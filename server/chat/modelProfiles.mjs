@@ -42,7 +42,7 @@ export function selectProfileModel(serviceId, { mode, task }, runtimeConfig) {
   }
   if (mode === "balanced" && task === "summary") {
     if (serviceId === "gemini-api") model = "gemini-3.8-flash";
-    if (serviceId === "openai-api") model = "gpt-6.1-sol";
+    if (serviceId === "openai-api") model = "gpt-6.2-sol";
     if (serviceId === "anthropic-api") model = "claude-sonnet-5-5";
   }
   return isBackendModelIdForService(serviceId, model) ? model : getDefaultModelIdForService(serviceId);

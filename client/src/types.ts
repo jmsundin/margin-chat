@@ -14,6 +14,7 @@ export type {
   AIContextSource,
   AIRetrievalPassage,
   AIRetrievalRecord,
+  AIUsageRecord,
   Role,
   BackendServiceId,
   Message,

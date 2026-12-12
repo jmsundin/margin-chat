@@ -156,6 +156,24 @@ export interface AIExecutionRecord {
   status?: "streaming" | "complete" | "stopped" | "failed";
   agent?: AgentRunRecord;
   retrieval?: AIRetrievalRecord;
+  /** Tokens the answer used and, when the models have list prices, what its input and output cost. */
+  usage?: AIUsageRecord;
+}
+
+export interface AIUsageRecord {
+  inputTokens: number;
+  cachedInputTokens: number;
+  outputTokens: number;
+  reasoningTokens: number;
+  /** Model calls behind the answer: more than one for agent runs. */
+  calls: number;
+  /** List-price costs in micro-dollars ($1 = 1,000,000). */
+  inputCostMicros?: number;
+  outputCostMicros?: number;
+  /** Set when the price depends on which host served the model. */
+  inputMaxCostMicros?: number;
+  outputMaxCostMicros?: number;
+  pricesCheckedAt?: string;
 }
 
 export type BackendServiceId =

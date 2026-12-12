@@ -28,8 +28,8 @@ const EXPECTED_MODELS = {
     "Qwen/Qwen3.8-2.4T-A95B",
     "MiniMaxAI/MiniMax-M3",
   ],
-  "openai-api": ["gpt-6-astra", "gpt-6.1-sol", "gpt-6-luna"],
-  "openai-agent": ["gpt-6-astra", "gpt-6.1-sol", "gpt-6-luna"],
+  "openai-api": ["gpt-6.3-astra", "gpt-6.2-sol", "gpt-6-luna"],
+  "openai-agent": ["gpt-6.3-astra", "gpt-6.2-sol", "gpt-6-luna"],
   "xai-api": ["grok-4.7", "grok-4.3"],
 } as const;
 
@@ -60,7 +60,7 @@ describe("provider model catalog", () => {
     });
 
     expect(config.geminiModel).toBe("gemini-3.8-flash");
-    expect(config.openaiModel).toBe("gpt-6-astra");
+    expect(config.openaiModel).toBe("gpt-6.3-astra");
     expect(config.xaiModel).toBe("grok-4.7");
   });
 
@@ -90,8 +90,8 @@ describe("provider model catalog", () => {
   });
 
   test("models from another provider and unknown IDs are still rejected", () => {
-    expect(isBackendModelIdForService("gemini-api", "gpt-6-astra")).toBe(false);
+    expect(isBackendModelIdForService("gemini-api", "gpt-6.3-astra")).toBe(false);
     expect(isBackendModelIdForService("huggingface-api", "unknown/model")).toBe(false);
-    expect(resolveBackendServiceModelId("openai-api", "unknown-model")).toBe("gpt-6-astra");
+    expect(resolveBackendServiceModelId("openai-api", "unknown-model")).toBe("gpt-6.3-astra");
   });
 });

@@ -7,6 +7,8 @@ const reviewed = {
   "claude-sonnet-5-5": ["Fast, capable everyday coding, agent, and professional work.", "general", "https://platform.claude.com/docs/en/about-claude/models/overview"],
   "claude-haiku-5-5": ["Fast, low-cost model for high-volume, latency-sensitive work.", "economical", "https://platform.claude.com/docs/en/about-claude/models/overview"],
   "claude-fable-5-1": ["Anthropic's most capable model for the most demanding reasoning and long tasks.", "demanding", "https://platform.claude.com/docs/en/about-claude/models/overview"],
+  "gpt-6.3-astra": ["OpenAI's newest flagship for complex reasoning, coding, and professional work.", "demanding", "https://developers.openai.com/api/docs/models/gpt-6.3-astra"],
+  "gpt-6.2-sol": ["Near-Astra performance for complex work at a lower cost.", "general", "https://developers.openai.com/api/docs/models/gpt-6.2-sol"],
   "gpt-6.1-sol": ["Near-Astra performance for complex work at a lower cost.", "general", "https://developers.openai.com/api/docs/models/gpt-6.1-sol"],
   "gpt-6-sol": ["Strong reasoning, coding, and professional work at lower per-token cost than Astra.", "general", "https://developers.openai.com/api/docs/models/gpt-6-sol"],
   "gpt-6-luna": ["Efficient focused tasks and high-volume workloads.", "economical", "https://developers.openai.com/api/docs/models/gpt-6-luna"],

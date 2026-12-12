@@ -1,5 +1,6 @@
+import { formatCost } from "@margin-chat/workspace-contracts/modelPrices";
 import { getBackendServiceModel, isBackendServiceId } from "../lib/services";
-import type { AgentWebSource, AIExecutionRecord, AIRetrievalRecord } from "../types";
+import type { AgentWebSource, AIExecutionRecord, AIRetrievalRecord, AIUsageRecord } from "../types";
 import AgentRunLog from "./AgentRunLog";
 import "./AIResponseDetails.css";
 
@@ -68,6 +69,32 @@ function VaultSearch({ retrieval, onOpenSource, answered }: { retrieval: AIRetri
   </div>;
 }
 
+const tokens = (count: number) => `${count.toLocaleString("en-US")} ${count === 1 ? "token" : "tokens"}`;
+const costRange = (low: number, high?: number) => high !== undefined && high !== low ? `${formatCost(low)}–${formatCost(high).slice(1)}` : formatCost(low);
+
+/** Input and output cost for the collapsed row, or null when the model has no price on record. */
+function costBadge(usage: AIUsageRecord) {
+  if (usage.inputCostMicros === undefined || usage.outputCostMicros === undefined) return null;
+  return `In ${costRange(usage.inputCostMicros, usage.inputMaxCostMicros)} · Out ${costRange(usage.outputCostMicros, usage.outputMaxCostMicros)}`;
+}
+
+/** What the answer's input and output were and what each cost, at provider list prices. */
+function TokenCost({ usage }: { usage: AIUsageRecord }) {
+  const priced = usage.inputCostMicros !== undefined && usage.outputCostMicros !== undefined;
+  return <div className="ai-token-cost"><strong>Cost</strong>
+    <dl>
+      <div><dt>Input</dt><dd>{tokens(usage.inputTokens)}{usage.cachedInputTokens ? ` (${usage.cachedInputTokens.toLocaleString("en-US")} cached)` : ""}{priced ? ` · ${costRange(usage.inputCostMicros!, usage.inputMaxCostMicros)}` : ""}</dd></div>
+      <div><dt>Output</dt><dd>{tokens(usage.outputTokens)}{usage.reasoningTokens ? ` (${usage.reasoningTokens.toLocaleString("en-US")} thinking)` : ""}{priced ? ` · ${costRange(usage.outputCostMicros!, usage.outputMaxCostMicros)}` : ""}</dd></div>
+      {priced ? <div><dt>Total</dt><dd>{costRange(usage.inputCostMicros! + usage.outputCostMicros!, usage.inputMaxCostMicros !== undefined ? usage.inputMaxCostMicros + (usage.outputMaxCostMicros ?? 0) : undefined)}</dd></div> : null}
+    </dl>
+    <p className="ai-detail-note">{[
+      usage.calls > 1 ? `Across ${usage.calls} model calls.` : "",
+      priced ? `At the provider's list prices${usage.pricesCheckedAt ? ` (checked ${usage.pricesCheckedAt})` : ""}.` : "This model has no price on record, so only tokens are shown.",
+      usage.inputMaxCostMicros !== undefined ? "The price depends on which host served the model." : "",
+    ].filter(Boolean).join(" ")}</p>
+  </div>;
+}
+
 const hostOf = (url: string) => { try { return new URL(url).hostname.replace(/^www\./u, ""); } catch { return ""; } };
 
 /** Web pages the agent's answer cites, listed under the answer rather than inside the details. */
@@ -93,6 +120,7 @@ export default function AIResponseDetails({ execution, onOpenSource, isStreaming
   const vaultIds = new Set(retrieval && !retrieval.agent ? retrieval.passages.map((passage) => passage.id) : []);
   const sources = execution.sources.filter((source) => !vaultIds.has(source.id));
   const webSources = execution.agent?.webSources ?? [];
+  const cost = execution.usage ? costBadge(execution.usage) : null;
   return <section className="ai-response-details" aria-label="Model selection">
     {webSources.length ? <WebSources sources={webSources}/> : null}
     <details className="ai-response-more">
@@ -100,6 +128,7 @@ export default function AIResponseDetails({ execution, onOpenSource, isStreaming
       <span className="ai-routing-model">{statusLabel} <strong>{modelLabel(execution.provider, execution.model)}</strong><span> · {providers[execution.provider] ?? execution.provider}</span></span>
       {execution.agent ? <span className="ai-routing-agent-label">Agent · {execution.agent.steps.filter((step) => step.kind === "tool").length} {execution.agent.steps.filter((step) => step.kind === "tool").length === 1 ? "step" : "steps"}</span> : null}
       {badge ? <span className="ai-routing-vault-label">{badge}</span> : null}
+      {cost ? <span className="ai-routing-cost-label" title="Input and output cost of this answer at the provider's list prices">{cost}</span> : null}
       {execution.fallbacks.length ? <span className="ai-routing-fallback-label">Fallback used</span> : null}
       <span className="ai-routing-trigger">Why this model?<svg aria-hidden="true" viewBox="0 0 16 16" fill="none"><path d="m6 4 4 4-4 4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg></span>
     </summary>
@@ -115,6 +144,7 @@ export default function AIResponseDetails({ execution, onOpenSource, isStreaming
         {execution.durationMs !== undefined ? <div><dt>Time</dt><dd>{(execution.durationMs / 1000).toFixed(1)} seconds</dd></div> : null}
         {execution.status && execution.status !== "complete" ? <div><dt>Status</dt><dd>{execution.status === "stopped" ? "Stopped; partial answer saved" : execution.status === "failed" ? "Interrupted; partial answer saved" : isStreaming ? "Responding" : "Partial answer saved; completion not recorded"}</dd></div> : null}
       </dl>
+      {execution.usage ? <TokenCost usage={execution.usage}/> : null}
       {execution.agent ? <div className="ai-agent-run"><strong>Agent steps</strong>
         {execution.agent.automatic ? <p className="ai-detail-note">Agent mode turned on by itself because {execution.agent.automatic}.</p> : null}
         <AgentRunLog steps={execution.agent.steps} spentMicros={execution.agent.spentMicros} budgetMicros={execution.agent.budgetMicros} stopReason={execution.agent.stopReason} reasoning={execution.agent.reasoning}/>

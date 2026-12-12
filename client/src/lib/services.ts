@@ -1,3 +1,4 @@
+import { formatPricePerMillion, getModelListPrice, MODEL_PRICES_CHECKED_AT } from "@margin-chat/workspace-contracts/modelPrices";
 import type { BackendServiceId } from "../types";
 
 export interface BackendServiceModel {
@@ -31,17 +32,17 @@ const OPENAI_MODELS: BackendServiceModel[] = [
   {
     badgeLabel: "FLAGSHIP",
     description:
-      "OpenAI's most capable model for demanding reasoning, coding, and professional work.",
+      "OpenAI's newest and most capable model for demanding reasoning, coding, and professional work.",
     featured: true,
-    id: "gpt-6-astra",
-    label: "GPT-6 Astra",
+    id: "gpt-6.3-astra",
+    label: "GPT-6.3 Astra",
   },
   {
     badgeLabel: "BALANCED",
     description: "Near-Astra performance for complex reasoning and coding at a lower cost.",
     featured: true,
-    id: "gpt-6.1-sol",
-    label: "GPT-6.1 Sol",
+    id: "gpt-6.2-sol",
+    label: "GPT-6.2 Sol",
   },
   {
     badgeLabel: "FAST",
@@ -294,6 +295,8 @@ export const BACKEND_SERVICE_OPTIONS: BackendServiceOption[] = [
 // Keep saved chats and recent selections intact without promoting older models
 // in the fresh model catalog. Provider availability may still change over time.
 const LEGACY_OPENAI_MODELS: BackendServiceModel[] = [
+  { id: "gpt-6-astra", label: "GPT-6 Astra", description: "Previous Astra release, retained for saved chats." },
+  { id: "gpt-6.1-sol", label: "GPT-6.1 Sol", description: "Previous Sol release, retained for saved chats." },
   { id: "gpt-6-sol", label: "GPT-6 Sol", description: "Previous Sol release, retained for saved chats." },
   { id: "gpt-5.6", label: "GPT-5.6 Sol", description: "Previous Sol release, retained for saved chats." },
   { id: "gpt-5.6-terra", label: "GPT-5.6 Terra", description: "Previous balanced model, retained for saved chats." },
@@ -482,4 +485,25 @@ export function getBackendServiceSelectionLabel(
   }
 
   return `${service.label} / ${modelLabel}`;
+}
+
+const priceRange = (low: number, high: number) => low === high ? formatPricePerMillion(low) : `${formatPricePerMillion(low)}–${formatPricePerMillion(high).slice(1)}`;
+
+/** A model's list price for the picker, "$8 in · $40 out per 1M", or null when none is on record. */
+export function getModelPriceLabel(serviceId: BackendServiceId, modelId: string): string | null {
+  const price = getModelListPrice(serviceId, modelId);
+  if (!price) return null;
+  const high = price.varies?.high ?? price;
+  return `${priceRange(price.input, high.input)} in · ${priceRange(price.output, high.output)} out per 1M`;
+}
+
+/** The longer explanation behind a price label, for its tooltip. */
+export function getModelPriceNote(serviceId: BackendServiceId, modelId: string): string | null {
+  const price = getModelListPrice(serviceId, modelId);
+  if (!price) return null;
+  const notes = [`Cached input ${formatPricePerMillion(price.cachedInput)} per 1M tokens.`];
+  if (price.longContext) notes.push(`Prompts over ${Math.round(price.longContext.aboveInputTokens / 1000)}K tokens cost ${formatPricePerMillion(price.longContext.input)} in · ${formatPricePerMillion(price.longContext.output)} out.`);
+  if (price.varies) notes.push("The price depends on which host Hugging Face sends the request to.");
+  notes.push(`Provider list prices, checked ${MODEL_PRICES_CHECKED_AT}.`);
+  return notes.join(" ");
 }

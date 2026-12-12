@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import prices from "../docs/config/hosted-prices-2026-10-09.json";
+import prices from "../docs/config/hosted-prices-2026-12-12.json";
 import { BACKEND_SERVICE_OPTIONS } from "../client/src/lib/services";
 import { requestAnthropicResponse, requestAnthropicResponseStream } from "../server/chat/providers.mjs";
 import { calculateUsageMicros, getHostedModelPrice, normalizeProviderUsage } from "../server/billing/usage.mjs";

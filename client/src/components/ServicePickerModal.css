@@ -28,6 +28,7 @@
 .compact-model-picker .picker-model-name { align-items: center; display: flex; flex-wrap: wrap; font-size: .87rem; font-weight: 600; gap: 8px; line-height: 1.35; }
 .compact-model-picker .picker-default-label { border: 1px solid var(--line-strong); border-radius: 5px; color: var(--muted); font-size: .65rem; font-weight: 500; padding: 1px 5px; }
 .compact-model-picker .picker-model-detail { color: var(--muted); font-size: .74rem; line-height: 1.4; }
+.compact-model-picker .picker-model-price { font-variant-numeric: tabular-nums; }
 .compact-model-picker .picker-selected { color: var(--accent); font-size: 1rem; padding: 0 3px; }
 .compact-model-picker .picker-sr-only { clip-path: inset(50%); height: 1px; overflow: hidden; position: absolute; white-space: nowrap; width: 1px; }
 .compact-model-picker .picker-browse { border-top: 1px solid var(--line); padding-top: 8px; }

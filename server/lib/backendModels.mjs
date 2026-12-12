@@ -4,8 +4,8 @@ const DEFAULT_MODEL_IDS = {
   "gemini-api": "gemini-3.8-flash",
   "huggingface-api": "deepseek-ai/DeepSeek-V4.1-Flash",
   "meta-api": "muse-wonder-1.0",
-  "openai-api": "gpt-6-astra",
-  "openai-agent": "gpt-6-astra",
+  "openai-api": "gpt-6.3-astra",
+  "openai-agent": "gpt-6.3-astra",
   "xai-api": "grok-4.7",
 };
 
@@ -41,6 +41,8 @@ const MODEL_IDS_BY_SERVICE = {
   ]),
   "meta-api": new Set(["muse-wonder-1.0"]),
   "openai-api": new Set([
+    "gpt-6.3-astra",
+    "gpt-6.2-sol",
     "gpt-6-astra",
     "gpt-6.1-sol",
     "gpt-6-sol",
@@ -50,6 +52,8 @@ const MODEL_IDS_BY_SERVICE = {
     "gpt-5.6-luna",
   ]),
   "openai-agent": new Set([
+    "gpt-6.3-astra",
+    "gpt-6.2-sol",
     "gpt-6-astra",
     "gpt-6.1-sol",
     "gpt-6-sol",

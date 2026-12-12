@@ -32,7 +32,7 @@ describe("current automatic model profiles", () => {
   test("balanced general requests use the refreshed provider defaults", () => {
     const routes = planRoutes(request(), services, {});
     expect(routes.map(({ serviceId, model }: any) => [serviceId, model])).toEqual([
-      ["openai-api", "gpt-6-astra"],
+      ["openai-api", "gpt-6.3-astra"],
       ["gemini-api", "gemini-3.8-flash"],
       ["huggingface-api", "deepseek-ai/DeepSeek-V4.1-Flash"],
       ["xai-api", "grok-4.7"],
@@ -68,9 +68,9 @@ describe("current automatic model profiles", () => {
   });
 
   test("explicit selections remain exact even when fast mode or task preferences differ", () => {
-    const manual = { ...request("fast", "Debug this code."), serviceId: "openai-api", modelId: "gpt-6-astra" };
+    const manual = { ...request("fast", "Debug this code."), serviceId: "openai-api", modelId: "gpt-6.3-astra" };
     expect(planRoutes(manual, services, {})).toEqual([
-      expect.objectContaining({ serviceId: "openai-api", model: "gpt-6-astra", mode: "fast", task: "coding" }),
+      expect.objectContaining({ serviceId: "openai-api", model: "gpt-6.3-astra", mode: "fast", task: "coding" }),
     ]);
     expect(createSemanticRouteCandidates(manual, planRoutes(manual, services, {}), {})).toEqual([]);
   });
