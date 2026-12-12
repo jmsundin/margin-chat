@@ -391,7 +391,7 @@ export default function VaultSearchPalette({ isOpen, variant = "search", onClose
       return <>
         <p className="vault-search-preview-crumb">Answer from my vault</p>
         <h3>{query.trim()}</h3>
-        <p className="vault-search-preview-text">AI writes a short answer using only passages from your vault, and lists the documents it cites. Nothing is saved unless you save it. Uses your AI allowance, like Ask AI.</p>
+        <p className="vault-search-preview-text">AI answers from your vault first. What your vault doesn't cover comes from Wikipedia, then the AI's general knowledge, each part labelled with where it came from. Only the question's key words go to Wikipedia. Nothing is saved unless you save it. Uses your AI allowance, like Ask AI.</p>
       </>;
     }
     if (selected.kind === "ask") {

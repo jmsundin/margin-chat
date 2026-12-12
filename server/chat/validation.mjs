@@ -36,6 +36,7 @@ export function validateAIOptions(input) {
   if (ai.agentAuto !== undefined && typeof ai.agentAuto !== "boolean") throw new HttpError(400, "agentAuto must be a boolean.");
   if (ai.agentService !== undefined && !AGENT_SERVICE_CHOICES.includes(ai.agentService)) throw new HttpError(400, "agentService must be one of the offered agent models.");
   if (ai.agentXSearch !== undefined && typeof ai.agentXSearch !== "boolean") throw new HttpError(400, "agentXSearch must be a boolean.");
+  if (ai.outsideSources !== undefined && typeof ai.outsideSources !== "boolean") throw new HttpError(400, "outsideSources must be a boolean.");
   if (ai.allowedProviders !== undefined && (!Array.isArray(ai.allowedProviders) ||
       ai.allowedProviders.some((provider) => !AI_PROVIDERS.has(provider)))) {
     throw new HttpError(400, "allowedProviders must contain supported provider names.");
@@ -51,6 +52,7 @@ export function validateAIOptions(input) {
     ...(ai.agentAuto === false ? { agentAuto: false } : {}),
     ...(ai.agentService !== undefined ? { agentService: ai.agentService } : {}),
     ...(ai.agentXSearch === true ? { agentXSearch: true } : {}),
+    ...(ai.outsideSources === true ? { outsideSources: true } : {}),
     ...(ai.allowedProviders === undefined ? {} : { allowedProviders: [...new Set(ai.allowedProviders)] }),
   };
 }
