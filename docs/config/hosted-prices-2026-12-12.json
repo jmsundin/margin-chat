@@ -56,8 +56,11 @@
   "openai:gpt-live-transcribe": {
     "microsPerMinute": 17000
   },
+  "openai:gpt-transcribe": {
+    "microsPerMinute": 4500
+  },
   "openai:gpt-4o-mini-transcribe": {
-    "inputMicrosPerMillionTokens": 3000000,
+    "inputMicrosPerMillionTokens": 1250000,
     "outputMicrosPerMillionTokens": 5000000
   },
   "openai:text-embedding-3-small": {
