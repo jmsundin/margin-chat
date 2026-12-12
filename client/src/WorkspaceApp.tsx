@@ -5664,8 +5664,16 @@ function WorkspaceAppContent({
   /** Without a mode, focus the result as search always has; with one, follow Expand here / Open beside. */
   function openSearchConversation(conversationId: string, mode?: VaultSearchOpenMode) {
     if (!mode || mainViewMode !== "chat") handleSelectConversation(conversationId, { nextViewMode: "chat" });
-    else if (mode === "beside") handleOpenDocumentBeside(conversationId);
+    else if (mode === "beside") openSearchResultBeside(conversationId);
     else handleExpandDocumentHere(conversationId);
+  }
+
+  /** Open beside from search: a result from another family joins as a guest beside the document being read, as a [[link]] does,
+   * instead of swapping the whole strip over to its own family. */
+  function openSearchResultBeside(conversationId: string) {
+    // A guest is shown after a document of the scrolling strip, so a pinned pane or a guest hands over to the strip's document.
+    const anchorId = familyScrollingDocuments.some((document) => document.id === activeConversation.id) ? activeConversation.id : workspaceFocusId;
+    openLinkedDocumentBeside(anchorId, conversationId);
   }
 
   function handleOpenSearchSource(source: SearchEvidenceRef, mode?: VaultSearchOpenMode) {
@@ -5687,6 +5695,15 @@ function WorkspaceAppContent({
   function handleOpenVaultSearchDocument(hit: VaultSearchDocumentHit, mode: VaultSearchOpenMode) {
     const target = hit.target;
     if (target.kind === "cloud") {
+      if (mode === "beside" && mainViewMode === "chat") {
+        // Still in the cloud: download it without showing it, then open it beside, as a [[link]] to a cloud document does.
+        const sourceId = activeConversation.id;
+        void vault.openCloudDocument(target.path, { focus: false }).then((id) => {
+          handleCloseSearch();
+          if (id) setPendingWikiLinkOpen({ sourceId, id });
+        }).catch(() => undefined);
+        return;
+      }
       // Still in the cloud: download it, then show it, as the cloud list does.
       void vault.openCloudDocument(target.path).then(() => {
         handleCloseSearch();
@@ -5701,6 +5718,15 @@ function WorkspaceAppContent({
 
   function handleOpenVaultSearchPassage(hit: VaultSearchPassageHit, mode: VaultSearchOpenMode) {
     if (hit.cloudPath && !state.conversations[hit.conversationId]) {
+      if (mode === "beside" && mainViewMode === "chat") {
+        const sourceId = activeConversation.id;
+        void vault.openCloudDocument(hit.cloudPath, { focus: false }).then((id) => {
+          handleCloseSearch();
+          if (id) setPendingWikiLinkOpen({ sourceId, id });
+          setSearchSourceRequest((current) => ({ source: hit.evidence, sequence: (current?.sequence ?? 0) + 1 }));
+        }).catch(() => undefined);
+        return;
+      }
       // Still in the cloud: download it, then show the passage.
       void vault.openCloudDocument(hit.cloudPath).then(() => {
         handleCloseSearch();

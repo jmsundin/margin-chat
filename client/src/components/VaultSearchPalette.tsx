@@ -371,10 +371,17 @@ export default function VaultSearchPalette({ isOpen, variant = "search", onClose
     const key = entryKey(entry);
     const isSelected = key === selectedEntryKey;
     const cloudPath = cloudPathOf(entry);
-    return <li key={key}>
+    return <li className="vault-search-item" key={key}>
       <button aria-selected={isSelected} className={`vault-search-row${className ? ` ${className}` : ""}${isSelected ? " is-selected" : ""}`} data-search-key={key} id={`${id}-${key}`}
         disabled={!!cloudPath && openingPath === cloudPath} onClick={(event) => open(entry, event.metaKey || event.ctrlKey ? "beside" : "here")}
         onMouseMove={() => { if (!isSelected) setSelectedKey(key); }} role="option" tabIndex={-1} type="button">{content}</button>
+      {entry.kind === "document" || entry.kind === "passage" ? <span className="vault-search-row-actions">
+        {/* Right on the row, so a result opens without going down to the preview's buttons. */}
+        <button disabled={!!cloudPath && openingPath === cloudPath} onClick={() => open(entry, "here")} onMouseDown={(event) => event.preventDefault()}
+          onMouseMove={() => { if (!isSelected) setSelectedKey(key); }} tabIndex={-1} title="Open here (↵)" type="button">Open here</button>
+        <button disabled={!!cloudPath && openingPath === cloudPath} onClick={() => open(entry, "beside")} onMouseDown={(event) => event.preventDefault()}
+          onMouseMove={() => { if (!isSelected) setSelectedKey(key); }} tabIndex={-1} title={`Open beside (${mod}↵)`} type="button">Open beside</button>
+      </span> : null}
     </li>;
   };
 
