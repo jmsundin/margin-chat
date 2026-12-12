@@ -129,3 +129,8 @@
 .document-find-button:disabled { cursor: default; opacity: .35; }
 .live-document-host .cm-find-match { background: color-mix(in srgb, #f4c95d 45%, transparent); border-radius: 2px; }
 .live-document-host .cm-find-match.is-current { background: color-mix(in srgb, #f59e0b 75%, transparent); box-shadow: 0 0 0 1px color-mix(in srgb, #f59e0b 90%, transparent); color: #1d1d1b; }
+/* The undo chip under a word the phone keyboard corrected (Notes-style): one tap puts the typed word back. */
+.live-document-autocorrect { position: absolute; z-index: 5; display: inline-flex; align-items: center; gap: 4px; background: var(--panel-strong); border: 1px solid var(--line); border-radius: 999px; box-shadow: 0 2px 8px rgba(0, 0, 0, .14); color: var(--ink, inherit); cursor: pointer; font-size: .8rem; line-height: 1; padding: 6px 10px; white-space: nowrap; touch-action: manipulation; animation: live-document-autocorrect-in .12s ease-out; }
+.live-document-autocorrect > span { color: var(--sage); }
+@keyframes live-document-autocorrect-in { from { opacity: 0; transform: translateY(-2px); } }
+@media (prefers-reduced-motion: reduce) { .live-document-autocorrect { animation: none; } }
