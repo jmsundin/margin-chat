@@ -89,6 +89,13 @@
     "outputMicrosPerMillionTokens": 500000,
     "webSearchMicrosPerSearch": 10000
   },
+  "anthropic:claude-fable-5-2": {
+    "inputMicrosPerMillionTokens": 8000000,
+    "cachedInputMicrosPerMillionTokens": 200000,
+    "cacheWriteInputMicrosPerMillionTokens": 10000000,
+    "outputMicrosPerMillionTokens": 40000000,
+    "webSearchMicrosPerSearch": 10000
+  },
   "anthropic:claude-fable-5-1": {
     "inputMicrosPerMillionTokens": 10000000,
     "cachedInputMicrosPerMillionTokens": 250000,

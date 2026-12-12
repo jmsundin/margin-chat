@@ -12,11 +12,11 @@ export const PROFILE_EVIDENCE = Object.freeze({
     "https://platform.claude.com/docs/en/about-claude/models/overview",
     "https://ai.google.dev/gemini-api/docs/models",
     "https://docs.x.ai/developers/models",
-    "https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash",
+    "https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1017",
     "https://huggingface.co/deepseek-ai/DeepSeek-V4-Pro-0813",
     "https://huggingface.co/zai-org/GLM-5.3",
     "https://huggingface.co/zai-org/GLM-5.3-Flash",
-    "https://huggingface.co/Qwen/Qwen3.8-27B",
+    "https://huggingface.co/Qwen/Qwen4-35B-A3B",
     "https://huggingface.co/docs/inference-providers/index",
   ],
   limitation: "Task preferences are configurable heuristics; no application benchmark scores are available.",
@@ -26,7 +26,7 @@ const FAST_MODELS = {
   "openai-api": "gpt-6-luna",
   "anthropic-api": "claude-haiku-5-5",
   "gemini-api": "gemini-3.5-flash-lite",
-  "huggingface-api": "Qwen/Qwen3.8-27B",
+  "huggingface-api": "Qwen/Qwen4-35B-A3B",
   "xai-api": "grok-4.3",
 };
 
