@@ -1,0 +1,28 @@
+.related-reading { margin: 18px 0 8px; }
+.related-reading-heading { display: flex; align-items: baseline; gap: 8px; margin: 16px 0 8px; color: var(--muted); font-size: 11px; font-weight: 600; letter-spacing: .03em; text-transform: uppercase; }
+.related-reading-hint { font-weight: 400; letter-spacing: 0; text-transform: none; }
+.related-reading-list, .related-reading-articles { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.related-reading-row { display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 12px; border: 1px dashed color-mix(in srgb, var(--accent) 40%, var(--line)); border-radius: 10px; }
+.related-reading-open { display: flex; flex: 1; flex-direction: column; gap: 2px; min-width: 0; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.related-reading-open strong { overflow: hidden; font-size: 14px; white-space: nowrap; text-overflow: ellipsis; }
+.related-reading-open span { display: -webkit-box; overflow: hidden; color: var(--muted); font-size: 12px; line-height: 1.45; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.related-reading-open:hover strong { color: var(--accent); }
+.related-reading-actions { display: flex; flex: none; align-items: center; gap: 6px; }
+.related-reading-actions button, .related-reading-article button { min-height: 32px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--button-surface); color: var(--ink); font: inherit; font-size: 12px; cursor: pointer; }
+.related-reading-actions button.is-primary { border-color: var(--accent); color: var(--accent); }
+.related-reading-actions .related-reading-dismiss { min-width: 32px; padding: 0; border-color: transparent; background: none; color: var(--muted); font-size: 18px; }
+.related-reading-actions button:hover, .related-reading-article button:hover { border-color: var(--accent); }
+.related-reading-article { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 8px 12px; border: 1px dashed color-mix(in srgb, #2563eb 45%, var(--line)); border-radius: 10px; font-size: 13px; }
+.related-reading-article a { display: inline-flex; align-items: center; gap: 6px; color: var(--ink); font-weight: 600; text-decoration: none; }
+.related-reading-article a:hover { color: var(--accent); text-decoration: underline; }
+.related-reading-article > span { flex: 1; min-width: 160px; color: var(--muted); }
+.related-reading-w { display: inline-grid; place-items: center; width: 18px; height: 18px; border: 1.5px dashed #2563eb; border-radius: 50%; color: #2563eb; font-size: 10px; font-weight: 700; }
+.related-reading-more, .related-reading-hide { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-size: 13px; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.related-reading-hide { margin-left: auto; font-size: 11px; letter-spacing: 0; text-transform: none; }
+.related-reading-more { margin-top: 12px; }
+.related-reading-status { margin: 0; color: var(--muted); font-size: 13px; }
+.related-reading button:focus-visible, .related-reading a:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+@media (max-width: 640px) {
+  .related-reading-row { flex-wrap: wrap; }
+  .related-reading-actions { width: 100%; justify-content: flex-end; }
+}

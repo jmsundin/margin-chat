@@ -437,3 +437,72 @@ export async function readFilePassages(client, { userId, fileId, limit = 400 }) 
     error: source.error ?? null, passages: passages.map((row) => ({ content: row.content, pageNumber: row.page_number })),
   };
 }
+
+// For each embedded passage of one document (its first few), the nearest
+// passages of every other source. Grouping them into whole documents is left
+// to the caller (server/vault/relatedDocuments.mjs).
+const NEAR_DOCUMENT = `
+  with mine as (
+    select passage_index, content, heading, block_id, embedding
+    from marginchat_vault_passages
+    where session_id = $1 and source_kind = 'conversation' and source_id = $2
+      and embedding is not null and embedding_model = $3
+    order by passage_index
+    limit $4
+  )
+  select m.passage_index as mine_index, m.content as mine_content, m.heading as mine_heading, m.block_id as mine_block_id,
+    n.source_kind, n.source_id, n.title, n.heading, n.content, n.block_id, n.page_number, n.distance,
+    src.item_kind, src.updated_at
+  from mine m
+  cross join lateral (
+    select p.source_kind, p.source_id, p.title, p.heading, p.content, p.block_id, p.page_number,
+      p.embedding <=> m.embedding as distance
+    from marginchat_vault_passages p
+    where p.session_id = $1 and p.embedding is not null and p.embedding_model = $3
+      and not (p.source_kind = 'conversation' and p.source_id = $2)
+    order by p.embedding <=> m.embedding
+    limit $5
+  ) n
+  join marginchat_vault_passage_sources src
+    on src.session_id = $1 and src.source_kind = n.source_kind and src.source_id = n.source_id
+  -- Passages of a document hidden from AI are never returned.
+  where not exists (select 1 from marginchat_conversations hidden
+    where hidden.session_id = $1 and hidden.ai_hidden and hidden.id = case
+      when n.source_kind = 'conversation' then n.source_id when n.source_kind = 'vault-file' then $6 || n.source_id end)
+  order by n.distance`;
+
+/**
+ * Passages of other documents nearest in meaning to the passages of document
+ * `documentId`, one row per pair: `mine` (its passage) and the other passage.
+ * Empty when the document has no embedded passages yet.
+ */
+export async function nearDocumentPassages(client, { userId, documentId, model, passages = 12, perPassage = 12, timeoutMs = 5_000 }) {
+  const sessionId = await sessionIdFor(client, userId);
+  if (!sessionId) return [];
+  const rows = await inTransaction(client, async () => {
+    await client.query(`set local statement_timeout = ${Math.max(100, Math.min(30_000, Math.trunc(timeoutMs)))}`);
+    await client.query("savepoint vector_settings");
+    try {
+      await client.query("set local hnsw.ef_search = 100");
+      await client.query("set local hnsw.iterative_scan = relaxed_order");
+      await client.query("release savepoint vector_settings");
+    } catch {
+      await client.query("rollback to savepoint vector_settings");
+    }
+    return (await client.query(NEAR_DOCUMENT, [sessionId, toWorkspaceEntityId(sessionId, documentId), model,
+      Math.max(1, Math.min(40, Math.trunc(passages))), Math.max(1, Math.min(40, Math.trunc(perPassage))), toWorkspaceEntityId(sessionId, "")])).rows;
+  });
+  return rows.map((row) => ({
+    mine: { passageIndex: Number(row.mine_index ?? 0), content: row.mine_content, heading: row.mine_heading ?? null, blockId: row.mine_block_id ?? null },
+    sourceKind: row.source_kind,
+    id: row.source_kind === "conversation" ? fromWorkspaceEntityId(sessionId, row.source_id) : row.source_id,
+    itemKind: row.item_kind,
+    title: row.title,
+    heading: row.heading ?? null,
+    content: row.content,
+    blockId: row.block_id ?? null,
+    pageNumber: row.page_number ?? null,
+    updatedAt: row.updated_at ? new Date(row.updated_at).toISOString() : null,
+    similarity: 1 - Number(row.distance),
+  }));
+}

@@ -566,6 +566,7 @@ export function createAppDatabase(env, { schemaMode: requestedMode } = {}) {
     readVaultIndexSettings: (args) => withClient((client) => passages.readVaultIndexSettings(client, args)),
     writeVaultIndexSettings: (args) => withClient((client) => passages.writeVaultIndexSettings(client, args)),
     searchPassages: (args) => withClient((client) => passages.searchPassages(client, args)),
+    nearDocumentPassages: (args) => withClient((client) => passages.nearDocumentPassages(client, args)),
     readFilePassages: (args) => withClient((client) => passages.readFilePassages(client, args)),
     recordDesktopDownload: (args) => withClient((client) => recordDesktopDownload(client, args)),
   };
