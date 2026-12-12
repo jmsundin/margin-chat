@@ -50,6 +50,23 @@ export function getSelectionTooltipLayout(args: {
     rectTop - SELECTION_TOOLTIP_GAP_PX - args.viewportMargin,
     0,
   );
+  // A selection that runs past the bottom of the screen (Select All, a long
+  // drag) leaves no room below. When it fills most of the screen, or the popup
+  // won't fit whole above it, dock the popup at the bottom of the screen over
+  // the selected text instead of squeezing it into a strip over the document
+  // header. The toolbar and its Ask AI prompt then open in the same place.
+  const fitsAbove = args.tooltipHeight <= availableAbove;
+  const fillsScreen = rectTop < args.viewportHeight / 2;
+  if (args.tooltipHeight > availableBelow && (!fitsAbove || fillsScreen)
+    && selectionBottom > args.viewportHeight - args.viewportMargin) {
+    const maxHeight = Math.max(args.viewportHeight - args.viewportMargin * 2, 0);
+    return {
+      left,
+      maxHeight,
+      placement: "docked" as const,
+      top: Math.max(args.viewportHeight - args.viewportMargin - args.tooltipHeight, args.viewportMargin) + viewportTop,
+    };
+  }
   // A destination picker can be taller than either side of the selection.
   // Keep it on the roomier side rather than clipping it into a tiny strip above.
   const renderAbove = args.tooltipHeight > availableBelow && availableAbove > availableBelow;
@@ -63,7 +80,7 @@ export function getSelectionTooltipLayout(args: {
   return {
     left,
     maxHeight: renderAbove ? availableAbove : availableBelow,
-    placement: renderAbove ? "above" : "below",
+    placement: renderAbove ? "above" as const : "below" as const,
     top: top + viewportTop,
   };
 }
