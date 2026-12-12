@@ -14,6 +14,17 @@ export const IMAGE_BYTE_LIMIT = 4_000_000;
 /** Pictures a browser shows in an <img>. SVG is left out: it can carry scripts. */
 export const IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp", "image/avif"];
 
+/** The image type its first bytes show, whatever a server called it; null when it isn't one of IMAGE_TYPES. */
+export function sniffImageType(bytes) {
+  const buffer = Buffer.from(bytes.subarray(0, 32));
+  if (buffer.length >= 8 && buffer.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return "image/png";
+  if (buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) return "image/jpeg";
+  if (/^GIF8[79]a/u.test(buffer.subarray(0, 6).toString("latin1"))) return "image/gif";
+  if (buffer.subarray(0, 4).toString("latin1") === "RIFF" && buffer.subarray(8, 12).toString("latin1") === "WEBP") return "image/webp";
+  if (buffer.subarray(4, 8).toString("latin1") === "ftyp" && /^avi[fs]$/u.test(buffer.subarray(8, 12).toString("latin1"))) return "image/avif";
+  return null;
+}
+
 export function isPublicPageAddress(address) {
   try {
     const parsed = ipaddr.process(address);
@@ -55,7 +66,7 @@ function abortable(promise, signal) {
   });
 }
 
-function download(url, address, signal, { pdf = false, json = false, image = false, userAgent = "MarginChat-URLMap/0.1" } = {}) {
+function download(url, address, signal, { pdf = false, json = false, image = false, imageByteLimit = IMAGE_BYTE_LIMIT, sniffImage = false, userAgent = "MarginChat-URLMap/0.1" } = {}) {
   return new Promise((resolve, reject) => {
     const request = (url.protocol === "https:" ? httpsRequest : httpRequest)(url, {
       method: "GET", agent: false, signal,
@@ -75,8 +86,11 @@ function download(url, address, signal, { pdf = false, json = false, image = fal
       }
       const contentType = String(response.headers["content-type"] ?? "").toLowerCase();
       if (image) {
-        const type = IMAGE_TYPES.find((candidate) => contentType.split(";")[0].trim() === candidate);
-        if (!type) { response.destroy(); reject(new HttpError(422, "That address is not a PNG, JPEG, GIF, WebP or AVIF image.")); return; }
+        const declared = contentType.split(";")[0].trim();
+        let type = IMAGE_TYPES.find((candidate) => declared === candidate);
+        // File stores (such as a chat app's upload links) often call every file a generic binary; its bytes decide.
+        const generic = sniffImage && (!declared || /^(?:application\/octet-stream|binary\/octet-stream|application\/binary)$/u.test(declared));
+        if (!type && !generic) { response.destroy(); reject(new HttpError(422, "That address is not a PNG, JPEG, GIF, WebP or AVIF image.")); return; }
         if (response.headers["content-encoding"] && response.headers["content-encoding"] !== "identity") {
           response.destroy(); reject(new HttpError(422, "This image could not be read in a supported format.")); return;
         }
@@ -84,11 +98,16 @@ function download(url, address, signal, { pdf = false, json = false, image = fal
         const chunks = [];
         response.on("data", (chunk) => {
           size += chunk.length;
-          if (size > IMAGE_BYTE_LIMIT) response.destroy(new HttpError(413, "This image is too large to save."));
+          if (size > imageByteLimit) response.destroy(new HttpError(413, "This image is too large to save."));
           else chunks.push(chunk);
         });
         response.on("error", reject);
-        response.on("end", () => resolve({ status, contentType: type, buffer: Buffer.concat(chunks) }));
+        response.on("end", () => {
+          const buffer = Buffer.concat(chunks);
+          type ??= sniffImage ? sniffImageType(buffer) : null;
+          if (!type) reject(new HttpError(422, "That address is not a PNG, JPEG, GIF, WebP or AVIF image."));
+          else resolve({ status, contentType: type, buffer });
+        });
         return;
       }
       const isPdf = pdf && /^application\/pdf(;|$)/.test(contentType);
@@ -242,7 +261,7 @@ async function extractPdfPage(buffer, url, textLimit) {
  * Download a public page, following redirects only to other public addresses, and
  * return its body: `html` for HTML and plain text, `buffer` for a PDF when `pdf` is set.
  */
-export async function fetchPublicPage(input, { signal, lookupImpl = lookup, downloadImpl = download, pdf = false, json = false, image = false, userAgent } = {}) {
+export async function fetchPublicPage(input, { signal, lookupImpl = lookup, downloadImpl = download, pdf = false, json = false, image = false, imageByteLimit, sniffImage, userAgent } = {}) {
   const timeout = AbortSignal.timeout(20_000);
   const combined = signal ? AbortSignal.any([signal, timeout]) : timeout;
   let url = normalizePublicPageUrl(input);
@@ -251,7 +270,8 @@ export async function fetchPublicPage(input, { signal, lookupImpl = lookup, down
       combined.throwIfAborted();
       const address = await abortable(resolvePublicPageAddress(url, lookupImpl), combined);
       combined.throwIfAborted();
-      const result = await downloadImpl(url, address, combined, { pdf, json, ...(image ? { image } : {}), ...(userAgent ? { userAgent } : {}) });
+      const result = await downloadImpl(url, address, combined, { pdf, json, ...(image ? { image } : {}), ...(imageByteLimit ? { imageByteLimit } : {}),
+        ...(sniffImage ? { sniffImage } : {}), ...(userAgent ? { userAgent } : {}) });
       combined.throwIfAborted();
       if (result.location) { url = normalizePublicPageUrl(new URL(result.location, url).href); continue; }
       return { ...result, url: url.href };

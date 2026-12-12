@@ -4,6 +4,7 @@ import type {
 import { getDocumentBlockAuthorship } from "@margin-chat/workspace-contracts";
 import { getStandaloneNote, getStandaloneNoteContextMessageId } from "./standaloneNotes";
 import { latexMarkdownLexer } from "./latexSyntax";
+import { svgElementEnd } from "./svgElement";
 
 export type { DocumentBlock, DocumentGeneration, DocumentInsertion, DocumentPrompt, EditableDocument } from "@margin-chat/workspace-contracts";
 export { getDocumentBlockAuthorship } from "@margin-chat/workspace-contracts";
@@ -15,6 +16,15 @@ export function splitDocumentMarkdown(markdown: string): string[] {
   for (const token of latexMarkdownLexer.lexer(markdown)) {
     if (token.type === "space" && parts.length) parts[parts.length - 1] += token.raw;
     else parts.push(token.raw);
+  }
+  // An <svg> drawing may hold blank lines, which end an HTML block: it stays one block, shown as one picture.
+  for (let index = 0; index < parts.length; index += 1) {
+    const opening = /^\s*<svg\b/iu.exec(parts[index]);
+    if (!opening || svgElementEnd(parts[index], opening[0].length - 4) >= 0) continue;
+    let joined = parts[index];
+    let last = index;
+    while (last + 1 < parts.length && svgElementEnd(joined, opening[0].length - 4) < 0) joined += parts[++last];
+    if (svgElementEnd(joined, opening[0].length - 4) >= 0) parts.splice(index, last - index + 1, joined);
   }
   // Marked normalizes some input (for example CRLF). Never change the source bytes during migration.
   return parts.join("") === markdown && parts.length ? parts : [markdown];

@@ -6,6 +6,7 @@ import { BLAME_TOOL_DEFINITION, UPDATE_TOOL_DEFINITION, createAuthorshipTools, m
 import { ROADMAP_READ_DEFINITION, ROADMAP_TOOL_NAMES, ROADMAP_WRITE_DEFINITIONS, createRoadmapTools } from "./roadmapTools.mjs";
 import { PAGE_EDIT_TOOL_DEFINITION, PAGE_READ_TOOL_DEFINITION, PAGE_TOOL_NAMES, createPageTools } from "./pageTools.mjs";
 import { vaultQuotaFor } from "../vault/index.mjs";
+import { createImageSaver } from "./images.mjs";
 
 /**
  * Margin Chat as an MCP server: outside agents (Claude Code, Cursor, ChatGPT and
@@ -16,7 +17,8 @@ import { vaultQuotaFor } from "../vault/index.mjs";
 
 export const MCP_PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 export const MCP_TOKEN_TTL_MS = 365 * 86400_000;
-export const MCP_BODY_LIMIT = 256 * 1024;
+// Room for add_image's inline data (2 MB, about 2.7 MB as base64); Vercel caps a request at 4.5 MB.
+export const MCP_BODY_LIMIT = 4 * 1024 * 1024;
 const TOKEN_PATTERN = /^Bearer (mc_mcp_[A-Za-z0-9_-]{43})$/u;
 const NAME_LIMIT = 80;
 // One read is returned whole to the calling agent, which manages its own context.
@@ -31,6 +33,7 @@ const INSTRUCTIONS = [
 const READ_ONLY_NOTE = "This connection is read-only.";
 const WRITE_NOTE = [
   "With create_document and append_to_document you can add to the vault. Search before creating, so you don't duplicate a document that already exists.",
+  "To put a picture in a document, write a Markdown image link to a public image or an <svg> element on its own lines (both are saved into the vault), or save one with add_image (a link, a file the user attached, base64 data or SVG) and put the Markdown it returns in the document.",
   "With update_document you can edit lines the user didn't write (text by AI, other apps or imports); the user's own lines can't be changed, moved or deleted.",
   "Read with include_authorship (or get_document_blame) first, change only lines not by the user, and send the revision and line hashes you read.",
   "To turn a course, certification path or syllabus you have read into a study roadmap, send its outline to create_roadmap; read_roadmap and add_to_roadmap read and extend one.",
@@ -131,7 +134,8 @@ export function createMcpService({ database, vaultService, passageService, creat
     if (!args || typeof args !== "object" || Array.isArray(args)) throw new RpcError(-32602, "Tool arguments must be an object.");
     if (!vaultService?.configured) return { ok: false, error: "This Margin Chat server has no cloud vault storage configured." };
     const authorship = () => createAuthorshipTools({ userId: user.id, vault: vaultService, database, quotaBytes: vaultQuotaFor(user),
-      actor: agentActor({ agentId: user.token?.id, agentName: user.token?.name }) });
+      actor: agentActor({ agentId: user.token?.id, agentName: user.token?.name }),
+      images: createImageSaver({ userId: user.id, vault: vaultService, quotaBytes: vaultQuotaFor(user) }) });
     if (name === "update_document" || name === "get_document_blame") {
       try {
         return await (name === "update_document" ? authorship().update(args) : authorship().blame(args));

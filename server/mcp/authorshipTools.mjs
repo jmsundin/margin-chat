@@ -95,7 +95,7 @@ export const UPDATE_TOOL_DEFINITION = {
 const fail = (code, status, error, details = {}) => ({ ok: false, code, status, error, ...details });
 const publicAuthor = (author) => ({ type: author.type, label: author.label ?? (author.type === "human" ? "You" : author.type === "unknown" ? "Unknown" : null) });
 
-export function createAuthorshipTools({ userId, vault, database, actor = null, quotaBytes, now = () => new Date() }) {
+export function createAuthorshipTools({ userId, vault, database, actor = null, quotaBytes, now = () => new Date(), images = null }) {
   let listed;
   const entries = () => (listed ??= vault.index(userId).then((index) => index.entries.filter((entry) => entry.type === "conversation")));
   let hidden;
@@ -190,10 +190,25 @@ export function createAuthorshipTools({ userId, vault, database, actor = null, q
       if (loaded.revision !== base) {
         return fail("STALE_REVISION", 409, "This document changed since you read it. Read it again, then retry.", { current_revision_id: loaded.revision });
       }
-      const blocks = applyOperations({ file, blocks: loaded.blocks, operations, policy: file.agentEdit });
-      const next = { ...file, blocks };
-      const authored = forwardBlocks({ parentBlocks: loaded.blocks, file: next, revisionKey: "pending", authorFor: () => actor });
-      assertProtectedLinesKept({ before: loaded.blocks, after: authored, policy: file.agentEdit });
+      const plan = (ops) => {
+        const changed = applyOperations({ file, blocks: loaded.blocks, operations: ops, policy: file.agentEdit });
+        const forwarded = forwardBlocks({ parentBlocks: loaded.blocks, file: { ...file, blocks: changed }, revisionKey: "pending", authorFor: () => actor });
+        assertProtectedLinesKept({ before: loaded.blocks, after: forwarded, policy: file.agentEdit });
+        return { blocks: changed, authored: forwarded };
+      };
+      let { blocks, authored } = plan(operations);
+      // Pictures in the new text are saved only once the update is known to apply.
+      const saved = [];
+      if (images && operations.some((operation) => operation.text)) {
+        const rewritten = [];
+        for (const operation of operations) {
+          if (!operation.text) { rewritten.push(operation); continue; }
+          const imported = await images.importMarkdown(operation.text);
+          saved.push(...imported.images);
+          rewritten.push({ ...operation, text: imported.markdown });
+        }
+        if (saved.some((image) => image.path)) ({ blocks, authored } = plan(rewritten));
+      }
       const source = rewriteSource({ source: loaded.source, file, blocks, sidecarBlocks: authored, now: now() });
       if (source === null) return fail("UNEDITABLE", 422, "This document couldn't be changed that way without damaging it. Nothing was changed.");
       let receipt;
@@ -214,6 +229,7 @@ export function createAuthorshipTools({ userId, vault, database, actor = null, q
         previous_revision_id: loaded.revision,
         changed: changeCounts(file.blocks, blocks, diffSequences),
         authorship: { humanLines: summary.humanLines, totalLines: summary.totalLines },
+        ...(saved.length ? { images: saved } : {}),
         ...(receipt?.projection && receipt.projection.status !== "ready" ? { projection: "pending" } : {}),
       };
     } catch (error) {
