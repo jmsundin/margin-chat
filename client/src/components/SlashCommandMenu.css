@@ -1,0 +1,3 @@
+.slash-command-menu { width: 280px; }
+.slash-command-group { color: var(--muted); font-size: .68rem; font-weight: 600; letter-spacing: .04em; padding: 8px 10px 2px; text-transform: uppercase; }
+.slash-command-menu > div:first-child > .slash-command-group { padding-top: 4px; }

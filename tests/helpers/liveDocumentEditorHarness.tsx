@@ -167,22 +167,54 @@ await select(menuAt, menuAt + 3);
 await key("Enter", { altKey: true });
 assert.equal(caretMenus.length, 1, "Alt+Enter with text selected leaves the selection toolbar to it");
 
-// Space on the empty line asks AI there.
+// Space no longer asks AI: it types a space.
 const draftStart = text().length;
 await select(draftStart);
 await type(" ");
-assert.equal(invocations.length, 1, "Space on an empty line opens Ask AI");
-assert.equal(invocations[0].markdown, "");
-assert.ok(latest.some((item) => item.id === invocations[0].blockId), "the empty line is saved before AI writes there");
+assert.equal(invocations.length, 0, "Space on an empty line types a space");
+await act(async () => { view.dispatch({ changes: { from: draftStart, to: draftStart + 1 } }); });
 
-// Closing Ask AI keeps only the next Space plain; Space on another empty line still opens it.
+// Typing `/` opens the command list under the caret; `/ai` + Enter opens Ask AI there and removes what was typed.
+await select(draftStart);
+await type("/");
+assert.ok(container.querySelector(".slash-command-menu"), "/ on an empty line opens the command list");
+assert.ok(container.querySelectorAll("[data-slash-command]").length > 10, "a bare / lists every command");
+await type("ai");
+assert.equal(container.querySelector('[data-slash-command][aria-selected="true"]')?.getAttribute("data-slash-command"), "ai", "/ai picks Ask AI first");
+await key("Enter");
+assert.equal(invocations.length, 1, "/ai + Enter opens Ask AI");
+assert.equal(invocations[0].markdown, "", "the typed /ai is removed");
+assert.ok(!container.querySelector(".slash-command-menu"), "the list closes once a command runs");
+assert.ok(latest.some((item) => item.id === invocations[0].blockId), "the empty line is saved before AI writes there");
 await act(async () => { invocations[0].restoreFocus(); });
-await type(" ");
-assert.equal(invocations.length, 1, "the first Space after closing Ask AI types a space");
-await act(async () => { setBlocks([...latest, block("list", "- one\n\n- two")]); });
-await select(text().indexOf("- one") + "- one\n".length);
-await type(" ");
-assert.equal(invocations.length, 2, "Space on a blank line inside a list opens Ask AI, even right after closing it");
+
+// A quick ask runs without the Ask AI box.
+await type("/summ");
+await key("Enter");
+assert.equal(invocations.length, 2);
+assert.equal(invocations[1].quickAsk, "summarize", "/summarize sends its quick ask");
+
+// Format commands change the line; Escape closes the list and leaves what was typed.
+await type("Groceries /h2");
+await key("Enter");
+assert.ok(text().includes("## Groceries"), "/h2 turns the line into a heading");
+assert.ok(!text().includes("/h2"));
+const escapeAt = view.state.selection.main.head;
+await type(" /quo");
+await key("Escape");
+assert.ok(!container.querySelector(".slash-command-menu"), "Escape closes the list");
+assert.ok(text().includes("Groceries /quo"), "Escape keeps the typed text");
+await act(async () => { view.dispatch({ changes: { from: escapeAt, to: view.state.selection.main.head } }); });
+
+// A `/` inside a word, a URL, or code is plain text; a query nothing matches closes the list.
+await type(" and/or https://example.com/a");
+assert.ok(!container.querySelector(".slash-command-menu"), "/ after a letter doesn't open the list");
+await type(" /zzzq");
+assert.ok(!container.querySelector(".slash-command-menu"), "nothing matches, so no list");
+await act(async () => { setBlocks([...latest, block("fence", "```\nls\n```")]); });
+await select(text().indexOf("ls\n```") + 2);
+await type(" /");
+assert.ok(!container.querySelector(".slash-command-menu"), "/ in code is plain text");
 
 // Changes from outside (another tab, AI streaming) update the editor without becoming edits.
 const outsideCount = changes.length;

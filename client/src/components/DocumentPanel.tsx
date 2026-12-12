@@ -43,7 +43,7 @@ import { useAuthorshipMode, useDocumentAuthorship } from "../lib/documentAuthors
 import type { AgentProgress } from "../lib/useChatStreams";
 import { MobileComposerViewport, useMobileKeyboard } from "./MobileKeyboard";
 import { defaultSelectionDestination } from "../lib/selectionDestination";
-import { askAIQuickActions, relatedNotesQuery, type AskAIQuickAction } from "../lib/askAIQuickActions";
+import { askAIQuickAction, askAIQuickActions, relatedNotesQuery, type AskAIQuickAction } from "../lib/askAIQuickActions";
 import "./DocumentPanel.css";
 
 type DocumentValue = NonNullable<Conversation["document"]>;
@@ -779,6 +779,15 @@ export default function DocumentPanel(props: DocumentPanelProps) {
         onHistory={historyAction}
         onReorderBlock={(id,beforeId) => {const current=latestDocument.current;const block=current.blocks.find((item)=>item.id===id);if(!block||id===beforeId)return;const blocks=current.blocks.filter((item)=>item.id!==id);const index=blocks.findIndex((item)=>item.id===beforeId);blocks.splice(index<0?blocks.length:index,0,block);change({...current,blocks}, { beforeFocus: { blockId: id, from: 0, to: 0 }, afterFocus: { blockId: id, from: 0, to: 0 } });}}
         onInvokeAI={(next) => {
+          if (next.quickAsk) {
+            // A `/` command sends its ask straight away, written where the command was typed.
+            if (props.isSubmitting) return;
+            const action = askAIQuickAction(next.quickAsk, { title: conversation.title, contents: latestDocument.current.blocks.map((block) => block.content) });
+            props.onClearSelection?.();
+            // After the edit that removed the typed command has reached the document.
+            setTimeout(() => props.onSubmit({ blockId: next.blockId, from: next.offset, to: next.offset, prompt: action.prompt!, destination: "inline", replaceSelection: false, sourceContent: next.markdown }), 0);
+            return;
+          }
           const open = () => { props.onClearSelection?.(); setInvocation(next); setDestination(next.selection ? defaultSelectionDestination(latestDocument.current.blocks, { sourceBlockId: next.blockId, quote: next.selection.quote }) : "inline"); setReplaceSelection(false); closePromptHistory(); };
           if (mobileKeyboard.mobile) {
             // The prompt opens with the keyboard up: iOS only raises it for a focus made inside

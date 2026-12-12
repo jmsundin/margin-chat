@@ -44,7 +44,7 @@ export default function StarterCards({ onBringNotes, onAddFiles, onBringChats, o
       {card("Bring my notes", "Connect a folder of Markdown files. An Obsidian vault works.", onBringNotes)}
       {onAddFiles ? card("Read something with me", "Add a PDF, Word file or image, then select a passage to ask about it.", () => fileRef.current?.click()) : null}
       {onBringChats ? card("Bring my chat history", "Turn a ChatGPT export into documents you can keep working in.", onBringChats) : null}
-      {card("Just write", "A blank document. Press Space on an empty line to ask AI.", onNewDocument)}
+      {card("Just write", "A blank document. Type /ai to ask AI, or / for more.", onNewDocument)}
     </ul>
     {onAddFiles ? <input ref={fileRef} type="file" multiple hidden tabIndex={-1} aria-hidden="true"
       onChange={(event) => { const files = [...(event.target.files ?? [])]; event.target.value = ""; if (files.length) onAddFiles(files); }} /> : null}

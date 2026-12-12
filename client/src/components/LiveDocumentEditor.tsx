@@ -8,7 +8,7 @@ import { GFM } from "@lezer/markdown";
 import { lazy, Suspense, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { getDocumentBlockAuthorship, type DocumentBlock } from "@margin-chat/workspace-contracts";
-import type { RichDocumentAuthorship, RichDocumentEditorProps, RichDocumentRect, RichDocumentSelection } from "./RichDocumentEditor";
+import type { RichDocumentAuthorship, RichDocumentEditorProps, RichDocumentInvocation, RichDocumentRect, RichDocumentSelection } from "./RichDocumentEditor";
 import { describeAge, describeRun } from "../lib/documentAuthorship";
 import { notePaste, watchEditorCopies } from "../lib/pastedLines";
 import { renderObsidianMarkdownToHtml } from "../lib/markdown";
@@ -24,7 +24,8 @@ import { useVaultMedia } from "../lib/vaultMedia";
 import { useAppUpdateGuard } from "../lib/appUpdateSafety";
 import type { DocumentEditFocus, DocumentEditOptions } from "../lib/documentEditHistory";
 import { useMobileKeyboard } from "./MobileKeyboard";
-import { allowsDoubleSpaceAI } from "../lib/documentAIInput";
+import { filterSlashCommands, findSlashQuery, SLASH_LINE_PREFIX, slashSnippet, withLinePrefix, type SlashCommand } from "../lib/slashCommands";
+import SlashCommandMenu, { type SlashMenuState } from "./SlashCommandMenu";
 import { autoChangeLabel, detectAutoChange, revertedText, phoneTypingAids, REVERT_EVENT, typingAidAttributes, type AutoChange } from "../lib/typingAids";
 import { MicIcon, useDictationButton } from "./DictationButton";
 import { dictationShortcutLabel, requestDictation } from "../lib/dictation";
@@ -65,6 +66,7 @@ const autoChangeMeasure = {};
 const linkMenuMeasure = {};
 /** Room the link list needs under the caret before it opens above the line instead. */
 const LINK_MENU_ROOM_PX = 280;
+const slashMenuMeasure = {};
 
 interface AnchorRange { from: number; to: number; branchIds: string[]; noteIds: string[]; claim?: { id: string; verdict: string; label: string } }
 interface BlockMeta { authorship: string; messageId: string; streaming: boolean }
@@ -552,8 +554,6 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
   const findFrom = useRef(0);
   const syncFind = useRef((state: LiveFindState) => setFind((current) => current && { ...current, current: state.current, total: state.matches.length }));
   const pendingFocus = useRef<{ id: string; offset: number; to?: number } | null>(null);
-  const suppressSpace = useRef(false);
-  const literalSpace = useRef(false);
   const previewSelection = useRef(false);
   // A diagram tapped in a rendered preview is selected whole, for the selection menu and Ask AI.
   const diagramSelection = useRef<{ diagram: HTMLElement; preview: HTMLElement } | null>(null);
@@ -569,6 +569,12 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
   const [linkMenu, setLinkMenuState] = useState<WikiLinkMenuState | null>(null);
   const linkMenuRef = useRef<WikiLinkMenuState | null>(null);
   const setLinkMenu = (next: WikiLinkMenuState | null) => { linkMenuRef.current = next; setLinkMenuState(next); };
+  // The command list that opens after typing `/`.
+  const [slashMenu, setSlashMenuState] = useState<SlashMenuState | null>(null);
+  const slashMenuRef = useRef<SlashMenuState | null>(null);
+  const setSlashMenu = (next: SlashMenuState | null) => { slashMenuRef.current = next; setSlashMenuState(next); };
+  /** The `/` whose list Escape closed; it stays closed until you type another. */
+  const dismissedSlash = useRef<number | null>(null);
   /** The `[[` whose list Escape closed; it stays closed until you type another. */
   const dismissedLink = useRef<number | null>(null);
   /** Where the finished link being typed in starts: it lists documents to change to, not the one to open. */
@@ -600,8 +606,7 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
   /** The document's runnable code blocks in reading order: SQL cells build on the ones above, CSS styles the HTML above. */
   const codeCells = useMemo(() => visibleBlocks.flatMap((block) => findRunnableFences(block.content).map((fence) => ({ blockId: block.id, start: fence.start, language: fence.language, source: fence.source }))), [visibleBlocks]);
   const codeCellList = useMemo(() => codeCells.map(({ language, source }) => ({ language, source })), [codeCells]);
-  // "press Space" is a keyboard shortcut; phones have Ask AI in the keyboard bar instead.
-  const placeholderText = props.onInvokeAI && !mobileKeyboard.mobile ? "Write here, or press Space for AI…" : "Write here…";
+  const placeholderText = "Write here, or type / for commands…";
 
   function emit(next: DocumentBlock[], edit?: DocumentEditOptions) {
     if (sameBlockList(latest.current.blocks, next)) return;
@@ -767,7 +772,7 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
     diagramSelection.current = null;
   }
 
-  function invoke(view: EditorView, spaces = 0, blockId?: string, afterBlock = false) {
+  function invoke(view: EditorView, blockId?: string, afterBlock = false, quickAsk?: RichDocumentInvocation["quickAsk"]) {
     const current = latest.current;
     if (!current.onInvokeAI) return false;
     const live = stateOf(view);
@@ -791,10 +796,9 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
       emit([...current.blocks, created]);
       id = created.id;
     }
-    current.onInvokeAI({ blockId: id, markdown, offset, rect: selectionRect(view), typing: spaces > 0,
+    current.onInvokeAI({ blockId: id, markdown, offset, rect: selectionRect(view), quickAsk,
       selection: endOffset > offset ? { startOffset: offset, endOffset, quote: markdown.slice(offset, endOffset) } : undefined,
-      restoreFocus(options) {
-        suppressSpace.current = true;
+      restoreFocus() {
         const target = viewRef.current;
         if (!target) return;
         const block = stateOf(target).layout.find((item) => item.id === id);
@@ -802,7 +806,6 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
         const position = block.from + Math.min(offset, block.to - block.from);
         target.focus();
         target.dispatch({ selection: EditorSelection.cursor(position) });
-        if (options?.restoreSpaces && spaces) target.dispatch(target.state.replaceSelection(" ".repeat(spaces)));
       },
     });
     return true;
@@ -950,37 +953,6 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
   /** Whether the caret menu was up when the finger came down; the menu itself closes on that press. */
   const caretMenuOpenAtPress = useRef(false);
 
-  /** Space on an empty line opens Ask AI; so do two spaces after a word, or iOS's ". ", except on phones and tablets. */
-  function aiInput(view: EditorView, from: number, to: number, text: string) {
-    if (!latest.current.onInvokeAI || view.composing || view.state.readOnly) return false;
-    if (text !== " " && text !== " " && !/^\.[  ]$/.test(text)) { suppressSpace.current = false; literalSpace.current = false; return false; }
-    if (literalSpace.current) return false;
-    // Only the first Space after closing Ask AI types a plain space; it doesn't keep Space from opening it later.
-    if (suppressSpace.current) { suppressSpace.current = false; return false; }
-    const main = view.state.selection.main;
-    if (!main.empty || inCode(view.state, main.head)) return false;
-    const live = stateOf(view);
-    if (!live.layout.length) return false;
-    const block = live.layout[blockIndexAt(live.layout, main.head)];
-    if (busyIn(live, block.id)) return false;
-    const line = view.state.doc.lineAt(main.head);
-    const preceding = view.state.doc.sliceString(line.from, main.head);
-    const doubleSpace = allowsDoubleSpaceAI();
-    if (/^[  ]$/.test(text) && from === main.head && to === main.head) {
-      // An empty line, whether it is its own block or a blank line inside one, such as a list just ended.
-      if (block.from === block.to || line.from === line.to) return invoke(view, 1);
-      if (doubleSpace && /\S[  ]$/.test(preceding)) {
-        view.dispatch({ changes: { from: main.head - 1, to: main.head } });
-        return invoke(view, 2);
-      }
-    }
-    if (doubleSpace && /^\.[  ]$/.test(text) && from === main.head - 1 && to === main.head && /\S[  ]$/.test(preceding)) {
-      view.dispatch({ changes: { from, to } });
-      return invoke(view, 2);
-    }
-    return false;
-  }
-
   /** The Ask AI button sits over the line below the caret; a drag that starts on it selects that text as if it weren't there. */
   const askButtonDragged = useRef(false);
   function dragFromAskButton(start: MouseEvent) {
@@ -1118,13 +1090,112 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
     });
   }
 
+  /**
+   * Opens, follows or closes the command list for a `/` just before the caret. It opens only as you type the `/`,
+   * at the start of a line or after a space, never in code, and closes once nothing matches.
+   */
+  function updateSlashMenu(view: EditorView, typed = false) {
+    const previous = slashMenuRef.current;
+    const close = () => { if (slashMenuRef.current) setSlashMenu(null); };
+    const main = view.state.selection.main;
+    if (!view.hasFocus || view.state.readOnly || !main.empty || stateOf(view).mode === "reading" || !latest.current.onChangeBlocks) { close(); return; }
+    const line = view.state.doc.lineAt(main.head);
+    const found = findSlashQuery(view.state.doc.sliceString(line.from, main.head));
+    const from = found ? line.from + found.start : null;
+    if (from === null || dismissedSlash.current !== from) dismissedSlash.current = null;
+    if (from === null || dismissedSlash.current === from || inCode(view.state, from)) { close(); return; }
+    // Moving the caret into an old `/word` doesn't open it; only typing does.
+    if (!typed && previous?.from !== from) { close(); return; }
+    if (busyIn(stateOf(view), stateOf(view).layout[blockIndexAt(stateOf(view).layout, from)]?.id ?? "")) { close(); return; }
+    const items = filterSlashCommands(found!.query, { ai: Boolean(latest.current.onInvokeAI) });
+    if (!items.length) { close(); return; }
+    const index = previous && previous.from === from && previous.query === found!.query ? Math.min(previous.index, items.length - 1) : 0;
+    const base = { from, to: main.head, query: found!.query, items, index };
+    setSlashMenu(previous && previous.from === from ? { ...previous, ...base } : { ...base, top: 0, left: 0, above: false, placed: false });
+    view.requestMeasure({
+      key: slashMenuMeasure,
+      read(target) {
+        const start = target.coordsAtPos(from);
+        const root = rootRef.current?.getBoundingClientRect();
+        if (!start || !root) return null;
+        const viewportBottom = window.visualViewport ? window.visualViewport.offsetTop + window.visualViewport.height : window.innerHeight;
+        const above = viewportBottom - start.bottom < LINK_MENU_ROOM_PX && start.top - Math.max(0, root.top) > viewportBottom - start.bottom;
+        return { top: Math.round((above ? start.top - 4 : start.bottom + 4) - root.top), left: Math.round(Math.max(4, Math.min(start.left - root.left - 8, root.width - 284))), above };
+      },
+      write(position) {
+        const current = slashMenuRef.current;
+        if (!position || !current || current.from !== from) return;
+        setSlashMenu({ ...current, ...position, placed: true });
+      },
+    });
+  }
+
+  function slashMenuKey(view: EditorView, key: "up" | "down" | "pick" | "close") {
+    const menu = slashMenuRef.current;
+    if (!menu) return false;
+    if (key === "close") { dismissedSlash.current = menu.from; setSlashMenu(null); return true; }
+    if (key === "pick") return runSlashCommand(view, menu.items[menu.index]);
+    const count = menu.items.length;
+    setSlashMenu({ ...menu, index: (menu.index + (key === "down" ? 1 : -1) + count) % count });
+    return true;
+  }
+
+  /** Removes the typed `/command`, then does what it names at that spot. */
+  function runSlashCommand(view: EditorView, command: SlashCommand) {
+    const menu = slashMenuRef.current;
+    setSlashMenu(null);
+    if (!menu || view.state.readOnly) return false;
+    // A space typed before the `/` mid-line goes with it, so "word /h1" leaves "word".
+    const line = view.state.doc.lineAt(menu.from);
+    const cut = menu.from > line.from && /[ \u00a0]/.test(view.state.doc.sliceString(menu.from - 1, menu.from)) && menu.to === line.to ? menu.from - 1 : menu.from;
+    view.dispatch({ changes: { from: cut, to: menu.to }, selection: EditorSelection.cursor(cut), userEvent: "delete.slash" });
+    const head = view.state.selection.main.head;
+    const current = view.state.doc.lineAt(head);
+    const empty = current.from === current.to;
+    const blockAt = () => { const live = stateOf(view); return live.layout[blockIndexAt(live.layout, view.state.selection.main.head)]; };
+    view.focus();
+    switch (command.id) {
+      case "ai": return invoke(view);
+      case "explain": case "summarize": case "continue": case "quiz": return invoke(view, undefined, false, command.id);
+      case "link": case "date":
+        view.dispatch(view.state.replaceSelection(command.id === "link" ? "[[" : formatDocumentDateTime()), { userEvent: "input", scrollIntoView: true });
+        return true;
+      case "image": case "drawing": case "equation": {
+        const block = blockAt();
+        const saved = block && blockById.get(block.id);
+        if (!block || !saved) return true;
+        if (command.id === "image") setMediaFormFor(block.id);
+        else if (command.id === "drawing") openDrawing(saved);
+        else setEquation({ blockId: block.id, at: 0, docLength: 0 });
+        return true;
+      }
+    }
+    const prefix = SLASH_LINE_PREFIX[command.id];
+    if (prefix) {
+      const next = withLinePrefix(current.text, prefix);
+      const caret = Math.max(current.from + next.added, head - next.removed + next.added);
+      view.dispatch({ changes: { from: current.from, to: current.to, insert: next.text }, selection: EditorSelection.cursor(caret), userEvent: "input", scrollIntoView: true });
+      return true;
+    }
+    const snippet = slashSnippet(command.id);
+    if (!snippet) return true;
+    // A block goes on its own line: in place of an empty one, else on a new line after this one.
+    const at = empty ? current.from : current.to;
+    const insert = (empty ? "" : BLOCK_SEPARATOR) + snippet.text + (command.id === "divider" ? BLOCK_SEPARATOR : "");
+    const start = at + (empty ? 0 : BLOCK_SEPARATOR.length);
+    const selection = command.id === "divider" ? EditorSelection.cursor(at + insert.length)
+      : EditorSelection.cursor(start + snippet.caret);
+    view.dispatch({ changes: { from: at, to: empty ? current.to : at, insert }, selection, userEvent: "input", scrollIntoView: true });
+    return true;
+  }
+
   /** The phone keyboard bar's buttons: the same edits as typing `[[`, ⌘D, Tab and Shift+Tab. */
   function editorCommand(view: EditorView, command: EditorCommand) {
     // Ask AI answers after the caret's paragraph, as the touch Ask AI under a block used to.
     if (command === "ask-ai") {
       const live = stateOf(view);
       const block = live.layout[blockIndexAt(live.layout, view.state.selection.main.head)];
-      return view.state.selection.main.empty && block ? invoke(view, 0, block.id, true) : invoke(view);
+      return view.state.selection.main.empty && block ? invoke(view, block.id, true) : invoke(view);
     }
     if (command === "caret-menu") return openCaretMenu(view);
     if (command === "dictate") { if (!micShownRef.current) return false; talkHere(); return true; }
@@ -1344,8 +1415,8 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
   }
 
   // The editor is created once per document; its handlers reach this render through these proxies.
-  const handlers = useRef({ commit, editorCommand, notifySelection, notifyPreviewSelection, clearDiagramSelection, aiInput, enter, backspace, deleteForward, moveBlock, insertMediaFiles, setMode, invoke, placeAskButton, followAutoChange, openCaretMenu, longPress, tap, updateLinkMenu, linkMenuKey, openWikiLinkTarget });
-  handlers.current = { commit, editorCommand, notifySelection, notifyPreviewSelection, clearDiagramSelection, aiInput, enter, backspace, deleteForward, moveBlock, insertMediaFiles, setMode, invoke, placeAskButton, followAutoChange, openCaretMenu, longPress, tap, updateLinkMenu, linkMenuKey, openWikiLinkTarget };
+  const handlers = useRef({ commit, editorCommand, notifySelection, notifyPreviewSelection, clearDiagramSelection, enter, backspace, deleteForward, moveBlock, insertMediaFiles, setMode, invoke, placeAskButton, followAutoChange, openCaretMenu, longPress, tap, updateLinkMenu, linkMenuKey, updateSlashMenu, slashMenuKey, openWikiLinkTarget });
+  handlers.current = { commit, editorCommand, notifySelection, notifyPreviewSelection, clearDiagramSelection, enter, backspace, deleteForward, moveBlock, insertMediaFiles, setMode, invoke, placeAskButton, followAutoChange, openCaretMenu, longPress, tap, updateLinkMenu, linkMenuKey, updateSlashMenu, slashMenuKey, openWikiLinkTarget };
   useEffect(() => {
     let frame = 0;
     const changed = () => { window.cancelAnimationFrame(frame); frame = window.requestAnimationFrame(() => handlers.current.notifyPreviewSelection()); };
@@ -1445,9 +1516,15 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
           }
           return tr;
         }),
-        EditorView.inputHandler.of((view, from, to, text) => proxy.current.aiInput(view, from, to, text)),
-        // While the `[[` list is open, the arrows move through it, Enter or Tab picks and Escape closes it.
+        // While the `[[` or `/` list is open, the arrows move through it, Enter or Tab picks and Escape closes it.
         Prec.highest(keymap.of([
+          { key: "ArrowDown", run: (view) => proxy.current.slashMenuKey(view, "down") },
+          { key: "ArrowUp", run: (view) => proxy.current.slashMenuKey(view, "up") },
+          { key: "Ctrl-n", run: (view) => proxy.current.slashMenuKey(view, "down") },
+          { key: "Ctrl-p", run: (view) => proxy.current.slashMenuKey(view, "up") },
+          { key: "Enter", run: (view) => proxy.current.slashMenuKey(view, "pick") },
+          { key: "Tab", run: (view) => proxy.current.slashMenuKey(view, "pick") },
+          { key: "Escape", run: (view) => proxy.current.slashMenuKey(view, "close") },
           { key: "ArrowDown", run: (view) => proxy.current.linkMenuKey(view, "down") },
           { key: "ArrowUp", run: (view) => proxy.current.linkMenuKey(view, "up") },
           { key: "Ctrl-n", run: (view) => proxy.current.linkMenuKey(view, "down") },
@@ -1476,12 +1553,6 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
           ...(props.onHistory ? [] : historyKeymap),
         ]),
         EditorView.domEventHandlers({
-          keydown(event) {
-            literalSpace.current = event.key === " " && (event.repeat || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey);
-            if (event.key !== " " && event.key !== "Unidentified" && event.key !== "Process") suppressSpace.current = false;
-            return false;
-          },
-          mousedown() { suppressSpace.current = false; return false; },
           // Right-click with nothing selected opens the app's menu at the caret; Shift keeps the browser's.
           contextmenu(event, view) {
             if (event.shiftKey || mobileRef.current || !latest.current.onCaretMenu || !view.state.selection.main.empty) return false;
@@ -1526,6 +1597,9 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
             }, ASK_BUTTON_TYPING_PAUSE_MS);
           }
           if (update.selectionSet || update.focusChanged || update.docChanged || update.geometryChanged) proxy.current.placeAskButton(update.view);
+          if (update.selectionSet || update.focusChanged || update.docChanged || (update.geometryChanged && slashMenuRef.current)) {
+            proxy.current.updateSlashMenu(update.view, update.transactions.some((tr) => tr.isUserEvent("input.type") || tr.isUserEvent("input.complete") || tr.isUserEvent("delete.backward")));
+          }
           if (update.selectionSet || update.focusChanged || update.docChanged || (update.geometryChanged && linkMenuRef.current)) {
             proxy.current.updateLinkMenu(update.view, update.transactions.some((tr) => tr.isUserEvent("input") || tr.isUserEvent("delete")));
           }
@@ -1980,7 +2054,7 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
       </ul> : null}
     {askShown && askButton && <div className="live-document-ask-group" style={{ top: askButton.top, left: askButton.left }}>
         {props.onInvokeAI && <button type="button" className="live-document-ask"
-          aria-label="Ask AI here" title="Ask AI here (or press Space on an empty line)"
+          aria-label="Ask AI here" title="Ask AI here (or type /ai)"
           onMouseDown={(event) => { event.preventDefault(); dragFromAskButton(event.nativeEvent); }}
           onClick={() => { const view = viewRef.current; if (view && !askButtonDragged.current) invoke(view); askButtonDragged.current = false; }}>✦ Ask AI</button>}
         {props.onCaretMenu && <button type="button" className="live-document-ask is-more"
@@ -2000,6 +2074,9 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
       onHover={(index) => { const current = linkMenuRef.current; if (current) setLinkMenu({ ...current, index }); }}
       onPick={(item) => { const view = viewRef.current; if (view) pickLink(view, item); }}
       onOpen={(document) => { const view = viewRef.current; if (view) openLinked(view, document); }} />}
+    {slashMenu && editorFocused && mode !== "reading" && <SlashCommandMenu menu={slashMenu}
+      onHover={(index) => { const current = slashMenuRef.current; if (current) setSlashMenu({ ...current, index }); }}
+      onPick={(command) => { const view = viewRef.current; if (view) runSlashCommand(view, command); }} />}
     {insertMenu && <div className="live-document-insert" style={{ top: insertMenu.top }}>
       <button type="button" className="live-document-insert-toggle" aria-label="Insert media, a drawing, a table or an equation" aria-expanded={insertMenu.open} title="Insert"
         onMouseDown={(event) => event.preventDefault()} onClick={() => setInsertMenu({ ...insertMenu, open: !insertMenu.open })}>+</button>
