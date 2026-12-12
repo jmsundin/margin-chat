@@ -202,7 +202,7 @@ describe("graph cluster labels", () => {
     ]);
   });
 
-  test("sort documents into categories with Muse Wonder", async () => {
+  test("sort documents into categories with Luna", async () => {
     let requestUrl = "";
     let requestBody: Record<string, any> | null = null;
     globalThis.fetch = (async (input, init) => {
@@ -226,12 +226,12 @@ describe("graph cluster labels", () => {
     const result = await service.generateTitle({
       kind: "document-categories",
       // The client can't pick another model for this.
-      serviceId: "openai-api", modelId: "gpt-6-luna",
+      serviceId: "meta-api", modelId: "muse-wonder-1.0",
       prompt: "Categories in use: Longevity\nD1: Rapamycin dosing\nD2: Lab-grown kidneys — organoids\nD3: ViewChild",
     });
 
-    expect(requestUrl).toBe("https://api.meta.ai/v1/responses");
-    expect(requestBody?.model).toBe("muse-wonder-1.0");
+    expect(requestUrl).toBe("https://api.openai.com/v1/responses");
+    expect(requestBody?.model).toBe("gpt-6-luna");
     expect(JSON.stringify(requestBody)).toContain("Reuse a category already in use");
     expect(result.assignments).toEqual([{ document: 1, name: "Longevity" }, { document: 2, name: "Kidney repair" }, { document: 3, name: "Angular" }]);
   });
@@ -240,7 +240,7 @@ describe("graph cluster labels", () => {
     const prompt = "x".repeat(20_000);
     expect(() => validateChatTitleRequest({ kind: "cluster", prompt })).toThrow("characters or fewer");
     expect(validateChatTitleRequest({ kind: "categories", prompt }).prompt).toHaveLength(20_000);
-    expect(validateChatTitleRequest({ kind: "document-categories", prompt }).serviceId).toBe("meta-api");
+    expect(validateChatTitleRequest({ kind: "document-categories", prompt }).modelId).toBe("gpt-6-luna");
   });
 
   test("rejects unknown title kinds", () => {

@@ -25,14 +25,12 @@ const MAX_MAP_LEVEL_SUMMARY_LENGTH = 140;
 const TITLE_KINDS = new Set(["chat", "document", "cluster", "categories", "document-categories", "map-levels", "dictation", "code"]);
 const LONG_PROMPT_KINDS = new Set(["categories", "document-categories", "map-levels"]);
 // Code suggestions appear while someone types, so they use the fast, economical model too.
-const LUNA_KINDS = new Set(["document", "cluster", "categories", "map-levels", "dictation", "code"]);
+// Sorting Map documents into categories is quick work, so it uses Luna as well.
+const LUNA_KINDS = new Set(["document", "cluster", "categories", "document-categories", "map-levels", "dictation", "code"]);
 
 // Document titles always use OpenAI's economical Luna model. Change it here.
 export const DOCUMENT_TITLE_SERVICE_ID = "openai-api";
 export const DOCUMENT_TITLE_MODEL_ID = "gpt-6-luna";
-// Sorting documents into Map categories always uses Meta's Muse Wonder.
-export const DOCUMENT_CATEGORIES_SERVICE_ID = "meta-api";
-export const DOCUMENT_CATEGORIES_MODEL_ID = "muse-wonder-1.0";
 
 export function validateChatTitleRequest(body) {
   if (!body || typeof body !== "object" || Array.isArray(body)) {
@@ -43,11 +41,7 @@ export function validateChatTitleRequest(body) {
     throw new HttpError(400, "kind must be chat, document, cluster, categories, document-categories, map-levels, dictation, or code when provided.");
   }
 
-  if (body.kind === "document-categories") {
-    body = { ...body, modelId: DOCUMENT_CATEGORIES_MODEL_ID, serviceId: DOCUMENT_CATEGORIES_SERVICE_ID };
-  }
-
-  // Document titles, graph cluster labels and voice typing cleanup all use Luna, whatever the client asks for.
+  // Document titles, graph cluster labels, Map categories and voice typing cleanup all use Luna, whatever the client asks for.
   if (LUNA_KINDS.has(body.kind)) {
     body = { ...body, modelId: DOCUMENT_TITLE_MODEL_ID, serviceId: DOCUMENT_TITLE_SERVICE_ID };
   }

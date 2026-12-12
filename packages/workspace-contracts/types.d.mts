@@ -132,6 +132,8 @@ export interface AIRetrievalRecord {
   note?: string;
   /** Matches left out because the request already held those documents in full. */
   alreadyIncluded?: number;
+  /** An economical model read more matches than were sent and picked the most useful. */
+  reranked?: boolean;
   passages: AIRetrievalPassage[];
 }
 export interface AIExecutionRecord {

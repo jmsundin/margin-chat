@@ -1371,7 +1371,7 @@ export function createApiHandler({
         const scope = createRequestAbortScope(request, response);
         try {
           const context = await executeChatReply.createUsageContext({ user: authContext.user, signal: scope.signal, operation: "dictation" });
-          sendJson(response, 200, await dictation.transcribe({ bytes, contentType, language, prompt, context }), { "Cache-Control": "private, no-store" });
+          sendJson(response, 200, await dictation.transcribe({ bytes, contentType, language, prompt, context, userId: authContext.user.id }), { "Cache-Control": "private, no-store" });
         } finally {
           scope.dispose();
         }

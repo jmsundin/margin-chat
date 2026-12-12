@@ -42,6 +42,7 @@ function VaultSearch({ retrieval, onOpenSource, answered }: { retrieval: AIRetri
   const summary = retrieval.status === "used" ? [
     retrieval.agent
       ? `The agent searched your vault ${plural(retrieval.queries?.length ?? 1, "time")} and found ${plural(passages.length, "relevant document")}.`
+      : retrieval.reranked ? `Found more matches in your vault, picked the ${plural(passages.length, "most useful passage")} for this question and gave ${passages.length === 1 ? "it" : "them"} to the model.`
       : `Found ${plural(passages.length, "passage")} in your vault and gave ${passages.length === 1 ? "it" : "them"} to the model.`,
     meaningOnly ? `${all(meaningOnly) ? passages.length === 1 ? "It was" : "All of them were" : `${meaningOnly} ${meaningOnly === 1 ? "was" : "were"}`} found by meaning only, so searching for the same words would have missed ${meaningOnly === 1 ? "it" : "them"}.` : "",
     answered && !retrieval.agent ? cited ? `The answer cites ${all(cited) ? passages.length === 1 ? "it" : "all of them" : `${cited} of them`}.` : "The answer doesn't cite any of them." : "",

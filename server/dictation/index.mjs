@@ -1,10 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { HttpError } from "../lib/errors.mjs";
 import { extractApiErrorMessage } from "../chat/providers.mjs";
-import { runMeteredProviderOperation } from "../billing/usage.mjs";
 import { decryptSecret, encryptSecret } from "../apiKeys/crypto.mjs";
 
-export const TRANSCRIPTION_MODEL = "gpt-4o-mini-transcribe";
+// Billed by the minute of audio. Replaces gpt-4o-mini-transcribe, which OpenAI shuts down on 2027-02-26.
+export const TRANSCRIPTION_MODEL = "gpt-transcribe";
 // Streams words while the person is still talking. OpenAI bills it by the minute.
 export const LIVE_TRANSCRIPTION_MODEL = "gpt-live-transcribe";
 // Each hosted hold covers ten minutes; the app renews it before then, so a
@@ -26,10 +26,48 @@ export function dictationAudioExtension(contentType) {
   return AUDIO_EXTENSIONS.get(String(contentType ?? "").split(";")[0].trim().toLowerCase()) ?? null;
 }
 
-// Prepaid bounds from the audio's size. Compressed speech never carries fewer
-// than 16 bytes per audio token, and its transcript is far shorter than its audio.
-export function dictationTokenLimits(byteLength) {
-  return { inputTokenLimit: Math.ceil(byteLength / 16) + 1024, maxOutputTokens: Math.ceil(byteLength / 64) + 1024 };
+// Hosted recordings are billed by their length. WAV says its length in its
+// header. Compressed audio doesn't, so the hold assumes the slowest speech a
+// browser records (6 kbps Opus) and, when OpenAI doesn't report the length,
+// the charge assumes the 32 kbps the app records voice typing at.
+const MIN_COMPRESSED_BYTES_PER_SECOND = 750;
+const RECORDED_BYTES_PER_SECOND = 4_000;
+
+/** Seconds of sound in a PCM WAV file, from its header, or null when it isn't one. */
+export function wavDurationSeconds(bytes) {
+  if (!bytes || bytes.length < 12 || String.fromCharCode(...bytes.subarray(0, 4)) !== "RIFF" || String.fromCharCode(...bytes.subarray(8, 12)) !== "WAVE") return null;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let byteRate = 0;
+  for (let offset = 12; offset + 8 <= bytes.length;) {
+    const id = String.fromCharCode(...bytes.subarray(offset, offset + 4));
+    const size = view.getUint32(offset + 4, true);
+    if (id === "fmt " && offset + 20 <= bytes.length) byteRate = view.getUint32(offset + 16, true);
+    if (id === "data") {
+      if (!byteRate) return null;
+      // A streamed WAV can leave the size unset; the bytes that came are the sound.
+      const dataBytes = Math.min(size, bytes.length - offset - 8);
+      return dataBytes / byteRate;
+    }
+    offset += 8 + size + (size % 2);
+  }
+  return null;
+}
+
+/** The most seconds a recording can hold, which its hosted hold covers. */
+export function dictationSecondsBound(bytes) {
+  const wav = wavDurationSeconds(bytes);
+  return Math.max(1, Math.ceil(wav ?? bytes.length / MIN_COMPRESSED_BYTES_PER_SECOND));
+}
+
+/** Seconds to charge: OpenAI's reported length, else the WAV header's, else an estimate from size; never above the hold. */
+export function dictationSecondsUsed(bytes, usage) {
+  const bound = dictationSecondsBound(bytes);
+  if (usage?.type === "duration" && Number.isFinite(usage.seconds) && usage.seconds >= 0) {
+    return { seconds: Math.min(bound, Math.max(1, Math.ceil(usage.seconds))), usageSource: "provider" };
+  }
+  const wav = wavDurationSeconds(bytes);
+  if (wav !== null) return { seconds: Math.min(bound, Math.max(1, Math.ceil(wav))), usageSource: "wav-header" };
+  return { seconds: Math.min(bound, Math.max(1, Math.ceil(bytes.length / RECORDED_BYTES_PER_SECOND))), usageSource: "estimated-from-size" };
 }
 
 function getTranscriptionKey(context, env) {
@@ -71,7 +109,7 @@ export function cleanDictationHints({ prompt, keywords } = {}) {
 }
 
 export function createDictationService({ env = process.env, billingService = null, now = () => Date.now() } = {}) {
-  async function transcribe({ bytes, contentType, language = null, prompt = null, context }) {
+  async function transcribe({ bytes, contentType, language = null, prompt = null, context, userId = null }) {
     const extension = dictationAudioExtension(contentType);
     if (!extension) throw new HttpError(415, "Voice typing needs WebM, Ogg, MP4, MP3 or WAV audio.");
     if (!bytes?.length) throw new HttpError(400, "No audio was recorded.");
@@ -80,13 +118,33 @@ export function createDictationService({ env = process.env, billingService = nul
     const key = getTranscriptionKey(context, env);
     if (!key) throw new HttpError(402, "Voice typing needs an OpenAI API key in Settings, or the Plus plan.");
 
-    const { inputTokenLimit, maxOutputTokens } = dictationTokenLimits(bytes.length);
     const model = TRANSCRIPTION_MODEL;
-    const description = {
-      provider: "openai", model, kind: "transcription", signal: context.signal,
-      body: { model, audioBytes: bytes.length }, inputTokenLimit, maxOutputTokens,
+    const billed = Boolean(key.hosted && context.usageMeter && billingService);
+    if (billed && !userId) throw new HttpError(500, "Hosted voice typing needs the account it bills.");
+    // Hosted pieces hold the cost of the longest sound they could hold and settle at their length.
+    let hold = null;
+    if (billed) {
+      const microsPerMinute = getHostedPerMinutePrice(env, "openai", model);
+      const maxSeconds = dictationSecondsBound(bytes);
+      const reservedMicros = Math.max(1, Math.ceil((maxSeconds * microsPerMinute) / 60));
+      hold = { requestId: `dictation:${randomUUID()}`, microsPerMinute, maxSeconds, reservedMicros };
+      await billingService.reserveHostedRequest({ requestId: hold.requestId, userId, amountMicros: reservedMicros, metadata: {
+        operation: "dictation", kind: "transcription", provider: "openai", model, microsPerMinute, maxSeconds, audioBytes: bytes.length,
+      } });
+    }
+    let dispatched = false;
+    let rejected = false;
+    let payload = null;
+    const settle = async (outcome) => {
+      if (!hold) return;
+      const unbilled = rejected || !dispatched;
+      const used = unbilled ? { seconds: 0, usageSource: "not-billed" } : dictationSecondsUsed(bytes, payload?.usage);
+      const amountMicros = Math.min(hold.reservedMicros, Math.ceil((used.seconds * hold.microsPerMinute) / 60));
+      await billingService.settleHostedRequest({ requestId: hold.requestId, userId, amountMicros, metadata: {
+        outcome, ...used, amountMicros, reservedMicros: hold.reservedMicros,
+      } });
     };
-    return runMeteredProviderOperation(key.hosted ? context.usageMeter : null, description, async (tracker) => {
+    try {
       context.signal?.throwIfAborted();
       const form = new FormData();
       form.set("model", model);
@@ -95,20 +153,23 @@ export function createDictationService({ env = process.env, billingService = nul
       const hints = cleanDictationHints({ prompt });
       if (hints.prompt) form.set("prompt", hints.prompt);
       form.set("file", new Blob([bytes], { type: String(contentType).split(";")[0].trim() }), `dictation.${extension}`);
-      tracker.markDispatched();
+      dispatched = true;
       const response = await fetch("https://api.openai.com/v1/audio/transcriptions", {
         body: form, method: "POST", signal: context.signal,
         headers: { Authorization: `Bearer ${key.apiKey}` },
       });
-      if (!response.ok) tracker.markRejected();
-      const payload = await response.json().catch(() => null);
+      if (!response.ok) rejected = true;
+      payload = await response.json().catch(() => null);
       // A rejected provider key must not read as the user's own session expiring.
       if (!response.ok) throw new HttpError([401, 403].includes(response.status) ? 502 : response.status,
         extractApiErrorMessage(payload) ?? "OpenAI could not transcribe that recording.");
-      tracker.recordUsage(payload);
       if (typeof payload?.text !== "string") throw new HttpError(502, "OpenAI returned no transcript.");
-      return { text: payload.text.trim(), model };
-    });
+    } catch (error) {
+      await settle("failed");
+      throw error;
+    }
+    await settle("completed");
+    return { text: payload.text.trim(), model };
   }
 
   /** Holds ten minutes of live transcription and returns the token that settles it. */

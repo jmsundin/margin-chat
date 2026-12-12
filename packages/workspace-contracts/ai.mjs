@@ -105,6 +105,7 @@ function normalizeRetrieval(input) {
     meaning: input.meaning === true,
     ...(text(input.note, 300) ? { note: text(input.note, 300) } : {}),
     ...(alreadyIncluded ? { alreadyIncluded } : {}),
+    ...(input.reranked === true ? { reranked: true } : {}),
     passages: (Array.isArray(input.passages) ? input.passages : []).map(normalizeRetrievalPassage).filter(Boolean).slice(0, 20),
   };
 }
