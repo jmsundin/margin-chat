@@ -150,6 +150,19 @@
 .mk-os-panel .mk-muted { font-size: 14px; margin-bottom: 10px; }
 .mk-os-panel .mk-h2 { margin-bottom: 14px; }
 .mk-os-panel .mk-body { margin: 0 auto; max-width: 520px; }
+.mk-first-open { border-top: 1px solid var(--mk-line); margin: 32px auto 0; max-width: 560px; padding-top: 28px; text-align: left; }
+.mk-first-open .mk-h3 { font-size: 17px; }
+.mk-steps { color: var(--mk-body); font-size: 15px; line-height: 1.55; margin: 6px 0 18px; padding-left: 22px; }
+.mk-steps li { margin-bottom: 8px; padding-left: 4px; }
+.mk-steps b { color: var(--mk-ink); font-weight: 600; }
+.mk-settings-sketch { background: var(--mk-panel-raised); border: 1px solid var(--mk-line); border-radius: 12px; display: flex; flex-direction: column; gap: 10px; margin: 0 0 18px; padding: 14px 16px; }
+.mk-settings-sketch-title { color: var(--mk-muted); font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
+.mk-settings-sketch-row { align-items: center; color: var(--mk-body); display: flex; flex-wrap: wrap; font-size: 14px; gap: 12px; justify-content: space-between; }
+.mk-settings-sketch-button { background: rgba(224, 236, 230, 0.14); border: 1px solid var(--mk-coral); border-radius: 7px; box-shadow: 0 0 0 3px rgba(255, 141, 109, 0.22); color: var(--mk-ink); font-size: 13px; font-weight: 600; padding: 4px 12px; white-space: nowrap; }
+.mk-homebrew { margin-top: 24px; }
+.mk-homebrew-command { align-items: center; display: flex; gap: 10px; }
+.mk .mk-homebrew-command code { border-radius: 10px; flex: 1; font-size: 14px; line-height: 1.5; min-width: 0; overflow-wrap: anywhere; padding: 10px 14px; }
+.mk .mk-homebrew-command .mk-btn { background: transparent; border: 1px solid var(--mk-line-strong); color: var(--mk-ink); cursor: pointer; flex: none; min-height: 42px; padding: 0 16px; }
 .mk-platform { display: flex; flex-direction: column; gap: 10px; }
 .mk-platform .mk-h3 { margin: 0; }
 .mk-platform a { font-weight: 600; }

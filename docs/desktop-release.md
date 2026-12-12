@@ -59,6 +59,50 @@ Updates themselves can only be tested once a release is published, because
 installed apps read the latest published release. After publishing, an older
 install shows the update within 4 hours, or 30 seconds after you reopen it.
 
+## Homebrew
+
+Mac users can also install with
+`brew install --cask jmsundin/tap/margin-chat`. The cask lives in a separate
+public repository, **jmsundin/homebrew-tap** (Homebrew finds `owner/tap` at
+`github.com/owner/homebrew-tap`), and **Actions → Homebrew tap** keeps it on the
+latest published build. It runs after **Desktop publish**, after a
+**Desktop release** saved with draft off, and when a `desktop-v*` release is
+published on the Releases page. `scripts/homebrew-cask.mjs` writes the cask.
+
+One-time setup:
+
+1. Create a **public** repository named `homebrew-tap` under jmsundin, with a
+   README so it has a main branch.
+2. Create a fine-grained token (GitHub → Settings → Developer settings →
+   Fine-grained tokens) for **only** jmsundin/homebrew-tap with
+   **Contents: Read and write**.
+3. Save it in this repository as the Actions secret `HOMEBREW_TAP_TOKEN`.
+   (A tap with another name goes in the Actions variable `HOMEBREW_TAP_REPO`.)
+4. After a desktop release is published, run **Actions → Homebrew tap** with
+   its version once (later releases update it on their own), then check on a
+   Mac: `brew install --cask jmsundin/tap/margin-chat`.
+5. Set `DESKTOP_HOMEBREW_CASK=jmsundin/tap/margin-chat` in Vercel (Production)
+   so marginchat.com/download shows the command. Without it the page shows
+   only the .dmg.
+
+Without the token the workflow does not fail; it prints the cask in its run
+summary.
+
+What Homebrew does and doesn't change, as of Homebrew 5 (checked 2026-12):
+
+- The official homebrew/cask repository no longer accepts apps that fail
+  Gatekeeper (unsigned or not notarized), so Margin Chat has to be in its own
+  tap until it is notarized.
+- Homebrew quarantines what it downloads, and its `--no-quarantine` flag is
+  gone, so an unsigned app installed by brew would still be blocked on first
+  open. Our cask removes the quarantine mark from Margin Chat.app after install
+  (`postflight`), so it opens without **Open Anyway**. `brew audit` warns about
+  that in third-party taps; it is the usual practice for unnotarized apps, and
+  running `brew install` is the person's choice to trust the app. Remove the
+  `postflight` once the app is notarized.
+- `auto_updates true`: the app updates itself, so `brew upgrade` skips it
+  unless run with `--greedy`.
+
 ## Signing (optional, later)
 
 Releases work without signing; the cost is the one-time **Open Anyway** on

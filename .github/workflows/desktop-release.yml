@@ -261,3 +261,12 @@ jobs:
           else
             echo "Published: $URL" >> "$GITHUB_STEP_SUMMARY"
           fi
+
+  homebrew:
+    # A release saved straight away (draft off) is published, so the cask follows it.
+    needs: [prepare, publish]
+    if: ${{ !inputs.draft }}
+    uses: ./.github/workflows/homebrew-tap.yml
+    with:
+      version: ${{ needs.prepare.outputs.version }}
+    secrets: inherit

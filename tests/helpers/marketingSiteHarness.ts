@@ -21,7 +21,7 @@ globalThis.fetch = (async (url) => {
   if (url === "/api/auth/logout") { serverUser = null; return Response.json({ ok: true }); }
   if (url === "/api/billing/dashboard") return Response.json({});
   // Only the Mac build is published in this fixture.
-  if (url === "/api/downloads/desktop") return Response.json({ available: true, version: "0.2.0", files: { mac: { href: "/api/downloads/desktop/mac" } } });
+  if (url === "/api/downloads/desktop") return Response.json({ available: true, version: "0.2.0", files: { mac: { href: "/api/downloads/desktop/mac" } }, homebrew: "brew install --cask jmsundin/tap/margin-chat" });
   throw new Error(`Unexpected request ${url}`);
 }) as typeof fetch;
 
@@ -61,6 +61,8 @@ try {
   const macDownload = [...container.querySelectorAll("a")].find((anchor) => anchor.textContent?.trim() === "Download for Mac");
   assert.equal(macDownload?.getAttribute("href"), "/api/downloads/desktop/mac?from=download-page", "A published Mac build comes first on the Mac tab");
   assert(container.textContent?.includes("Open Anyway"), "The Mac download says how to open an app Apple hasn't checked");
+  assert.equal(container.querySelectorAll(".mk-steps li").length, 3, "The first open is three numbered steps");
+  assert(container.textContent?.includes("brew install --cask jmsundin/tap/margin-chat"), "The Mac tab offers the Homebrew command once the tap has the cask");
   const linuxTab = [...container.querySelectorAll('[role="tab"]')].find((tab) => tab.textContent === "Linux") as unknown as HTMLElement;
   await click(linuxTab);
   assert(container.textContent?.includes("The Linux app is on its way"), "Without a published build the Linux tab offers the web app");

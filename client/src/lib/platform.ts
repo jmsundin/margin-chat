@@ -44,19 +44,22 @@ export interface DownloadLinks {
   linuxDeb: string;
   /** Version of the published desktop build, when there is one. */
   desktopVersion: string;
+  /** `brew install --cask …` for the published Mac build, once the tap has it. */
+  homebrew: string;
   /** Chrome Web Store listing. Empty until the extension is published. */
   chromeExtension: string;
 }
 
 export function readDownloadLinks(env: Record<string, unknown> = import.meta.env): DownloadLinks {
   const value = (key: string) => (typeof env[key] === "string" ? (env[key] as string).trim() : "");
-  return { mac: value("VITE_MAC_DOWNLOAD_URL"), windows: "", linux: "", linuxDeb: "", desktopVersion: "", chromeExtension: value("VITE_CHROME_EXTENSION_URL") };
+  return { mac: value("VITE_MAC_DOWNLOAD_URL"), windows: "", linux: "", linuxDeb: "", desktopVersion: "", homebrew: "", chromeExtension: value("VITE_CHROME_EXTENSION_URL") };
 }
 
 /** What GET /api/downloads/desktop answers: the latest published desktop build. */
 export interface DesktopReleaseInfo {
   version?: string | null;
   files?: Partial<Record<"mac" | "windows" | "linux" | "linux-deb", { href?: string }>>;
+  homebrew?: string | null;
 }
 
 /** Downloads go through the server, which records them and then sends the
@@ -73,6 +76,7 @@ export function withDesktopRelease(links: DownloadLinks, release: DesktopRelease
     linux: href("linux", links.linux),
     linuxDeb: href("linux-deb", links.linuxDeb),
     desktopVersion: typeof release?.version === "string" ? release.version : links.desktopVersion,
+    homebrew: typeof release?.homebrew === "string" && release.homebrew.startsWith("brew install --cask ") ? release.homebrew : links.homebrew,
   };
 }
 
