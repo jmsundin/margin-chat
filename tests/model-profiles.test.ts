@@ -34,7 +34,7 @@ describe("current automatic model profiles", () => {
     expect(routes.map(({ serviceId, model }: any) => [serviceId, model])).toEqual([
       ["openai-api", "gpt-6.3-astra"],
       ["gemini-api", "gemini-3.8-flash"],
-      ["huggingface-api", "deepseek-ai/DeepSeek-V4.1-Flash"],
+      ["huggingface-api", "deepseek-ai/DeepSeek-V4.1-Flash-1017"],
       ["xai-api", "grok-4.7"],
     ]);
   });
@@ -42,7 +42,7 @@ describe("current automatic model profiles", () => {
   test("fast mode keeps fast variants even for coding and reasoning requests", () => {
     for (const task of ["general", "coding", "reasoning"]) {
       const models = services.map((serviceId) => selectProfileModel(serviceId, { mode: "fast", task }, {}));
-      expect(models).toEqual(["gpt-6-luna", "gemini-3.5-flash-lite", "Qwen/Qwen3.8-27B", "grok-4.3"]);
+      expect(models).toEqual(["gpt-6-luna", "gemini-3.5-flash-lite", "Qwen/Qwen4-35B-A3B", "grok-4.3"]);
     }
   });
 

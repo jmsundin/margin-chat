@@ -12,21 +12,21 @@ import {
 } from "../server/lib/backendModels.mjs";
 
 const EXPECTED_MODELS = {
-  "anthropic-api": ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-1"],
+  "anthropic-api": ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-2"],
   "gemini-api": [
     "gemini-3.8-flash",
     "gemini-3.1-pro-preview",
     "gemini-3.5-flash-lite",
   ],
   "huggingface-api": [
-    "deepseek-ai/DeepSeek-V4.1-Flash",
+    "deepseek-ai/DeepSeek-V4.1-Flash-1017",
     "deepseek-ai/DeepSeek-V4-Pro-0813",
-    "Qwen/Qwen3.8-27B",
+    "Qwen/Qwen4-35B-A3B",
     "zai-org/GLM-5.3",
     "zai-org/GLM-5.3-Flash",
-    "moonshotai/Kimi-K3",
+    "moonshotai/Kimi-K3.1-Pro",
     "Qwen/Qwen3.8-2.4T-A95B",
-    "MiniMaxAI/MiniMax-M3",
+    "MiniMaxAI/MiniMax-M3.1-Flash",
   ],
   "openai-api": ["gpt-6.3-astra", "gpt-6.2-sol", "gpt-6-luna"],
   "openai-agent": ["gpt-6.3-astra", "gpt-6.2-sol", "gpt-6-luna"],

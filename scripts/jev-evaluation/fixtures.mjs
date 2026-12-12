@@ -3,10 +3,10 @@ import { createSemanticService } from "../../server/semantic/index.mjs";
 import { createSemanticRouteCandidates, planRoutes } from "../../server/chat/routing.mjs";
 
 export const PINNED_MODEL = "jev-1.13.0";
-export const EVALUATION_VERSION = "margin-jev-synthetic-2026-12-12.1";
+export const EVALUATION_VERSION = "margin-jev-synthetic-2026-12-12.2";
 // Review changed builders/fixtures and bump the evaluation version before updating this pin.
-// Catalog refresh 2026-12-12: GPT-6.3 Astra and GPT-6.2 Sol update the captured route candidates.
-export const PINNED_SUITE_FINGERPRINT = "526552503f2f4598ec6b9b8612ec402e567b73a018bf5598b5a033cf0b0c2b16";
+// Catalog refresh 2026-12-12: GPT-6.3 Astra, GPT-6.2 Sol, Claude Fable 5.2 and newer Hugging Face models update the captured route candidates.
+export const PINNED_SUITE_FINGERPRINT = "8b7a6ee35b9c3bd6e40fed61e3a386f26b5b7b915ec748c5dc57998fe415a101";
 export const fingerprint = (value) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 
 export function assertPinnedSuiteFingerprint(actual) {

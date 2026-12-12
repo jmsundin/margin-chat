@@ -108,7 +108,7 @@ try {
   const hfRows = [...legacyDialog.querySelectorAll('.picker-model-row')];
   assert.equal(hfRows.length, 8);
   assert(hfRows.some((row) => row.textContent?.includes("DeepSeek V4.1 Flash") && row.textContent.includes("MIT")));
-  assert(hfRows.some((row) => row.textContent?.includes("Qwen3.8 27B") && row.textContent.includes("APACHE 2.0")));
+  assert(hfRows.some((row) => row.textContent?.includes("Qwen4 35B") && row.textContent.includes("APACHE 2.0")));
   assert(hfRows.some((row) => row.textContent?.includes("GLM 5.3") && row.textContent.includes("Custom license")));
   assert(!hfRows.some((row) => row.textContent?.includes("gpt-oss-120b")));
   checks.push("picker preserves legacy current labels and shows licenses on the refreshed Hugging Face choices");

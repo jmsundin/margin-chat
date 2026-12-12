@@ -132,8 +132,8 @@ export const BACKEND_SERVICE_OPTIONS: BackendServiceOption[] = [
       {
         badgeLabel: "MOST CAPABLE",
         description: "Anthropic's most capable model for the hardest reasoning and longest tasks. Highest cost; answers can take longer.",
-        id: "claude-fable-5-1",
-        label: "Claude Fable 5.1",
+        id: "claude-fable-5-2",
+        label: "Claude Fable 5.2",
       },
     ],
     provider: "Anthropic",
@@ -193,9 +193,9 @@ export const BACKEND_SERVICE_OPTIONS: BackendServiceOption[] = [
     models: [
       {
         badgeLabel: "MIT",
-        description: "Efficient general chat and reasoning from DeepSeek's latest Flash release. MIT-licensed weights.",
+        description: "Efficient general chat and reasoning from DeepSeek's latest Flash release (October 2026). MIT-licensed weights.",
         featured: true,
-        id: "deepseek-ai/DeepSeek-V4.1-Flash",
+        id: "deepseek-ai/DeepSeek-V4.1-Flash-1017",
         label: "DeepSeek V4.1 Flash",
       },
       {
@@ -207,9 +207,9 @@ export const BACKEND_SERVICE_OPTIONS: BackendServiceOption[] = [
       },
       {
         badgeLabel: "APACHE 2.0",
-        description: "Compact, capable Qwen model for responsive everyday tasks. Apache 2.0-licensed weights.",
-        id: "Qwen/Qwen3.8-27B",
-        label: "Qwen3.8 27B",
+        description: "Compact, fast Qwen 4 model for responsive everyday tasks. Apache 2.0-licensed weights.",
+        id: "Qwen/Qwen4-35B-A3B",
+        label: "Qwen4 35B",
       },
       {
         badgeLabel: "OPEN-WEIGHT",
@@ -227,10 +227,10 @@ export const BACKEND_SERVICE_OPTIONS: BackendServiceOption[] = [
       {
         badgeLabel: "OPEN-WEIGHT",
         description:
-          "Moonshot AI's flagship for long-context reasoning, coding, and knowledge work. Custom Kimi K3 license.",
+          "Moonshot AI's flagship for long-context reasoning, coding, and knowledge work. Custom Kimi K3.1 Pro license.",
         featured: true,
-        id: "moonshotai/Kimi-K3",
-        label: "Kimi K3",
+        id: "moonshotai/Kimi-K3.1-Pro",
+        label: "Kimi K3.1 Pro",
       },
       {
         badgeLabel: "OPEN-WEIGHT",
@@ -240,9 +240,9 @@ export const BACKEND_SERVICE_OPTIONS: BackendServiceOption[] = [
       },
       {
         badgeLabel: "OPEN-WEIGHT",
-        description: "Efficient long-context reasoning and general work. Custom MiniMax Community license.",
-        id: "MiniMaxAI/MiniMax-M3",
-        label: "MiniMax M3",
+        description: "Fast, economical long-context model for general work. Custom MiniMax Community license.",
+        id: "MiniMaxAI/MiniMax-M3.1-Flash",
+        label: "MiniMax M3.1 Flash",
       },
     ],
     provider: "Hugging Face",
@@ -309,7 +309,14 @@ const LEGACY_MODELS: Partial<Record<BackendServiceId, BackendServiceModel[]>> = 
     { id: "gemini-3.5-flash", label: "Gemini 3.5 Flash", description: "Previous Flash release, retained for saved chats." },
     { id: "gemini-3.1-flash-lite", label: "Gemini 3.1 Flash-Lite", description: "Previous Flash-Lite release, retained for saved chats." },
   ],
+  "anthropic-api": [
+    { id: "claude-fable-5-1", label: "Claude Fable 5.1", description: "Previous Fable release, retained for saved chats." },
+  ],
   "huggingface-api": [
+    { id: "deepseek-ai/DeepSeek-V4.1-Flash", label: "DeepSeek V4.1 Flash (September)", description: "Earlier DeepSeek V4.1 Flash snapshot, retained for saved chats." },
+    { id: "Qwen/Qwen3.8-27B", label: "Qwen3.8 27B", description: "Previous compact Qwen selection, retained for saved chats." },
+    { id: "moonshotai/Kimi-K3", label: "Kimi K3", description: "Previous Kimi release, retained for saved chats." },
+    { id: "MiniMaxAI/MiniMax-M3", label: "MiniMax M3", description: "Previous MiniMax selection, retained for saved chats." },
     { id: "openai/gpt-oss-120b", label: "gpt-oss-120b", description: "Previous open-weight selection, retained for saved chats." },
     { id: "deepseek-ai/DeepSeek-R1", label: "DeepSeek R1", description: "Previous reasoning selection, retained for saved chats." },
     { id: "Qwen/Qwen3-Coder-480B-A35B-Instruct", label: "Qwen3 Coder 480B", description: "Previous coding selection, retained for saved chats." },
