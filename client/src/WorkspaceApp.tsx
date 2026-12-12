@@ -241,7 +241,7 @@ import { pdfContentsDraftGoal, pdfOutlineRoadmapProposal, pdfRoadmapTitle, type 
 import { applyTextEdit, canUndoProposal, undoEditArguments, withProposalUpdate } from "./lib/agentProposals";
 import { addImportedWebDocuments } from "./lib/webImportDocuments";
 import { fetchImportImage, importedImageSources, saveImportedImages, type ImportedImageSource } from "./lib/webImportImages";
-import { addChildConversation, addRootConversation, appendMessage, appendMessageDelta, deleteThread, removeConversationDocument, retractMessageText } from "./lib/workspaceCommands";
+import { restoreDeletedThread, addChildConversation, addRootConversation, appendMessage, appendMessageDelta, deleteThread, removeConversationDocument, retractMessageText } from "./lib/workspaceCommands";
 import { buildDocumentSummaries, buildSearchResults, buildThreadSummaries } from "./lib/conversationSearch";
 import {
   CONVERSATION_GROUP_COLORS,
@@ -285,6 +285,7 @@ import {
 import { buildEditableDocumentOutline } from "./lib/chatOutline";
 import { getConversationSelectionViewMode } from "./lib/conversationNavigation";
 import { lockPageZoom } from "./lib/pageZoomLock";
+import { askConfirm } from "./components/ConfirmDialog";
 import {
   getStandaloneNoteContextMessageId,
   upsertStandaloneNoteContextMessage,
@@ -781,6 +782,8 @@ function hasOverlappingAnchor(
   });
 }
 
+const OVERLAP_NOTICE = "Part of that passage already has a note. Select a slightly different phrase.";
+
 export default function WorkspaceApp(props: WorkspaceAppProps) {
   return <MobileKeyboardProvider><WorkspaceAppContent {...props} /></MobileKeyboardProvider>;
 }
@@ -888,6 +891,10 @@ function WorkspaceAppContent({
   const [mapEditMessage, setMapEditMessage] = useState("");
   /** A short notice after Explore adds a topic to the vault. */
   const [vaultAddedNotice, setVaultAddedNotice] = useState<string | null>(null);
+  /** The document just deleted, with the workspace as it was, so Undo can put it back. */
+  const [deletedNotice, setDeletedNotice] = useState<{ id: string; title: string; before: AppState } | null>(null);
+  /** Said in a toast, not the browser's alert, when a passage already has a note on part of it. */
+  const [overlapNotice, setOverlapNotice] = useState<string | null>(null);
   const topicExpansion = useTopicExpansion({ state, setState, userId: user.id, onAuthExpired,
     onBillingRefresh: () => { void onRefreshBilling(); },
     onReady: (conversationId) => {
@@ -3372,12 +3379,35 @@ function WorkspaceAppContent({
     } };
   };
 
+  /** A first line this short reads as a title; a longer one is a sentence, kept only until AI names the page. */
+  const FIRST_LINE_TITLE_MAX = 60;
   function scheduleDocumentTitle(conversationId: string) {
     if (documentTitleRequests.current.has(conversationId)) return;
     clearTimeout(documentTitleTimers.current.get(conversationId));
     documentTitleTimers.current.set(conversationId, setTimeout(() => {
       documentTitleTimers.current.delete(conversationId);
-      const conversation = currentStateRef.current.conversations[conversationId];
+      let conversation = currentStateRef.current.conversations[conversationId];
+      // An untitled page takes its first line as its name while you write, like Notes. A short first line
+      // that you've moved on from is the name for good; a long one stands in until AI can name the page.
+      if (conversation?.document && !isMarginNoteDocument(conversation)
+        && (isPlaceholderDocumentTitle(conversation.title) || provisionalDocumentTitles.current.get(conversationId) === conversation.title)) {
+        const firstLine = suggestLocalDocumentTitle(getEditableDocumentText(conversation));
+        const movedOn = conversation.document.blocks.filter((block) => block.content.trim()).length > 1;
+        if (firstLine && firstLine !== conversation.title) {
+          const named = { ...conversation, title: firstLine };
+          setState((current) => {
+            const target = current.conversations[conversationId];
+            if (!target || target.title !== conversation!.title) return current;
+            return { ...current, conversations: { ...current.conversations, [conversationId]: { ...target, title: firstLine } } };
+          });
+          conversation = named;
+        }
+        if (firstLine && movedOn && firstLine.length <= FIRST_LINE_TITLE_MAX) {
+          provisionalDocumentTitles.current.delete(conversationId);
+          return;
+        }
+        if (firstLine) provisionalDocumentTitles.current.set(conversationId, firstLine);
+      }
       // A margin note is named from a sentence or two, so its pill and its open view show a real name.
       const content = conversation && getDocumentTitleSource(conversation, provisionalDocumentTitles.current.get(conversationId),
         isMarginNoteDocument(conversation) ? MIN_MARGIN_NOTE_TITLE_CONTENT_LENGTH : undefined);
@@ -3576,7 +3606,10 @@ function WorkspaceAppContent({
             ? {...streamed,content:(request.visualize && stepGridReply(streamed.content)) || mermaidDiagramReply(streamed.content)} : streamed;
           const parts = output?.content ? splitDocumentMarkdown(output.content) : [];
           const completedBlocks = output && parts.length > 1 ? parts.map((content,index)=>({...output,id:index ? `${outputBlockId}:part:${index}` : outputBlockId,content})) : output ? [output] : [];
-          return {...current,conversations:{...current.conversations,[targetId]:{...conversation,document:{...conversation.document,
+          // A margin question is named by the question the AI asked, not by the reader's own passage.
+          const question = request.destination === "margin" && status === "complete" && conversation.title === target.title && output?.content
+            ? toPlainDocumentTitle(output.content.split("\n").find((line) => line.trim()) ?? "", 80) : "";
+          return {...current,conversations:{...current.conversations,[targetId]:{...conversation,...(question ? {title:question} : {}),document:{...conversation.document,
             blocks:completedBlocks.length ? conversation.document.blocks.flatMap((block)=>block.id===outputBlockId?completedBlocks:[block]):conversation.document.blocks,
             generations:conversation.document.generations.map((item)=>item.id===generationId?{...item,status,...(completedBlocks.length ? {blockIds:completedBlocks.map((block)=>block.id)} : {})}:item),
           }}}};
@@ -4628,9 +4661,7 @@ function WorkspaceAppContent({
     }
 
     if (hasOverlappingAnchor(state.conversations, draft)) {
-      window.alert(
-        "That highlight overlaps an existing branch. Try a different phrase for now.",
-      );
+      setOverlapNotice(OVERLAP_NOTICE);
       return;
     }
 
@@ -5111,18 +5142,33 @@ function WorkspaceAppContent({
 
   /** Puts the cursor at the end of a newly created document once its editor mounts. */
   function focusNewDocumentEditor(documentId: string) {
-    let attempts = 0;
+    const started = performance.now();
+    let placed = false;
     const focus = () => {
-      const host = [...document.querySelectorAll<HTMLElement>("[data-document-id]")].find((element) => element.dataset.documentId === documentId);
-      const editable = host?.querySelector<HTMLElement>("[contenteditable='true'], textarea");
-      if (!editable) { if (attempts++ < 30) window.requestAnimationFrame(focus); return; }
-      editable.focus({ preventScroll: true });
-      if (editable instanceof HTMLTextAreaElement) { editable.setSelectionRange(editable.value.length, editable.value.length); return; }
-      const range = document.createRange();
-      range.selectNodeContents(editable);
-      range.collapse(false);
-      window.getSelection()?.removeAllRanges();
-      window.getSelection()?.addRange(range);
+      const active = document.activeElement;
+      // The editor can mount again as the page settles, dropping the caret on the page; it is put back
+      // for a moment, but never taken from a field the person has moved to.
+      if (!placed || !active || active === document.body) {
+        const host = [...document.querySelectorAll<HTMLElement>("[data-document-id]")].find((element) => element.dataset.documentId === documentId);
+        const editable = host?.querySelector<HTMLElement>("[contenteditable='true'], textarea");
+        if (editable) {
+          editable.focus({ preventScroll: true });
+          if (editable instanceof HTMLTextAreaElement) editable.setSelectionRange(editable.value.length, editable.value.length);
+          else {
+            const range = document.createRange();
+            range.selectNodeContents(editable);
+            range.collapse(false);
+            window.getSelection()?.removeAllRanges();
+            window.getSelection()?.addRange(range);
+          }
+          placed = true;
+        }
+      }
+      // Frames until the editor first mounts, then a few light checks while the page settles.
+      if (performance.now() - started < 1500) {
+        if (placed) window.setTimeout(focus, 120);
+        else window.requestAnimationFrame(focus);
+      }
     };
     window.requestAnimationFrame(focus);
   }
@@ -5261,7 +5307,7 @@ function WorkspaceAppContent({
     const sourceDocument = source.document ? getEditableDocument(source) : null;
     const sourceBlock = draft.sourceBlockId ? sourceDocument?.blocks.find((block) => block.id === draft.sourceBlockId) : undefined;
     if (!sourceBlock && hasOverlappingAnchor(currentStateRef.current.conversations, draft)) {
-      window.alert("That highlight overlaps an existing branch. Try a different phrase for now.");
+      setOverlapNotice(OVERLAP_NOTICE);
       return;
     }
     const now = new Date().toISOString();
@@ -5395,6 +5441,9 @@ function WorkspaceAppContent({
       ...current,
       [conversationId]: "",
     }));
+
+    // A new page is for writing: the caret waits in it, as in Notes or Obsidian.
+    if (kind === "document") focusNewDocumentEditor(conversationId);
 
     if (isMobileViewport) {
       setLeftSidebarOpen(false);
@@ -6912,8 +6961,22 @@ function WorkspaceAppContent({
       return changed ? next : current;
     });
 
+    // Delete at once, with Undo; Settings → Vault → Recently deleted keeps the files for longer.
+    const before = currentStateRef.current;
+    setDeletedNotice({ id: conversationId, title: rootConversation.title || "Untitled document", before });
     startTransition(() => {
       setState((current) => deleteThread(current, conversationId, replacementConversation));
+    });
+  }
+
+  function handleUndoDelete() {
+    const notice = deletedNotice;
+    if (!notice) return;
+    setDeletedNotice(null);
+    setState((current) => {
+      const next = restoreDeletedThread(current, notice.before, notice.id);
+      currentStateRef.current = next;
+      return next;
     });
   }
 
@@ -7775,7 +7838,8 @@ function WorkspaceAppContent({
       <p>{vault.message}</p>
       <button className="thread-dialog-button" onClick={() => window.location.reload()}>Try again</button>
       {vault.startFreshCopy ? <button className="thread-dialog-button" onClick={() => {
-        if (window.confirm("Download your vault from the cloud into a new copy on this device? The copy that can't be opened is kept, but edits in it that never reached the cloud won't appear.")) vault.startFreshCopy?.();
+        void askConfirm({ title: "Download a fresh copy?", message: "Your vault is downloaded from the cloud into a new copy on this device. The copy that can't be opened is kept, but edits in it that never reached the cloud won't appear.",
+          confirmLabel: "Download fresh copy" }).then((yes) => { if (yes) vault.startFreshCopy?.(); });
       }}>Download a fresh copy from the cloud</button> : null}
     </section></div>;
   }
@@ -7826,6 +7890,9 @@ function WorkspaceAppContent({
           <NotificationToast message={vault.recoveryNotice} onDismiss={vault.dismissRecoveryNotice} duration={120000} />
           <NotificationToast message={revealNotice} kind="error" onDismiss={() => setRevealNotice(null)} />
           <NotificationToast message={vaultAddedNotice} kind="success" duration={3500} onDismiss={() => setVaultAddedNotice(null)} />
+          <NotificationToast message={overlapNotice} kind="error" duration={6000} onDismiss={() => setOverlapNotice(null)} />
+          <NotificationToast message={deletedNotice ? `Deleted “${deletedNotice.title}”.` : null} duration={10000}
+            onDismiss={() => setDeletedNotice(null)} action={deletedNotice ? { label: "Undo", onClick: handleUndoDelete } : undefined} />
           <NotificationToast
             message={chatImportReminder ? "Have chats in ChatGPT? Bring them into Margin Chat to keep working on them here." : null}
             duration={30000}

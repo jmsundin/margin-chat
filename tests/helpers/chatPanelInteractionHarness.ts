@@ -40,9 +40,19 @@ const branches: SelectionDraft[] = [];
 const removed: string[] = [];
 const deleted: string[] = [];
 let stopped = 0;
-let confirmation = false;
 let confirmationText = "";
-browser.confirm = (message?: string) => { confirmationText = message ?? ""; return confirmation; };
+/** The app's own confirm dialog: reads its text, then answers it. */
+async function answerConfirm(yes: boolean) {
+  let dialog: any = null;
+  for (let i = 0; i < 50 && !dialog; i += 1) {
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 10)); });
+    dialog = browser.document.querySelector('[role="alertdialog"]');
+  }
+  assert(dialog, "Deleting from every chat asks in the app's own dialog.");
+  confirmationText = dialog.textContent ?? "";
+  const buttons = [...dialog.querySelectorAll("button")] as any[];
+  await act(async () => { buttons[yes ? 1 : 0].click(); await new Promise((resolve) => setTimeout(resolve, 10)); });
+}
 
 function Host() {
   const [draft, updateDraft] = useState("");
@@ -159,10 +169,11 @@ try {
   assert.equal(confirmationText, "", "An open document menu must not permit deletion once a response starts.");
   await act(async () => { setSubmitting(false); });
   await act(async () => { button("Delete from every chat…").click(); });
+  await answerConfirm(false);
   assert.deepEqual(deleted, [], "Dismissing confirmation must not delete the global document.");
   assert(confirmationText.includes("Research.pdf") && confirmationText.includes("every chat"));
-  confirmation = true;
   await act(async () => { button("Delete from every chat…").click(); });
+  await answerConfirm(true);
   assert.deepEqual(deleted, ["document"]);
   checks.push("remove-current and confirmed global delete are separate actions");
 

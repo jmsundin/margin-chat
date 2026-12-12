@@ -112,14 +112,20 @@ assert.equal(opened.at(-1), "here:sleep.md");
 assert.equal(created.length, 2);
 checks.push("Enter typed ahead of the cloud waits and opens the cloud document instead of making a duplicate");
 
-// Cmd+K keeps its full search, with no Create row.
+// Cmd+K keeps its full search; only when nothing at all matches does a Create row come last, never first.
 variant = "search";
 provider = createLocalVaultSearchProvider(() => ({ conversations, cloudDocuments: [] }));
 await act(async () => { root.render(createElement(Host)); setOpen(true); });
 await type("unheard of words");
-assert(!titles().some((title) => title?.includes("Create")));
+await wait(300);
+const searchTitles = titles();
+assert(searchTitles.at(-1)?.includes("Create “unheard of words”"), JSON.stringify(searchTitles));
+assert(!searchTitles[0]?.includes("Create"));
 assert(dialog()!.querySelector(".vault-search-scopes"));
-checks.push("Cmd+K search is unchanged");
+await type("shade");
+await wait(300);
+assert(!titles().some((title) => title?.includes("Create")), "A search that finds something offers no Create row.");
+checks.push("Cmd+K offers Create last only when nothing matches");
 
 assert.equal(newDocumentTitle("  a\n b  "), "a b");
 assert.deepEqual(rankTitles([{ title: "b x" }, { title: "x" }, { title: "x y" }] as never, "X").map((hit: { title: string }) => hit.title), ["x", "x y", "b x"]);

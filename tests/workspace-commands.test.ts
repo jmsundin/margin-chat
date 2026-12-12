@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { createChildConversation, createEmptyState, createMainConversation, createStandaloneNoteConversation } from "../client/src/initialState";
-import { addChildConversation, addRootConversation, appendMessageDelta, deleteThread, removeConversationDocument } from "../client/src/lib/workspaceCommands";
+import { addChildConversation, addRootConversation, appendMessageDelta, deleteThread, removeConversationDocument, restoreDeletedThread } from "../client/src/lib/workspaceCommands";
 
 describe("workspace commands", () => {
   test("removing a shared attachment affects only the chosen chat", () => {
@@ -54,6 +54,28 @@ describe("workspace commands", () => {
     expect(next.groups.group.conversationIds).toEqual(["other"]);
     expect(next.rootId).toBe("other"); expect(next.activeConversationId).toBe("other");
     expect(state.conversations.child).toBe(child);
+  });
+
+  test("Undo after delete puts the document, its children, pins and groups back and keeps later changes", () => {
+    let state = createEmptyState();
+    const root = state.conversations[state.rootId];
+    const child = createChildConversation({ id: "child", parentConversation: root });
+    state = addChildConversation(state, child, { activate: true });
+    const other = createMainConversation({ id: "other" });
+    state = addRootConversation(state, other);
+    state.pinnedThreadIds = [root.id, other.id];
+    state.groups = { group: { id: "group", name: "Group", color: "blue", collapsed: false, conversationIds: [root.id, child.id, other.id] } };
+    let next = deleteThread(state, root.id, createMainConversation({ id: "replacement" }));
+    next = { ...next, conversations: { ...next.conversations, other: { ...next.conversations.other, title: "Renamed meanwhile" } } };
+    const restored = restoreDeletedThread(next, state, root.id);
+    expect(Object.keys(restored.conversations).sort()).toEqual([root.id, "child", "other"].sort());
+    expect(restored.conversations[root.id]).toBe(state.conversations[root.id]);
+    expect(restored.conversations.child).toBe(state.conversations.child);
+    expect(restored.conversations.other.title).toBe("Renamed meanwhile");
+    expect(restored.pinnedThreadIds).toEqual(["other", root.id]);
+    expect(restored.groups.group.conversationIds.sort()).toEqual([root.id, "child", "other"].sort());
+    expect(restored.activeConversationId).toBe(root.id);
+    expect(restoreDeletedThread(restored, state, root.id)).toBe(restored);
   });
 
   test("deleting the last thread creates one replacement and late stream output cannot recreate it", () => {

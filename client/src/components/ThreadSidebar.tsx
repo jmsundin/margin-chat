@@ -420,7 +420,6 @@ export default function ThreadSidebar({
   } | null>(null);
   const [renameTarget, setRenameTarget] = useState<ThreadActionTarget | null>(null);
   const [renameValue, setRenameValue] = useState("");
-  const [deleteTarget, setDeleteTarget] = useState<ThreadActionTarget | null>(null);
   const [sidebarContent, setSidebarContent] = useState<SidebarContent>("documents");
   const [draggedThreadId, setDraggedThreadId] = useState<string | null>(null);
   /** The document whose group is being picked or made, in the group picker. */
@@ -581,14 +580,13 @@ export default function ThreadSidebar({
   }, [openMenuState]);
 
   useEffect(() => {
-    if (!renameTarget && !deleteTarget) {
+    if (!renameTarget) {
       return undefined;
     }
 
     function handleKeyDown(event: KeyboardEvent) {
       if (event.key === "Escape") {
         setRenameTarget(null);
-        setDeleteTarget(null);
       }
     }
 
@@ -597,7 +595,7 @@ export default function ThreadSidebar({
     return () => {
       document.removeEventListener("keydown", handleKeyDown);
     };
-  }, [deleteTarget, renameTarget]);
+  }, [renameTarget]);
 
   useEffect(() => {
     if (!collapsed) {
@@ -619,11 +617,7 @@ export default function ThreadSidebar({
     if (renameTarget && !threadIds.has(renameTarget.id)) {
       setRenameTarget(null);
     }
-
-    if (deleteTarget && !threadIds.has(deleteTarget.id)) {
-      setDeleteTarget(null);
-    }
-  }, [deleteTarget, openMenuState, renameTarget, threads]);
+  }, [openMenuState, renameTarget, threads]);
 
   function handleOpenMenu(event: React.MouseEvent<HTMLButtonElement>, thread: ThreadSummary) {
     const triggerRect = event.currentTarget.getBoundingClientRect();
@@ -647,12 +641,10 @@ export default function ThreadSidebar({
     });
   }
 
+  /** Deletes at once: the workspace offers Undo, and Recently deleted keeps the files for longer. */
   function handleOpenDelete(thread: ThreadSummary) {
     setOpenMenuState(null);
-    setDeleteTarget({
-      id: thread.id,
-      title: thread.title,
-    });
+    onDeleteThread(thread.id);
   }
 
   function handleSubmitRename(event: React.FormEvent<HTMLFormElement>) {
@@ -670,15 +662,6 @@ export default function ThreadSidebar({
 
     onRenameThread(renameTarget.id, trimmedTitle);
     setRenameTarget(null);
-  }
-
-  function handleConfirmDelete() {
-    if (!deleteTarget) {
-      return;
-    }
-
-    onDeleteThread(deleteTarget.id);
-    setDeleteTarget(null);
   }
 
   function handleOpenOutline(threadId: string) {
@@ -1332,54 +1315,6 @@ export default function ThreadSidebar({
         </div>
       , document.body) : null}
 
-      {deleteTarget ? createPortal(
-        <div
-          className="thread-dialog-backdrop"
-          onClick={() => setDeleteTarget(null)}
-          role="presentation"
-        >
-          <section
-            aria-labelledby="thread-delete-title"
-            aria-modal="true"
-            className="thread-dialog"
-            onClick={(event) => event.stopPropagation()}
-            role="dialog"
-          >
-            <div className="thread-dialog-head">
-              <div>
-                <p className="eyebrow">Document settings</p>
-                <h2 id="thread-delete-title">Delete document?</h2>
-              </div>
-            </div>
-
-            <p className="thread-dialog-copy">
-              This will delete <strong>{deleteTarget.title}</strong> and every branch
-              inside this document.
-            </p>
-
-            <p className="thread-dialog-warning">
-              You can cancel to keep the document, or confirm to remove it entirely.
-            </p>
-
-            <div className="thread-dialog-actions">
-              <button
-                className="thread-dialog-button"
-                onClick={() => setDeleteTarget(null)}
-                type="button"
-              >
-                Cancel
-              </button>
-              <button
-                className="thread-dialog-button is-danger"
-                onClick={handleConfirmDelete}
-                type="button"
-              >
-                Delete
-              </button>
-            </div>
-          </section>
-        </div>
-      , document.body) : null}
     </aside>
   );
 }

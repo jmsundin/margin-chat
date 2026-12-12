@@ -13,6 +13,17 @@ const SHOW_AFTER_MS = 4000;
 const HIDE_AFTER_MS = 60_000;
 /** While something else asks for attention, the card checks again this often. */
 const WAIT_AGAIN_MS = 5000;
+/** It comes when the person pauses: this long without typing, clicking or scrolling. */
+export const REDISCOVER_PAUSE_MS = 8000;
+const ACTIVITY_EVENTS = ["keydown", "pointerdown", "wheel", "touchstart"] as const;
+let lastActivityAt = Date.now();
+if (typeof window !== "undefined") {
+  for (const type of ACTIVITY_EVENTS) window.addEventListener(type, () => { lastActivityAt = Date.now(); }, { capture: true, passive: true });
+}
+/** Whether the person is in the middle of something (typed, clicked or scrolled within the last few seconds). */
+export function rediscoverInterrupts(now = Date.now(), lastActivity = lastActivityAt) {
+  return now - lastActivity < REDISCOVER_PAUSE_MS;
+}
 
 /**
  * One thing at a time: the card waits while a page tip, the phone's open sidebar, a note sheet,
@@ -65,6 +76,8 @@ export default function RediscoverCard({ ready, state, activeId, onOpen }: {
     let timer = 0;
     const attempt = () => {
       if (rediscoverShouldWait()) { timer = window.setTimeout(attempt, WAIT_AGAIN_MS); return; }
+      // Never in the middle of writing or reading: it waits for a pause.
+      if (rediscoverInterrupts()) { timer = window.setTimeout(attempt, 1000); return; }
       tried.current = true;
       const now = Date.now();
       const today = dayNumber(now);

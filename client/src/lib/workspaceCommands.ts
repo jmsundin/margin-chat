@@ -116,6 +116,40 @@ export function deleteThread(state: AppState, id: string, replacement: Conversat
   return removed.has(state.activeConversationId) ? focusDocument(next, fallback) : next;
 }
 
+/**
+ * Undo for deleteThread: puts the deleted document and everything under it back as they were in `before`,
+ * with the links, pins and groups that pointed at them, and keeps every change made since.
+ */
+export function restoreDeletedThread(state: AppState, before: AppState, id: string): AppState {
+  if (!before.conversations[id] || state.conversations[id]) return state;
+  const restored = new Set(collectConversationTreeIds(before.conversations, id));
+  const conversations = { ...state.conversations };
+  for (const key of restored) conversations[key] = before.conversations[key];
+  // Links and relations from documents that still exist point at the restored ones again.
+  for (const [key, conversation] of Object.entries(conversations)) {
+    const old = before.conversations[key];
+    if (!old || restored.has(key)) continue;
+    const childIds = [...conversation.childIds, ...old.childIds.filter((childId) => restored.has(childId) && !conversation.childIds.includes(childId))];
+    const linked = old.linkedConversationIds?.filter((linkedId) => restored.has(linkedId) && !conversation.linkedConversationIds?.includes(linkedId)) ?? [];
+    const relations = old.relations?.filter((relation) => relation.targetConversationId && restored.has(relation.targetConversationId)
+      && !conversation.relations?.some((item) => item.type === relation.type && item.targetConversationId === relation.targetConversationId && item.targetBlockId === relation.targetBlockId)) ?? [];
+    if (childIds.length !== conversation.childIds.length || linked.length || relations.length) {
+      conversations[key] = { ...conversation, childIds,
+        ...(linked.length ? { linkedConversationIds: [...conversation.linkedConversationIds ?? [], ...linked] } : {}),
+        ...(relations.length ? { relations: [...conversation.relations ?? [], ...relations] } : {}) };
+    }
+  }
+  const graphLayouts = { ...state.graphLayouts };
+  for (const key of restored) if (before.graphLayouts[key]) graphLayouts[key] = before.graphLayouts[key];
+  const groups = Object.fromEntries(Object.entries(state.groups).map(([groupId, group]) => {
+    const back = before.groups[groupId]?.conversationIds.filter((conversationId) => restored.has(conversationId) && !group.conversationIds.includes(conversationId)) ?? [];
+    return [groupId, back.length ? { ...group, conversationIds: [...group.conversationIds, ...back] } : group];
+  }));
+  const pinnedThreadIds = [...state.pinnedThreadIds, ...before.pinnedThreadIds.filter((key) => restored.has(key) && !state.pinnedThreadIds.includes(key))];
+  const rootId = getConversationRootId(conversations, id) ?? id;
+  return focusDocument({ ...state, conversations, graphLayouts, groups, pinnedThreadIds, rootId, activeConversationId: id }, id);
+}
+
 export function appendMessage(state: AppState, conversationId: string, message: Message): AppState {
   const conversation = state.conversations[conversationId];
   if (!conversation) return state;

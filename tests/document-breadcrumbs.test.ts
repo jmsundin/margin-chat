@@ -61,11 +61,13 @@ describe("breadcrumb levels", () => {
 });
 
 describe("trail below the focused document", () => {
-  test("follows the latest opened child at each level, or the first child when none was opened", () => {
+  test("follows the latest opened child at each level, or the first child when none was opened; unopened margin notes are skipped", () => {
     const { state: { conversations }, mainId } = fixture();
     const titles = (opened: Record<string, number>) =>
       ids(getDocumentBreadcrumbs(conversations, mainId, new Map(Object.entries(opened))).trail.map((level) => level.document));
-    expect(titles({})).toEqual(["check"]);
+    // "check" is a margin note nobody opened, so the path ahead skips it.
+    expect(titles({})).toEqual(["roofs", "roofs-notes"]);
+    expect(titles({ check: 6 })).toEqual(["check"]);
     expect(titles({ interviews: 2, roofs: 1 })).toEqual(["interviews", "followup"]);
     expect(titles({ interviews: 2, field: 5, followup: 3 })).toEqual(["interviews", "field"]);
     expect(titles({ roofs: 4 })).toEqual(["roofs", "roofs-notes"]);

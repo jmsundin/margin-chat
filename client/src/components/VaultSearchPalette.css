@@ -84,6 +84,10 @@
 .vault-search-explain { border-bottom: 1px solid var(--line); color: var(--muted); font-size: .74rem; margin: 0; padding: 6px 18px; }
 @media (max-width: 720px) {
   .vault-search-order { margin-left: 0; }
+  /* Phones: the filters stay one row that scrolls sideways, so results start right under the search box. */
+  .vault-search-scopes { flex-wrap: nowrap; mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); overflow-x: auto; overscroll-behavior-x: contain; padding-right: 28px; scrollbar-width: none; }
+  .vault-search-scopes::-webkit-scrollbar { display: none; }
+  .vault-search-scopes > * { flex-shrink: 0; }
 }
 /* Explore any topic (from the Map's magnifier): AI is purple ✦, Wikipedia a dashed blue W, as on the Map. */
 .vault-search-topic-title { align-items: center; display: flex; gap: 8px; }

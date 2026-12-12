@@ -21,6 +21,7 @@ import {
   type ImageArea,
 } from "../lib/vaultFileDocuments";
 import "./VaultFileViewer.css";
+import { askConfirm } from "./ConfirmDialog";
 
 export interface VaultFileViewerProps {
   conversation: Conversation;
@@ -1010,8 +1011,9 @@ function HtmlView(props: VaultFileViewerProps & { blob: Blob; onLoadNewer?: () =
     setHeight(null); setMarks([]);
     setReloads((count) => count + 1);
   };
-  const resetData = () => {
-    if (!window.confirm(`Clear everything “${name}” saved, such as progress in a game? This can’t be undone.`)) return;
+  const resetData = async () => {
+    if (!await askConfirm({ title: `Clear what “${name}” saved?`, message: "Everything this page saved, such as progress in a game, is cleared. This can’t be undone.",
+      confirmLabel: "Clear saved data", danger: true })) return;
     if (unsaved.current) { window.clearTimeout(unsaved.current.timer); unsaved.current = null; }
     const empty = { savedAt: Date.now(), data: {} };
     saveHtmlStorage(props.conversation.id, empty);

@@ -120,7 +120,7 @@ try {
   const bar = element('nav[aria-label="Focused document path"]');
   assert.equal(bar.previousElementSibling, element(".document-workspace-toolbar"), "The breadcrumb bar sits directly under the workspace toolbar.");
   assert.deepEqual(panes(), ["main", "roofs"]);
-  assert.deepEqual(crumbLabels(), ["Urban heat draft", "Check source"], "Below the focused document the path names its first child.");
+  assert.deepEqual(crumbLabels(), ["Urban heat draft", "Cool roofs evidence"], "Below the focused document the path names its first child (a margin note nobody opened is skipped).");
   assert.equal(crumbs()[1].classList.contains("is-ahead"), true);
   assert.equal(container.querySelector(".document-breadcrumbs .document-breadcrumb-icon"), null, "Crumbs show titles without icons.");
   assert.equal(trigger(0).getAttribute("aria-current"), "page");

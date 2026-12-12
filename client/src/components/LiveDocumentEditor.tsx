@@ -290,6 +290,8 @@ function buildBlockDecorations(state: EditorState, host: WidgetHost) {
           atomic.push(atomicMark.range(block.from + run.from, block.from + run.to + 1));
         }
         if (gapEnd > end) ranges.push(hide.range(end, gapEnd));
+        // A little air after each paragraph, so a page reads as paragraphs rather than one run of lines.
+        if (next && end > block.from) ranges.push(Decoration.line({ class: "is-block-end" }).range(doc.lineAt(end).from));
         // The cursor skips the hidden lines after the last block. Between blocks, the transaction filter moves it out
         // toward where it was heading: an atomic range there would send a click past a line's end to the next line.
         if (!next && doc.length > end) atomic.push(atomicMark.range(end, doc.length));

@@ -3,6 +3,7 @@ import type { PublicTopic } from "../lib/publicKnowledge";
 import { getWikipediaSummary, type WikipediaSummary } from "../lib/wikipedia";
 import { askPublicMap, deletePublicAnswer, listPublicAnswers, type PublicAnswer, type PublicAnswerTopic, type PublicMapAIOptions } from "../lib/publicMapApi";
 import { ApiError } from "../lib/apiError";
+import { askConfirm } from "./ConfirmDialog";
 
 export interface PublicMapAccount {
   userId: string;
@@ -24,7 +25,7 @@ function AnswerCard({ answer, account, onShowOnMap, onOpenTopic, onDeleted }: {
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState("");
   async function remove() {
-    if (!window.confirm("Delete this shared answer for everyone?")) return;
+    if (!await askConfirm({ title: "Delete this shared answer?", message: "It is removed for everyone who sees the Public map.", confirmLabel: "Delete for everyone", danger: true })) return;
     setDeleting(true); setError("");
     try { await deletePublicAnswer(account.userId, answer.id); onDeleted(answer.id); }
     catch (cause) { setError(errorMessage(cause, "This answer could not be deleted.")); setDeleting(false); }

@@ -164,6 +164,8 @@ function kindLabel(conversation: Conversation) {
   if (conversation.document?.marginNote) return "Margin note";
   if (conversation.document) return conversation.parentId ? "Side document" : "Document";
   if (conversation.kind === "note") return "Note";
+  // A page just made with ⌘O or + has no document body yet; it is a note, not a chat.
+  if (!conversation.messages.length) return conversation.parentId ? "Side document" : "Note";
   return conversation.parentId ? "Branch chat" : "Chat";
 }
 
