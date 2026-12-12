@@ -5,8 +5,10 @@ import { Analytics } from "@vercel/analytics/react"
 import AppUpdateNotice from "./components/AppUpdateNotice";
 import AppErrorBoundary from "./components/AppErrorBoundary";
 import { startErrorReporting } from "./lib/errorReporting";
+import { startDividerDragGuard } from "./lib/dividerDragGuard";
 
 startErrorReporting();
+startDividerDragGuard();
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>

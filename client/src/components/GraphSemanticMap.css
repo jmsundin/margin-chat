@@ -54,6 +54,9 @@
 .semantic-map .conversation-graph-dock-resize { z-index: 2; cursor: col-resize; background: var(--panel-bg); touch-action: none; position: relative; }
 .semantic-map .conversation-graph-dock-resize::after { content: ""; position: absolute; left: 3px; top: calc(50% - 22px); width: 2px; height: 44px; border-radius: 2px; background: var(--line-strong); }
 .semantic-map .conversation-graph-dock-resize:hover::after, .semantic-map .conversation-graph-dock-resize:focus-visible::after { background: var(--accent, #5c84cc); }
+/* Pointing anywhere on the edge lights all of it: the whole edge drags, not just the grip. */
+.semantic-map .conversation-graph-dock-resize:hover::after { top: 0; height: 100%; }
+.semantic-map :is(.is-dock-top, .is-dock-bottom) > .conversation-graph-dock-resize:hover::after { top: 3px; height: 2px; left: 0; width: 100%; }
 .semantic-map .conversation-graph-dock-resize:focus-visible { outline: 2px solid var(--accent, #5c84cc); outline-offset: -2px; }
 .semantic-map .conversation-graph-dock { position: relative; }
 .conversation-graph-dock-controls { position: absolute; top: 8px; right: 8px; display: flex; align-items: center; gap: 6px; z-index: 10; }

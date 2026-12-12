@@ -1205,8 +1205,8 @@ export function useMarkdownVault(args: {
         if (await hydratePaths(paths)) await saveAndRefresh(true);
       });
     },
-    /** Download a document that is still only in the cloud, then show it. */
-    async openCloudDocument(path: string) {
+    /** Download a document that is still only in the cloud, then show it (or, with `focus: false`, only load it). Resolves to its id. */
+    async openCloudDocument(path: string, options: { focus?: boolean } = {}): Promise<string | undefined> {
       // While the index is still arriving, the newest entries listed so far can be opened.
       const listed = vaultIndexRef.current ?? vaultIndex;
       const entry = listed?.entries.find((candidate) => candidate.path === path);
@@ -1219,12 +1219,13 @@ export function useMarkdownVault(args: {
         await enqueue(async () => {
           if (!mounted.current) return;
           await hydratePaths([path]);
-          pendingFocus.current = focusId;
+          if (options.focus !== false) pendingFocus.current = focusId;
           await saveAndRefresh(true);
         });
       } finally {
         if (mounted.current) setOpeningPath((current) => current === path ? null : current);
       }
+      return entry.id;
     }, matchesCloud, message: localSaveError ?? message, uploadFailure, conflicts, saving, localSaveError, localDirectoryStatus,
     async flushLocal() { await saveAppState(); },
     localDirectories,

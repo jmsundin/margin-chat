@@ -26,6 +26,7 @@ import type { DocumentEditFocus, DocumentEditOptions } from "../lib/documentEdit
 import { useMobileKeyboard } from "./MobileKeyboard";
 import { filterSlashCommands, findSlashQuery, SLASH_LINE_PREFIX, slashSnippet, withLinePrefix, type SlashCommand } from "../lib/slashCommands";
 import SlashCommandMenu, { type SlashMenuState } from "./SlashCommandMenu";
+import { autoChangeLabel, detectAutoChange, revertedText, phoneTypingAids, REVERT_EVENT, typingAidAttributes, type AutoChange } from "../lib/typingAids";
 import { MicIcon, useDictationButton } from "./DictationButton";
 import { dictationShortcutLabel, requestDictation } from "../lib/dictation";
 import DocumentMedia, { MediaInsertForm } from "./DocumentMedia";
@@ -61,6 +62,7 @@ const externalSync = Annotation.define<boolean>();
 /** How long after the last keystroke the Ask AI button comes back under the caret. */
 const ASK_BUTTON_TYPING_PAUSE_MS = 900;
 const askButtonMeasure = {};
+const autoChangeMeasure = {};
 const linkMenuMeasure = {};
 /** Room the link list needs under the caret before it opens above the line instead. */
 const LINK_MENU_ROOM_PX = 280;
@@ -558,6 +560,11 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
   // The Ask AI button under the caret; it steps aside while you type.
   const [askButton, setAskButton] = useState<{ top: number; left: number } | null>(null);
   const typing = useRef(false);
+  // The last word the phone keyboard corrected on its own, with a chip under it that puts it back, like Notes.
+  const [autoChange, setAutoChangeState] = useState<(AutoChange & { top: number; left: number }) | null>(null);
+  const autoChangeRef = useRef<AutoChange | null>(null);
+  const autoChangeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const typingAids = useMemo(() => phoneTypingAids(), []);
   // The list of documents that opens after `[[`.
   const [linkMenu, setLinkMenuState] = useState<WikiLinkMenuState | null>(null);
   const linkMenuRef = useRef<WikiLinkMenuState | null>(null);
@@ -972,6 +979,54 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
     window.addEventListener("mouseup", up, true);
   }
 
+  function clearAutoChange() {
+    window.clearTimeout(autoChangeTimer.current);
+    if (autoChangeRef.current) { autoChangeRef.current = null; setAutoChangeState(null); }
+  }
+  /** Offers an undo for a word the keyboard just corrected, and keeps that offer on the word while you type on. */
+  function followAutoChange(update: ViewUpdate) {
+    if (!typingAids) return;
+    let change = autoChangeRef.current;
+    if (update.docChanged) {
+      for (const tr of update.transactions) {
+        if (!tr.docChanged) continue;
+        const found = detectAutoChange(tr);
+        if (found) { change = found; continue; }
+        if (!change) continue;
+        const from = tr.changes.mapPos(change.from, 1), to = tr.changes.mapPos(change.to, -1);
+        change = to - from === change.replacement.length && tr.state.sliceDoc(from, to) === change.replacement ? { ...change, from, to } : null;
+      }
+    }
+    if (change && (!update.view.hasFocus || update.state.readOnly)) change = null;
+    if (!change) { clearAutoChange(); return; }
+    const isNew = change !== autoChangeRef.current && (!autoChangeRef.current || autoChangeRef.current.original !== change.original || autoChangeRef.current.replacement !== change.replacement);
+    autoChangeRef.current = change;
+    if (isNew) { window.clearTimeout(autoChangeTimer.current); autoChangeTimer.current = setTimeout(clearAutoChange, 6000); }
+    const placed = change;
+    update.view.requestMeasure({
+      key: autoChangeMeasure,
+      read(target) {
+        const start = target.coordsAtPos(placed.from, 1);
+        const root = rootRef.current?.getBoundingClientRect();
+        if (!start || !root) return null;
+        return { top: Math.round(start.bottom - root.top + 4), left: Math.round(Math.max(0, Math.min(start.left - root.left - 6, root.width - 120))) };
+      },
+      write(position) {
+        if (autoChangeRef.current !== placed) return;
+        setAutoChangeState(position ? { ...placed, ...position } : null);
+      },
+    });
+  }
+  /** The chip's tap: the keyboard's word goes back to what was typed. */
+  function revertAutoChange() {
+    const view = viewRef.current;
+    const change = autoChangeRef.current;
+    clearAutoChange();
+    if (!view || !change || view.state.readOnly || view.state.sliceDoc(change.from, change.to) !== change.replacement) return;
+    view.dispatch({ changes: { from: change.from, to: change.to, insert: revertedText(change) }, userEvent: REVERT_EVENT });
+    setAnnouncement(`Changed back to ${autoChangeLabel(change)}.`);
+  }
+
   function placeAskButton(view: EditorView) {
     const clear = () => setAskButton((current) => current ? null : current);
     if (!latest.current.onInvokeAI || !view.hasFocus || mobileRef.current || typing.current || view.state.readOnly) { clear(); return; }
@@ -1360,8 +1415,8 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
   }
 
   // The editor is created once per document; its handlers reach this render through these proxies.
-  const handlers = useRef({ commit, editorCommand, notifySelection, notifyPreviewSelection, clearDiagramSelection, enter, backspace, deleteForward, moveBlock, insertMediaFiles, setMode, invoke, placeAskButton, openCaretMenu, longPress, tap, updateLinkMenu, linkMenuKey, updateSlashMenu, slashMenuKey, openWikiLinkTarget });
-  handlers.current = { commit, editorCommand, notifySelection, notifyPreviewSelection, clearDiagramSelection, enter, backspace, deleteForward, moveBlock, insertMediaFiles, setMode, invoke, placeAskButton, openCaretMenu, longPress, tap, updateLinkMenu, linkMenuKey, updateSlashMenu, slashMenuKey, openWikiLinkTarget };
+  const handlers = useRef({ commit, editorCommand, notifySelection, notifyPreviewSelection, clearDiagramSelection, enter, backspace, deleteForward, moveBlock, insertMediaFiles, setMode, invoke, placeAskButton, followAutoChange, openCaretMenu, longPress, tap, updateLinkMenu, linkMenuKey, updateSlashMenu, slashMenuKey, openWikiLinkTarget });
+  handlers.current = { commit, editorCommand, notifySelection, notifyPreviewSelection, clearDiagramSelection, enter, backspace, deleteForward, moveBlock, insertMediaFiles, setMode, invoke, placeAskButton, followAutoChange, openCaretMenu, longPress, tap, updateLinkMenu, linkMenuKey, updateSlashMenu, slashMenuKey, openWikiLinkTarget };
   useEffect(() => {
     let frame = 0;
     const changed = () => { window.cancelAnimationFrame(frame); frame = window.requestAnimationFrame(() => handlers.current.notifyPreviewSelection()); };
@@ -1417,6 +1472,9 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
         compartments.history.of(props.onHistory ? [] : history()),
         compartments.editable.of(editableExtensions(mode)),
         compartments.attributes.of(attributeExtensions()),
+        // The keyboard's autocorrect, capitals and double-space period, but not inside code.
+        EditorView.contentAttributes.compute(["selection", "doc"], (current) => typingAidAttributes(typingAids, inCode(current, current.selection.main.head))),
+        EditorView.updateListener.of((update) => proxy.current.followAutoChange(update)),
         drawSelection(),
         markdown({ extensions: [GFM], addKeymap: false }),
         EditorView.lineWrapping,
@@ -2007,6 +2065,11 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
           aria-label="Voice typing here" title={`Voice typing here (hold Space or ${dictationShortcutLabel()})`}
           onMouseDown={(event) => event.preventDefault()} onClick={talkHere}><MicIcon size={13} /></button>}
       </div>}
+    {autoChange && editorFocused && mode !== "reading" && <button type="button" className="live-document-autocorrect" style={{ top: autoChange.top, left: autoChange.left }}
+        aria-label={`Undo autocorrect: change “${autoChange.replacement.trim() || autoChange.replacement}” back to ${autoChangeLabel(autoChange)}`}
+        onPointerDown={(event) => event.preventDefault()} onMouseDown={(event) => event.preventDefault()} onClick={revertAutoChange}>
+        <span aria-hidden="true">↶</span> {autoChangeLabel(autoChange)}
+      </button>}
     {linkMenu && editorFocused && mode !== "reading" && <WikiLinkMenu menu={linkMenu}
       onHover={(index) => { const current = linkMenuRef.current; if (current) setLinkMenu({ ...current, index }); }}
       onPick={(item) => { const view = viewRef.current; if (view) pickLink(view, item); }}

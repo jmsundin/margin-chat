@@ -1,4 +1,5 @@
 import "../lib/dictationEditors";
+import { phoneTypingAids, typingAidAttributes } from "../lib/typingAids";
 import {
   Annotation,
   Compartment,
@@ -412,6 +413,8 @@ export default function MarkdownNoteEditor({
           "aria-label": ariaLabel,
           "aria-multiline": "true",
           spellcheck: "true",
+          // The phone keyboard's autocorrect, capitals and double-space period, like Notes.
+          ...typingAidAttributes(phoneTypingAids(), false),
         }),
         editorPlaceholder(placeholder),
         previewCompartment.of(livePreviewExtension),

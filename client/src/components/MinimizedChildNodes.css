@@ -1,7 +1,7 @@
 /* Minimized children beside their document: a column of map nodes, joined to their passages and to each other by connector curves. */
 .conversation-tree-expanded.has-minimized-child-nodes { flex-direction: row; position: relative; }
 .conversation-tree-expanded.has-minimized-child-nodes > .chat-panel { flex: 1 1 auto; min-width: 0; }
-.conversation-tree-expanded.has-minimized-child-nodes > .panel-resize-handle:not(.is-left-edge) { right: var(--minimized-child-nodes-width); }
+.conversation-tree-expanded.has-minimized-child-nodes > .panel-resize-handle:not(.is-left-edge) { right: calc(var(--minimized-child-nodes-width) - 8px); }
 
 .minimized-child-nodes { flex: 0 0 var(--minimized-child-nodes-width); width: var(--minimized-child-nodes-width); min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
 .minimized-child-nodes > ol { padding: 64px 8px 24px var(--minimized-leading-gap); }

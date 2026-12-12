@@ -1187,6 +1187,8 @@ function WorkspaceAppContent({
     maxWidth: number;
     pointerId: number;
     handle: HTMLDivElement;
+    /** The window width when the drag began: only a change of width (not a toolbar sliding away) cancels it. */
+    windowWidth: number;
     previousCursor: string;
     previousUserSelect: string;
   } | null>(null);
@@ -2306,6 +2308,7 @@ function WorkspaceAppContent({
       if (!completed) restorePanelWidthOverride(resizeState);
       setIsResizingChatPanel(false);
       setResizingChatPanelConversationId(null);
+      resizeState.handle.classList.remove("is-dragging");
       if (resizeState.handle.hasPointerCapture?.(resizeState.pointerId)) resizeState.handle.releasePointerCapture(resizeState.pointerId);
       document.body.style.cursor = resizeState.previousCursor;
       document.body.style.userSelect = resizeState.previousUserSelect;
@@ -2338,6 +2341,13 @@ function WorkspaceAppContent({
       }));
     }
 
+    // A phone or tablet browser resizes the window as its toolbars slide away mid-drag; only a real change of width
+    // (the window itself being resized) cancels the drag.
+    function stopWhenWindowWidthChanges() {
+      const resizeState = panelResizeStateRef.current;
+      if (resizeState && Math.abs(window.innerWidth - resizeState.windowWidth) > 1) stopChatPanelResize();
+    }
+
     function cancelWithEscape(event: KeyboardEvent) {
       if (event.key !== "Escape" || !panelResizeStateRef.current) return;
       event.preventDefault();
@@ -2349,7 +2359,7 @@ function WorkspaceAppContent({
     window.addEventListener("pointercancel", stopChatPanelResize);
     window.addEventListener("lostpointercapture", stopChatPanelResize);
     window.addEventListener("blur", stopChatPanelResize);
-    window.addEventListener("resize", stopChatPanelResize);
+    window.addEventListener("resize", stopWhenWindowWidthChanges);
     window.addEventListener("keydown", cancelWithEscape);
 
     return () => {
@@ -2358,11 +2368,12 @@ function WorkspaceAppContent({
       window.removeEventListener("pointercancel", stopChatPanelResize);
       window.removeEventListener("lostpointercapture", stopChatPanelResize);
       window.removeEventListener("blur", stopChatPanelResize);
-      window.removeEventListener("resize", stopChatPanelResize);
+      window.removeEventListener("resize", stopWhenWindowWidthChanges);
       window.removeEventListener("keydown", cancelWithEscape);
       const resizing = panelResizeStateRef.current;
       if (resizing) {
         panelResizeStateRef.current = null;
+        resizing.handle.classList.remove("is-dragging");
         if (resizing.handle.hasPointerCapture?.(resizing.pointerId)) resizing.handle.releasePointerCapture(resizing.pointerId);
         document.body.style.cursor = resizing.previousCursor;
         document.body.style.userSelect = resizing.previousUserSelect;
@@ -2380,6 +2391,7 @@ function WorkspaceAppContent({
     restorePanelWidthOverride(resizing);
     setIsResizingChatPanel(false);
     setResizingChatPanelConversationId(null);
+    resizing.handle.classList.remove("is-dragging");
     if (resizing.handle.hasPointerCapture?.(resizing.pointerId)) resizing.handle.releasePointerCapture(resizing.pointerId);
     document.body.style.cursor = resizing.previousCursor;
     document.body.style.userSelect = resizing.previousUserSelect;
@@ -3210,9 +3222,11 @@ function WorkspaceAppContent({
       maxWidth: info.maxWidth,
       pointerId: event.pointerId,
       handle: event.currentTarget,
+      windowWidth: window.innerWidth,
       previousCursor: document.body.style.cursor,
       previousUserSelect: document.body.style.userSelect,
     };
+    event.currentTarget.classList.add("is-dragging");
     setIsResizingChatPanel(true);
     setResizingChatPanelConversationId(conversationId);
     document.body.style.setProperty("cursor", "col-resize");
@@ -5666,8 +5680,16 @@ function WorkspaceAppContent({
   /** Without a mode, focus the result as search always has; with one, follow Expand here / Open beside. */
   function openSearchConversation(conversationId: string, mode?: VaultSearchOpenMode) {
     if (!mode || mainViewMode !== "chat") handleSelectConversation(conversationId, { nextViewMode: "chat" });
-    else if (mode === "beside") handleOpenDocumentBeside(conversationId);
+    else if (mode === "beside") openSearchResultBeside(conversationId);
     else handleExpandDocumentHere(conversationId);
+  }
+
+  /** Open beside from search: a result from another family joins as a guest beside the document being read, as a [[link]] does,
+   * instead of swapping the whole strip over to its own family. */
+  function openSearchResultBeside(conversationId: string) {
+    // A guest is shown after a document of the scrolling strip, so a pinned pane or a guest hands over to the strip's document.
+    const anchorId = familyScrollingDocuments.some((document) => document.id === activeConversation.id) ? activeConversation.id : workspaceFocusId;
+    openLinkedDocumentBeside(anchorId, conversationId);
   }
 
   function handleOpenSearchSource(source: SearchEvidenceRef, mode?: VaultSearchOpenMode) {
@@ -5689,6 +5711,15 @@ function WorkspaceAppContent({
   function handleOpenVaultSearchDocument(hit: VaultSearchDocumentHit, mode: VaultSearchOpenMode) {
     const target = hit.target;
     if (target.kind === "cloud") {
+      if (mode === "beside" && mainViewMode === "chat") {
+        // Still in the cloud: download it without showing it, then open it beside, as a [[link]] to a cloud document does.
+        const sourceId = activeConversation.id;
+        void vault.openCloudDocument(target.path, { focus: false }).then((id) => {
+          handleCloseSearch();
+          if (id) setPendingWikiLinkOpen({ sourceId, id });
+        }).catch(() => undefined);
+        return;
+      }
       // Still in the cloud: download it, then show it, as the cloud list does.
       void vault.openCloudDocument(target.path).then(() => {
         handleCloseSearch();
@@ -5703,6 +5734,15 @@ function WorkspaceAppContent({
 
   function handleOpenVaultSearchPassage(hit: VaultSearchPassageHit, mode: VaultSearchOpenMode) {
     if (hit.cloudPath && !state.conversations[hit.conversationId]) {
+      if (mode === "beside" && mainViewMode === "chat") {
+        const sourceId = activeConversation.id;
+        void vault.openCloudDocument(hit.cloudPath, { focus: false }).then((id) => {
+          handleCloseSearch();
+          if (id) setPendingWikiLinkOpen({ sourceId, id });
+          setSearchSourceRequest((current) => ({ source: hit.evidence, sequence: (current?.sequence ?? 0) + 1 }));
+        }).catch(() => undefined);
+        return;
+      }
       // Still in the cloud: download it, then show the passage.
       void vault.openCloudDocument(hit.cloudPath).then(() => {
         handleCloseSearch();
@@ -7667,9 +7707,7 @@ function WorkspaceAppContent({
           role="separator"
           tabIndex={0}
           title={`Drag the ${edge} edge to resize ${conversation.title}. Double-click to reset this document.`}
-        >
-          <span className="panel-resize-handle-grip" />
-        </div>)}
+        />)}
         {marginSpace > 0 && maximizedDocument?.id !== conversation.id ? <div
           data-resize-edge="margin"
           aria-label={`Resize ${conversation.title} page against its margin`}

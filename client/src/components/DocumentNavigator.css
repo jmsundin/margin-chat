@@ -51,7 +51,8 @@
 .document-sheet-handle.is-page { margin-left: 0; width: 10px; }
 .document-sheet-handle.is-page::after { opacity: .45; height: 36px; }
 .document-sheet-handle:hover::after, .document-sheet-handle.is-dragging::after, .document-sheet-handle:focus-visible::after { background: var(--accent); opacity: 1; }
-.document-sheet-handle.is-left:hover::after, .document-sheet-handle.is-left.is-dragging::after { height: 72px; }
+/* Pointing anywhere on the edge lights the whole edge: all of it can be dragged, not just the grip. */
+.document-sheet-handle.is-left:hover::after, .document-sheet-handle.is-left.is-dragging::after { height: 100%; width: 2px; }
 .document-workspace-with-search.is-sheet-docked.is-sheet-edge-left > :last-child { border-left: 1px solid var(--line-strong); box-shadow: -10px 0 24px -18px #0004; }
 
 /* Put away: the document keeps its place and state, out of sight; the header's Document button or Esc brings it back. */
