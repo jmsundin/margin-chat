@@ -11,7 +11,7 @@ export interface TourStep {
 
 export const DESKTOP_TOUR: TourStep[] = [
   { targets: [".live-document-editor"], title: "This is your document",
-    body: "Write anything here, or press Space on an empty line to ask AI. The “Try it” list on this page ticks itself off as you go." },
+    body: "Write anything here, or type / for commands like /ai to ask AI. The “Try it” list on this page ticks itself off as you go." },
   { targets: [".live-document-editor .message-anchor", ".document-margin"], title: "Select text to work with it",
     body: "Select any words for Highlight, Note, Link and ✦ Ask AI. A note stays beside the passage; click its dot to open it next to the page." },
   { targets: [".thread-sidebar"], title: "Your vault",

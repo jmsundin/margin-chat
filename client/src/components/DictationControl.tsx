@@ -488,7 +488,7 @@ export default function DictationControl({ userId, segmentMs }: { userId?: strin
         event.stopPropagation();
         hold.repeats += 1;
         if (hold.started || hold.repeats < HOLD_SPACE_REPEATS) return;
-        // Focus may have moved since the press, such as into the Ask AI box a Space on an empty line opens.
+        // Focus may have moved since the press, such as into the Ask AI box /ai opens.
         const target = findDictationTarget(document.activeElement);
         if (!target) { spaceHoldRef.current = null; return; }
         if (target === hold.target) removeSpaceBeforeCursor(target);

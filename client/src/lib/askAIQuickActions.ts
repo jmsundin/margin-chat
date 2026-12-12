@@ -55,6 +55,12 @@ export function askAIQuickActions({ title, contents, quote }: AskAIQuickActionCo
   ];
 }
 
+/** One quick ask by id, whatever the page holds: the `/` menu offers them on any page. */
+export function askAIQuickAction(id: Exclude<AskAIQuickActionId, "related" | "rewrite">, context: AskAIQuickActionContext): AskAIQuickAction {
+  const all = [...askAIQuickActions({ ...context, quote: undefined, contents: [] }), ...askAIQuickActions({ ...context, quote: undefined, contents: ["x ".repeat(EMPTY_DOCUMENT_MAX_WORDS + 50)] })];
+  return all.find((action) => action.id === id)!;
+}
+
 /** What Find related searches for: the selected passage, else the title. */
 export function relatedNotesQuery({ title, quote }: Pick<AskAIQuickActionContext, "title" | "quote">) {
   return (quote?.trim() ? quote : title ?? "").replace(/\s+/g, " ").trim().slice(0, 200);
