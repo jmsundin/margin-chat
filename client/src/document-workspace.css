@@ -13,6 +13,9 @@
 .document-dock-boundary { flex: 0 0 12px; display: grid; place-items: center; cursor: col-resize; touch-action: none; outline-offset: -2px; }
 .document-dock-boundary > span { width: 3px; height: 34px; border-radius: 3px; background: var(--line-strong); }
 .document-dock-boundary:hover > span, .document-dock-boundary:focus-visible > span { background: var(--accent); }
+.document-dock-boundary > span { transition: height .15s, width .15s; }
+.dock-position-left > .document-dock-boundary:hover > span, .dock-position-right > .document-dock-boundary:hover > span { height: 100%; width: 2px; }
+.dock-position-top > .document-dock-boundary:hover > span, .dock-position-bottom > .document-dock-boundary:hover > span { width: 100%; height: 2px; }
 .document-dock-boundary:focus-visible { outline: 2px solid var(--accent); }
 .dock-position-top > .document-dock-boundary, .dock-position-bottom > .document-dock-boundary { cursor: row-resize; }
 .dock-position-top > .document-dock-boundary > span, .dock-position-bottom > .document-dock-boundary > span { width: 34px; height: 3px; }
