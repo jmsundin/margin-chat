@@ -101,7 +101,7 @@
 /* Your words in the page's sans, the AI's in its serif ink. */
 .document-margin.is-marks .document-margin-mark-note .live-document-host .live-document-block[data-authorship="ai"] {
   font-family: var(--paper-serif, Georgia, serif); font-size: 16px; line-height: 1.5; color: var(--ink); background: none; }
-/* With room beside the page, the bubble grows into its note, where it was. */
+/* The bubble grows into its note, where it was, inside the margin (which widens if it must). */
 .document-margin-mark-note.is-right { top: -6px; left: -2px; right: auto; }
 .document-margin-mark-note > .margin-document-family { min-width: 0; }
 

@@ -42,6 +42,8 @@ interface Props {
   marks?: boolean;
   /** The width of an opened note in marks mode. */
   noteWidth?: number;
+  /** Marks only: how much wider the margin is while its open note needs the room, so the page can give it up. */
+  onWidenChange?: (extra: number) => void;
 }
 
 /** `left` is the note's x from the margin's left edge; set only for a note moved to the left of the text. */
@@ -57,6 +59,10 @@ const FOLDED_GAP = 2;
 export const DOCUMENT_MARGIN_GUTTER = 22;
 /** The margin's width in bubbles mode: room for a short bubble with the first words of each note. */
 export const DOCUMENT_MARKS_WIDTH = 136;
+/** An open note never squeezes its page narrower than this to fit in the margin. */
+const PAGE_MIN_WIDTH = 360;
+/** Breathing room kept right of an open note, before the window's edge. */
+const NOTE_RIGHT_SLACK = 8;
 /**
  * On a phone the margin takes no room: a note on a passage is that passage, underlined, and a tap on it
  * opens the note; a note about the whole page is a tab tucked part-way off the screen's edge showing the
@@ -199,6 +205,16 @@ function scrollsInside(target: EventTarget | null, stop: Element, deltaY: number
 }
 
 /**
+ * How an open bubble note fits in the margin: `room` is the space from the margin's left edge to
+ * the window (or the next document), `page` the page's width before widening. The margin widens
+ * by `widen` (taken from the page, which keeps at least PAGE_MIN_WIDTH) and the note is `width` wide.
+ */
+export function openNoteFit(room: number, page: number, noteWidth: number) {
+  const widen = Math.min(Math.max(0, page - PAGE_MIN_WIDTH), Math.max(0, Math.ceil(noteWidth + NOTE_RIGHT_SLACK - room)));
+  return { widen, width: Math.max(0, Math.min(noteWidth, room + widen - NOTE_RIGHT_SLACK)) };
+}
+
+/**
  * Whether a tap leaves the open note open: taps inside the margin, in a menu or dialog the note
  * opened, on the phone's keyboard button and writing bar (which a note needs to be typed in), and in
  * the phone's Ask AI prompt, which opens over the keyboard outside the note.
@@ -247,7 +263,7 @@ function useNoteSheet(marks: boolean) {
  * scrolls with the text; notes about the whole document come first, at the top. When notes
  * would overlap, later ones move down and a line keeps them tied to their passage.
  */
-export default function DocumentMargin({ bodyRef, documentId, label, items, width, activeId, onHeightChange, marks = false, noteWidth = 280 }: Props) {
+export default function DocumentMargin({ bodyRef, documentId, label, items, width, activeId, onHeightChange, marks = false, noteWidth = 280, onWidenChange }: Props) {
   const asideRef = useRef<HTMLElement>(null);
   const trackRef = useRef<HTMLDivElement>(null);
   const itemRefs = useRef<Record<string, HTMLElement | null>>({});
@@ -501,14 +517,29 @@ export default function DocumentMargin({ bodyRef, documentId, label, items, widt
     setOpenId(id);
   };
 
-  // A bubble's note opens out to the right, over the bubble, when there's room beside the page;
-  // otherwise it opens over the page's edge to the left.
-  const [openRight, setOpenRight] = useState(true);
+  // A bubble's note opens in the margin, out to the right over the bubble, never over the page.
+  // When the room right of the margin is too narrow for it, the margin itself widens (the page
+  // gives up that much width while the note is open), down to a page no narrower than PAGE_MIN_WIDTH.
+  const [widenBy, setWidenBy] = useState(0);
+  const widenRef = useRef(0);
+  const [openNoteWidth, setOpenNoteWidth] = useState(noteWidth);
   useLayoutEffect(() => {
     const aside = asideRef.current;
-    if (!marks || !openId || !aside) return;
-    setOpenRight(freeRoomRight(aside, 8) + aside.offsetWidth >= noteWidth);
-  }, [marks, openId, noteWidth, width]);
+    if (!marks || !openId || sheet || !aside) { widenRef.current = 0; setWidenBy(0); setOpenNoteWidth(noteWidth); return; }
+    const measure = () => {
+      const current = widenRef.current;
+      // Room from the margin's left edge to the window (or the next document), as if not widened.
+      const room = freeRoomRight(aside, 8) + aside.offsetWidth - current;
+      const fit = openNoteFit(room, (bodyRef.current?.clientWidth ?? 0) + current, noteWidth);
+      widenRef.current = fit.widen;
+      setWidenBy(fit.widen);
+      setOpenNoteWidth(fit.width);
+    };
+    measure();
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, [marks, openId, sheet, noteWidth, width]);
+  useEffect(() => { onWidenChange?.(widenBy); }, [widenBy]);
   // Marks mode: a note chosen elsewhere (Children menu, search, a new question) opens from its dot.
   useEffect(() => { if (marks && activeId && items.some((item) => item.id === activeId)) setOpenId(activeId); }, [marks, activeId, itemKey]);
   useEffect(() => { if (!marks) setOpenId(null); }, [marks]);
@@ -589,7 +620,7 @@ export default function DocumentMargin({ bodyRef, documentId, label, items, widt
   }, [activeId, placements]);
 
   if (marks) return <aside className={`document-margin is-marks${sheet ? " is-phone" : ""}${tabsOut ? " has-tabs-out" : ""}`} ref={asideRef} aria-label={label} data-margin-notes-for={documentId}
-    style={{ width, flexBasis: width, ...(tabPeek !== null ? { "--tab-peek": `${tabPeek}px` } : {}) } as CSSProperties}
+    style={{ width: width + widenBy, flexBasis: width + widenBy, ...(tabPeek !== null ? { "--tab-peek": `${tabPeek}px` } : {}) } as CSSProperties}
     onPointerDownCapture={() => { pointerInside.current = Date.now(); }}
     onWheel={(event) => {
       const body = bodyRef.current;
@@ -645,7 +676,7 @@ export default function DocumentMargin({ bodyRef, documentId, label, items, widt
             <NoteHead item={item} />
             <div className="note-sheet-body"><MobileKeyboardDirect>{item.node}</MobileKeyboardDirect></div>
           </div></>, asideRef.current?.closest(".app-shell") ?? document.body) : null}
-          {open && !sheet ? <div className={`document-margin-mark-note${openRight ? " is-right" : ""}`} data-margin-note-id={item.id} data-mobile-keyboard-direct style={{ width: noteWidth }}
+          {open && !sheet ? <div className="document-margin-mark-note is-right" data-margin-note-id={item.id} data-mobile-keyboard-direct style={{ width: openNoteWidth }}
             onPointerEnter={() => setHoverId(item.id)} onPointerLeave={() => setHoverId((current) => current === item.id ? null : current)}>
             <NoteHead item={item} />
             <MobileKeyboardDirect>{item.node}</MobileKeyboardDirect>
