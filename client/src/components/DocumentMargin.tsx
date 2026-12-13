@@ -27,6 +27,11 @@ export interface DocumentMarginItem {
   title?: string;
   /** When the note was started, shown under its name while it's open. */
   createdAt?: string;
+  /**
+   * Notes on notes: the notes under the one open on top, from the margin's own note down. Each shows as
+   * a strip above the open note; clicking one steps back to it. `title`, `createdAt` and `node` are the top note's.
+   */
+  stack?: { id: string; label: string; onOpen: () => void }[];
 }
 
 interface Props {
@@ -119,6 +124,17 @@ function NoteHead({ item }: { item: DocumentMarginItem }) {
   return <div className="document-margin-note-head">
     <span className={`document-margin-note-title${title ? "" : " is-unnamed"}`}>{title || (item.pending ? "Thinking…" : "New note")}</span>
     <span className="document-margin-note-time">{[item.anchored ? "" : "About this document", time].filter(Boolean).join(" · ")}</span>
+  </div>;
+}
+
+/** The notes under the open one, as strips stacked above it, each a step back. */
+function NoteStackStrips({ item }: { item: DocumentMarginItem }) {
+  if (!item.stack?.length) return null;
+  return <div className="note-stack-strips" role="navigation" aria-label="Notes under this one">
+    {item.stack.map((layer, index) => <button key={layer.id} type="button" className="note-stack-strip"
+      style={{ marginInline: `${index * 4}px` }} title={`Back to: ${layer.label}`} aria-label={`Back to note: ${layer.label}`} onClick={layer.onOpen}>
+      <span className="note-stack-strip-text">{layer.label}</span>
+    </button>)}
   </div>;
 }
 
@@ -543,10 +559,17 @@ export default function DocumentMargin({ bodyRef, documentId, label, items, widt
   // Marks mode: a note chosen elsewhere (Children menu, search, a new question) opens from its dot.
   useEffect(() => { if (marks && activeId && items.some((item) => item.id === activeId)) setOpenId(activeId); }, [marks, activeId, itemKey]);
   useEffect(() => { if (!marks) setOpenId(null); }, [marks]);
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
   useEffect(() => {
     if (!marks || !openId) return;
     const close = (event: PointerEvent) => { if (!keepsNoteOpen(asideRef.current, event.target)) setOpenId(null); };
-    const escape = (event: KeyboardEvent) => { if (event.key === "Escape" && (asideRef.current?.contains(document.activeElement) || sheetRef.current?.contains(document.activeElement))) setOpenId(null); };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || !(asideRef.current?.contains(document.activeElement) || sheetRef.current?.contains(document.activeElement))) return;
+      // Over a stack of notes on notes, Esc steps back one note; on the margin's own note, it closes it.
+      const stack = itemsRef.current.find((item) => item.id === openId)?.stack;
+      if (stack?.length) stack[stack.length - 1].onOpen(); else setOpenId(null);
+    };
     document.addEventListener("pointerdown", close, true);
     document.addEventListener("keydown", escape);
     return () => { document.removeEventListener("pointerdown", close, true); document.removeEventListener("keydown", escape); };
@@ -673,11 +696,13 @@ export default function DocumentMargin({ bodyRef, documentId, label, items, widt
               </button>
             </div>}
             {sheetFull && !sideSheet ? <button type="button" className="note-sheet-back" onClick={() => setOpenId(null)}>‹ {label.replace(/^Notes for /, "")}</button> : null}
+            <NoteStackStrips item={item} />
             <NoteHead item={item} />
             <div className="note-sheet-body"><MobileKeyboardDirect>{item.node}</MobileKeyboardDirect></div>
           </div></>, asideRef.current?.closest(".app-shell") ?? document.body) : null}
           {open && !sheet ? <div className="document-margin-mark-note is-right" data-margin-note-id={item.id} data-mobile-keyboard-direct style={{ width: openNoteWidth }}
             onPointerEnter={() => setHoverId(item.id)} onPointerLeave={() => setHoverId((current) => current === item.id ? null : current)}>
+            <NoteStackStrips item={item} />
             <NoteHead item={item} />
             <MobileKeyboardDirect>{item.node}</MobileKeyboardDirect>
           </div> : null}
@@ -741,6 +766,7 @@ export default function DocumentMargin({ bodyRef, documentId, label, items, widt
             <OpenBesideIcon size={14} />
           </button> : null}
           {/* A folded note stays mounted (CSS hides it), so it opens at once with its editor as it was. */}
+          {folded ? null : <NoteStackStrips item={item} />}
           {item.node}
         </div>;
       })}
