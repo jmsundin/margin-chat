@@ -132,7 +132,7 @@ function NoteStackStrips({ item }: { item: DocumentMarginItem }) {
   if (!item.stack?.length) return null;
   return <div className="note-stack-strips" role="navigation" aria-label="Notes under this one">
     {item.stack.map((layer, index) => <button key={layer.id} type="button" className="note-stack-strip"
-      style={{ marginInline: `${index * 4}px` }} title={`Back to: ${layer.label}`} aria-label={`Back to note: ${layer.label}`} onClick={layer.onOpen}>
+      style={{ paddingLeft: `${10 + index * 8}px` }} title={`Back to: ${layer.label}`} aria-label={`Back to note: ${layer.label}`} onClick={layer.onOpen}>
       <span className="note-stack-strip-text">{layer.label}</span>
     </button>)}
   </div>;
