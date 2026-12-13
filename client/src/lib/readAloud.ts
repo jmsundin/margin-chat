@@ -6,7 +6,13 @@ import { readerParagraphs } from "./languageReader";
  * speed). Not translation and not Language learning: the page is read in the language it is written in.
  * Sentences are what the voices read, so skipping by seconds moves by sentences whose length is estimated.
  */
-export interface ReadAloudSentence { index: number; text: string; heading: boolean; blockId: string }
+export interface ReadAloudSentence {
+  index: number; text: string; heading: boolean; blockId: string;
+  /** Which paragraph (heading, paragraph or list item) it is in, counted from 0. */
+  paragraph: number;
+  /** Which section it is in: 0 before the first heading, then one more at each heading. */
+  section: number;
+}
 
 /** A page's front matter (`---` … `---` at the very top) is settings, not something to read. */
 function withoutFrontMatter(content: string): string {
@@ -17,10 +23,12 @@ function withoutFrontMatter(content: string): string {
 /** The sentences to read, in order: headings, paragraphs and list items; code, tables, pictures and embeds are left out. */
 export function readAloudSentences(blocks: ReadonlyArray<{ id: string; content: string }>, language?: string): ReadAloudSentence[] {
   const cleaned = blocks.map((block, index) => index === 0 ? { ...block, content: withoutFrontMatter(block.content) } : block);
-  let index = 0;
-  return readerParagraphs(cleaned, language).flatMap((paragraph) => paragraph.sentences
-    .filter((sentence) => /[\p{L}\p{N}]/u.test(sentence.text))
-    .map((sentence) => ({ index: index++, text: sentence.text, heading: paragraph.heading > 0, blockId: paragraph.blockId })));
+  let index = 0, section = 0;
+  return readerParagraphs(cleaned, language).flatMap((paragraph, number) => {
+    const sentences = paragraph.sentences.filter((sentence) => /[\p{L}\p{N}]/u.test(sentence.text));
+    if (paragraph.heading > 0 && sentences.length && index > 0) section += 1;
+    return sentences.map((sentence) => ({ index: index++, text: sentence.text, heading: paragraph.heading > 0, blockId: paragraph.blockId, paragraph: number, section }));
+  });
 }
 
 /** About how long a voice takes over a sentence at normal speed: ~15 characters a second, and a pause after headings. */
@@ -69,6 +77,94 @@ export function formatClock(seconds: number): string {
 }
 
 export const READ_ALOUD_SPEEDS = [0.75, 1, 1.25, 1.5, 1.75, 2] as const;
+export const MIN_SPEED = 0.5, MAX_SPEED = 3;
+
+/**
+ * Where the previous or next paragraph or section starts. Going back from the middle of one returns to
+ * its start first, as a music player's back button does; from its first sentence it goes to the one before.
+ */
+export function jumpTarget(sentences: ReadonlyArray<{ paragraph: number; section: number }>, at: number, unit: "paragraph" | "section", direction: -1 | 1): number {
+  const current = sentences[at];
+  if (!current) return 0;
+  const key = (index: number) => sentences[index][unit];
+  if (direction > 0) {
+    for (let index = at + 1; index < sentences.length; index++) if (key(index) !== current[unit]) return index;
+    return at;
+  }
+  let start = at;
+  while (start > 0 && key(start - 1) === current[unit]) start -= 1;
+  if (start < at) return start;
+  if (start === 0) return 0;
+  let previous = start - 1;
+  while (previous > 0 && key(previous - 1) === key(start - 1)) previous -= 1;
+  return previous;
+}
+
+export interface VoiceChoice { id: string; name: string; detail: string }
+
+/**
+ * Natural voices offered per language (Azure neural voices), the first being the default the server
+ * uses. Languages not listed read with the server's one voice for them, or the device's voices.
+ */
+export const NATURAL_VOICES: Readonly<Record<string, readonly VoiceChoice[]>> = {
+  en: [
+    { id: "en-US-JennyNeural", name: "Jenny", detail: "American, female" }, { id: "en-US-GuyNeural", name: "Guy", detail: "American, male" },
+    { id: "en-US-AriaNeural", name: "Aria", detail: "American, female" }, { id: "en-US-DavisNeural", name: "Davis", detail: "American, male" },
+    { id: "en-GB-SoniaNeural", name: "Sonia", detail: "British, female" }, { id: "en-GB-RyanNeural", name: "Ryan", detail: "British, male" },
+    { id: "en-AU-NatashaNeural", name: "Natasha", detail: "Australian, female" }, { id: "en-AU-WilliamNeural", name: "William", detail: "Australian, male" },
+  ],
+  es: [
+    { id: "es-ES-ElviraNeural", name: "Elvira", detail: "Spain, female" }, { id: "es-ES-AlvaroNeural", name: "Álvaro", detail: "Spain, male" },
+    { id: "es-MX-DaliaNeural", name: "Dalia", detail: "Mexico, female" }, { id: "es-MX-JorgeNeural", name: "Jorge", detail: "Mexico, male" },
+  ],
+  fr: [
+    { id: "fr-FR-DeniseNeural", name: "Denise", detail: "France, female" }, { id: "fr-FR-HenriNeural", name: "Henri", detail: "France, male" },
+    { id: "fr-CA-SylvieNeural", name: "Sylvie", detail: "Canada, female" }, { id: "fr-CA-JeanNeural", name: "Jean", detail: "Canada, male" },
+  ],
+  de: [{ id: "de-DE-KatjaNeural", name: "Katja", detail: "female" }, { id: "de-DE-ConradNeural", name: "Conrad", detail: "male" }],
+  it: [{ id: "it-IT-ElsaNeural", name: "Elsa", detail: "female" }, { id: "it-IT-DiegoNeural", name: "Diego", detail: "male" }, { id: "it-IT-IsabellaNeural", name: "Isabella", detail: "female" }],
+  pt: [
+    { id: "pt-BR-FranciscaNeural", name: "Francisca", detail: "Brazil, female" }, { id: "pt-BR-AntonioNeural", name: "Antônio", detail: "Brazil, male" },
+    { id: "pt-PT-RaquelNeural", name: "Raquel", detail: "Portugal, female" }, { id: "pt-PT-DuarteNeural", name: "Duarte", detail: "Portugal, male" },
+  ],
+  nl: [{ id: "nl-NL-ColetteNeural", name: "Colette", detail: "female" }, { id: "nl-NL-MaartenNeural", name: "Maarten", detail: "male" }],
+  ru: [{ id: "ru-RU-SvetlanaNeural", name: "Svetlana", detail: "female" }, { id: "ru-RU-DmitryNeural", name: "Dmitry", detail: "male" }],
+  ja: [{ id: "ja-JP-NanamiNeural", name: "Nanami", detail: "female" }, { id: "ja-JP-KeitaNeural", name: "Keita", detail: "male" }],
+  zh: [{ id: "zh-CN-XiaoxiaoNeural", name: "Xiaoxiao", detail: "Mandarin, female" }, { id: "zh-CN-YunxiNeural", name: "Yunxi", detail: "Mandarin, male" }],
+  ko: [{ id: "ko-KR-SunHiNeural", name: "Sun-Hi", detail: "female" }, { id: "ko-KR-InJoonNeural", name: "InJoon", detail: "male" }],
+};
+
+export const naturalVoicesFor = (language: string) => NATURAL_VOICES[language.split("-")[0].toLowerCase()] ?? [];
+
+/**
+ * A picked voice: "natural:<Azure voice>" or "device:<voice URI>"; "" is the default (natural when
+ * the server has voices, else the device's). Kept per language, since a voice speaks one language.
+ */
+export type VoicePick = string;
+const VOICES_KEY = "margin-chat:read-aloud-voices";
+const FOLLOW_KEY = "margin-chat:read-aloud-follow";
+
+export function loadVoicePick(language: string): VoicePick {
+  try { const value = JSON.parse(localStorage.getItem(VOICES_KEY) ?? "{}")?.[language.split("-")[0].toLowerCase()]; return typeof value === "string" ? value : ""; } catch { return ""; }
+}
+
+export function saveVoicePick(language: string, pick: VoicePick) {
+  try {
+    const picks = JSON.parse(localStorage.getItem(VOICES_KEY) ?? "{}") as Record<string, string>;
+    const key = language.split("-")[0].toLowerCase();
+    if (pick) picks[key] = pick; else delete picks[key];
+    localStorage.setItem(VOICES_KEY, JSON.stringify(picks));
+  } catch { /* Kept until reload. */ }
+}
+
+/** Whether the sentence being read is marked on the page and the page follows the voice. On unless turned off. */
+export function loadFollowAlong(): boolean {
+  try { return localStorage.getItem(FOLLOW_KEY) !== "off"; } catch { return true; }
+}
+
+export function saveFollowAlong(on: boolean) {
+  try { if (on) localStorage.removeItem(FOLLOW_KEY); else localStorage.setItem(FOLLOW_KEY, "off"); } catch { /* Kept until reload. */ }
+}
 
 const PLACES_KEY = "margin-chat:read-aloud-places";
 const SPEED_KEY = "margin-chat:read-aloud-speed";
@@ -89,7 +185,7 @@ export function saveReadAloudPlace(documentId: string, sentence: number) {
 }
 
 export function loadReadAloudSpeed(): number {
-  try { const value = Number(localStorage.getItem(SPEED_KEY)); return (READ_ALOUD_SPEEDS as readonly number[]).includes(value) ? value : 1; } catch { return 1; }
+  try { const value = Number(localStorage.getItem(SPEED_KEY)); return Number.isFinite(value) && value >= MIN_SPEED && value <= MAX_SPEED ? value : 1; } catch { return 1; }
 }
 
 export function saveReadAloudSpeed(speed: number) {

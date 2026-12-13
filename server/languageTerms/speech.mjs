@@ -26,6 +26,15 @@ export function speechVoice(language) {
   return SPEECH_VOICES[region ? `${primary.toLowerCase()}-${region.toUpperCase()}` : ""] ?? SPEECH_VOICES[primary.toLowerCase()] ?? null;
 }
 
+/**
+ * A voice the person picked for Read aloud, if it is an Azure neural voice name for the language being
+ * read ("en-GB-RyanNeural" for "en"); null for anything else, so the language's own voice reads.
+ */
+export function pickedSpeechVoice(language, requested) {
+  const match = /^([a-z]{2,3})-[A-Z]{2,4}-[A-Za-z]{2,40}Neural$/u.exec(String(requested ?? ""));
+  return match && match[1] === String(language ?? "").split("-")[0].toLowerCase() ? match[0] : null;
+}
+
 const xml = (text) => text.replace(/[&<>"']/gu, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" })[character]);
 
 /** Text as a voice reads it best: one line, no Markdown marks, no stray spaces before punctuation (they make voices stutter). */
@@ -50,13 +59,13 @@ export function createLanguageSpeechService({ env = process.env, fetchImpl = glo
    * MP3 audio of `text` in `language`. 503 when no voice service is set up, so the page falls back to the device's voice.
    * `own` is the person's own Azure Speech key ({ region, key }): their account, so no daily cap here.
    */
-  async function speak({ userId, text, language, slow = false, own = null }) {
+  async function speak({ userId, text, language, slow = false, own = null, voice: requested = null }) {
     if (!own && !configured()) throw new HttpError(503, "Read-aloud voices aren't set up on this server.");
     const region = own?.region ?? env.AZURE_SPEECH_REGION, key = own?.key ?? env.AZURE_SPEECH_KEY;
     const clean = speechText(text);
     if (!clean) throw new HttpError(400, "There is no text to read aloud.");
     if (clean.length > SPEECH_MAX_CHARACTERS) throw new HttpError(413, `Read aloud at most ${SPEECH_MAX_CHARACTERS} characters at a time.`);
-    const voice = speechVoice(language);
+    const voice = pickedSpeechVoice(language, requested) ?? speechVoice(language);
     if (!voice) throw new HttpError(404, "There is no read-aloud voice for this language yet.");
     const day = Math.floor(now() / 86_400_000);
     const tally = used.get(userId);
