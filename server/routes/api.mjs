@@ -986,7 +986,7 @@ export function createApiHandler({
         const ownSpeech = apiKeyService ? parseAzureSpeechKey((await apiKeyService.getDecryptedKeys(authContext.user.id)).azure_speech) : null;
         const { audio } = await languageSpeech.speak({
           userId: authContext.user.id, text: url.searchParams.get("text") ?? "", language: url.searchParams.get("language") ?? "",
-          slow: url.searchParams.get("slow") === "1", own: ownSpeech,
+          slow: url.searchParams.get("slow") === "1", own: ownSpeech, voice: url.searchParams.get("voice"),
         });
         // The same sentence in the same voice never changes, so each device keeps its copy and pays for it once.
         response.writeHead(200, {

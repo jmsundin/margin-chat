@@ -41,3 +41,28 @@ describe("read aloud", () => {
     expect(formatClock(3725)).toBe("1:02:05");
   });
 });
+
+import { jumpTarget } from "../client/src/lib/readAloud";
+import { pickedSpeechVoice } from "../server/languageTerms/speech.mjs";
+
+describe("read aloud settings", () => {
+  test("paragraph and section jumps", () => {
+    const sentences = readAloudSentences([{ id: "a", content: "# One\n\nA. B.\n\nC.\n\n# Two\n\nD. E." }], "en");
+    expect(sentences.map((s) => `${s.text}:${s.paragraph}:${s.section}`)).toEqual(["One:0:0", "A.:1:0", "B.:1:0", "C.:2:0", "Two:3:1", "D.:4:1", "E.:4:1"]);
+    expect(jumpTarget(sentences, 1, "paragraph", 1)).toBe(3);
+    expect(jumpTarget(sentences, 2, "paragraph", -1)).toBe(1); // middle of a paragraph: back to its start
+    expect(jumpTarget(sentences, 3, "paragraph", -1)).toBe(1); // at a paragraph's start: the one before
+    expect(jumpTarget(sentences, 1, "section", 1)).toBe(4);
+    expect(jumpTarget(sentences, 6, "section", -1)).toBe(4);
+    expect(jumpTarget(sentences, 4, "section", -1)).toBe(0);
+    expect(jumpTarget(sentences, 6, "section", 1)).toBe(6);
+  });
+
+  test("server takes only a neural voice for the language being read", () => {
+    expect(pickedSpeechVoice("en", "en-GB-RyanNeural")).toBe("en-GB-RyanNeural");
+    expect(pickedSpeechVoice("en-US", "en-AU-WilliamNeural")).toBe("en-AU-WilliamNeural");
+    expect(pickedSpeechVoice("fr", "en-GB-RyanNeural")).toBeNull();
+    expect(pickedSpeechVoice("en", "en-GB-Ryan<x>Neural")).toBeNull();
+    expect(pickedSpeechVoice("en", null)).toBeNull();
+  });
+});
