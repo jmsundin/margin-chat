@@ -13,24 +13,60 @@ export function stopSpeaking() { current?.stop(); current = null; }
 
 export const deviceCanSpeak = () => typeof speechSynthesis !== "undefined" && typeof SpeechSynthesisUtterance !== "undefined";
 
-function speakOnDevice(text: string, language: string, slow: boolean, onEnd: () => void): () => void {
-  if (!deviceCanSpeak()) { onEnd(); return () => undefined; }
+/** Reads `text` with the device's own voice at `rate` (1 is normal). Returns a way to stop it. */
+export function speakOnDevice(text: string, language: string, rate: number, onEnd: (failed?: boolean) => void): () => void {
+  if (!deviceCanSpeak()) { onEnd(true); return () => undefined; }
   let done = false;
-  const finish = () => { if (!done) { done = true; onEnd(); } };
+  const finish = (failed = false) => { if (!done) { done = true; onEnd(failed); } };
   try {
     speechSynthesis.cancel();
     const utterance = new SpeechSynthesisUtterance(text);
     utterance.lang = language;
-    utterance.rate = slow ? 0.6 : 0.95;
-    utterance.onend = finish;
-    utterance.onerror = finish;
+    utterance.rate = rate;
+    utterance.onend = () => finish();
+    // Cancelling one sentence to start another is not a failure; a device with no voice is.
+    utterance.onerror = (event) => finish(event.error !== "interrupted" && event.error !== "canceled");
     speechSynthesis.speak(utterance);
-  } catch { finish(); }
+  } catch { finish(true); }
   return () => { done = true; try { speechSynthesis.cancel(); } catch { /* Nothing was speaking. */ } };
 }
 
 /** Whether text is long enough that the neural voice is worth asking for. */
 export const wantsNeuralVoice = (text: string) => text.trim().split(/\s+/u).length >= 3 && text.length <= 1200;
+
+const inflight = new Map<string, Promise<string | null>>();
+
+/** Whether the server's neural voices may still answer; false once it said it has none. */
+export const serverVoicesMayAnswer = () => serverVoices !== false && typeof Audio !== "undefined";
+
+/**
+ * The neural voice reading `text`, as an object URL to play, or null when the device's own voice
+ * must read it instead (no voice service, not signed in, no voice for the language, today's limit used).
+ * Each clip is asked for once and kept, so asking ahead for the next sentence costs nothing later.
+ */
+export function speechClip(text: string, language: string, { slow = false, signal }: { slow?: boolean; signal?: AbortSignal } = {}): Promise<string | null> {
+  const clean = text.replace(/\s+/gu, " ").trim();
+  if (!clean || clean.length > 1200 || !serverVoicesMayAnswer()) return Promise.resolve(null);
+  const key = `${language}|${slow ? 1 : 0}|${clean}`;
+  const saved = clips.get(key);
+  if (saved) return Promise.resolve(saved);
+  const pending = inflight.get(key);
+  if (pending && !signal) return pending;
+  const request = apiFetch(`/api/language-speech?${new URLSearchParams({ language, text: clean, ...(slow ? { slow: "1" } : {}) })}`, { credentials: "same-origin", signal })
+    .then(async (response) => {
+      // No voice service on this server, or not signed in: the device reads from now on.
+      if (response.status === 503 || response.status === 401) serverVoices = false;
+      if (!response.ok) return null;
+      serverVoices = true;
+      const url = URL.createObjectURL(await response.blob());
+      if (clips.size > 200) { const [first, old] = clips.entries().next().value as [string, string]; URL.revokeObjectURL(old); clips.delete(first); }
+      clips.set(key, url);
+      return url;
+    }, () => null)
+    .finally(() => { if (inflight.get(key) === request) inflight.delete(key); });
+  if (!signal) inflight.set(key, request);
+  return request;
+}
 
 /** Reads `text` aloud; whatever was being read stops. Returns a way to stop it. */
 export function speak(text: string, language: string, { slow = false, onEnd = () => undefined }: { slow?: boolean; onEnd?: () => void } = {}): () => void {
@@ -42,7 +78,7 @@ export function speak(text: string, language: string, { slow = false, onEnd = ()
   const handle = { stop: () => { stopped = true; stopInner(); } };
   current = handle;
   const ended = () => { if (current === handle) current = null; if (!stopped) onEnd(); };
-  const device = () => { if (!stopped) stopInner = speakOnDevice(clean, language, slow, ended); };
+  const device = () => { if (!stopped) stopInner = speakOnDevice(clean, language, slow ? 0.6 : 0.95, () => ended()); };
   if (serverVoices === false || !wantsNeuralVoice(clean) || typeof Audio === "undefined") { device(); return handle.stop; }
   const key = `${language}|${slow ? 1 : 0}|${clean}`;
   const play = (url: string) => {
@@ -57,16 +93,9 @@ export function speak(text: string, language: string, { slow = false, onEnd = ()
   if (saved) { play(saved); return handle.stop; }
   const controller = new AbortController();
   stopInner = () => controller.abort();
-  apiFetch(`/api/language-speech?${new URLSearchParams({ language, text: clean, ...(slow ? { slow: "1" } : {}) })}`, { credentials: "same-origin", signal: controller.signal })
-    .then(async (response) => {
-      // No voice service on this server, or not signed in: the device reads from now on.
-      if (response.status === 503 || response.status === 401 || response.status === 404) serverVoices = response.status === 404 ? serverVoices : false;
-      if (!response.ok) { device(); return; }
-      serverVoices = true;
-      const url = URL.createObjectURL(await response.blob());
-      if (clips.size > 200) { const [first, old] = clips.entries().next().value as [string, string]; URL.revokeObjectURL(old); clips.delete(first); }
-      clips.set(key, url);
-      play(url);
-    }, () => { if (!stopped) device(); });
+  void speechClip(clean, language, { slow, signal: controller.signal }).then((url) => {
+    if (stopped) return;
+    if (url) play(url); else device();
+  });
   return handle.stop;
 }

@@ -99,6 +99,7 @@ import DocumentBreadcrumbs from "./components/DocumentBreadcrumbs";
 import type { GraphDockControls } from "./components/ConversationGraphView";
 import DocumentMenu from "./components/DocumentMenu";
 import DocumentModeSwitch from "./components/DocumentModeSwitch";
+import ReadAloudPlayer from "./components/ReadAloudPlayer";
 import { DOCUMENT_MODE_LABELS, automaticModeReason, clearDocumentModePick, codeShareOf, documentModeOf, saveDocumentModePick, useDocumentModePicks, type DocumentMode } from "./lib/documentModes";
 import { RUN_ALL_CELLS_EVENT } from "./lib/codeRunner/codeCellScope";
 import { readDocumentViewMode, subscribeDocumentEditorPreference } from "./lib/documentEditorPreference";
@@ -1664,6 +1665,8 @@ function WorkspaceAppContent({
   /** The open review: every card, or one document with its notes and side documents. */
   const [languageLibraryOpen, setLanguageLibraryOpen] = useState(false);
   const [languageStudy, setLanguageStudy] = useState<{ documentId: string; nonce: number } | null>(null);
+  /** The document Read aloud is reading, with its player floating at the bottom of the screen. */
+  const [readAloudId, setReadAloudId] = useState<string | null>(null);
   const [flashcardReview, setFlashcardReview] = useState<{ title: string; docIds?: ReadonlySet<string>; docId?: string } | null>(null);
   const flashcardCountByDoc = useMemo(() => {
     const counts = new Map<string, number>();
@@ -7329,6 +7332,8 @@ function WorkspaceAppContent({
         onSetAgentEdit={(conversation.document || conversation.kind === "note") && !conversation.vaultFile ? handleSetAgentEdit : undefined}
         onRevealInFolder={vault.revealInFolder ? handleRevealInFolder : undefined}
         onMoreFeatures={openFeatureSettings}
+        onReadAloud={conversation.document || conversation.kind === "note" ? (id) => setReadAloudId((current) => current === id ? null : id) : undefined}
+        readingAloud={readAloudId === conversation.id}
         pageView={quietPage && !conversation.vaultFile && !isCompactDocument(conversation) && conversation.nodeType !== "board"}
         onPickWritingView={hasDocumentModes(conversation) ? () => handlePickDocumentMode(conversation, "write") : undefined}
         languageLearning={quietPage && !hasDocumentModes(conversation) && !conversation.vaultFile && !isCompactDocument(conversation) && conversation.nodeType !== "board" ? {
@@ -8829,6 +8834,9 @@ function WorkspaceAppContent({
         return { title: page.title, text: page.text.split("\n").filter((line) => !/^\s*!\[/u.test(line)).join("\n").replace(/^#\s+.*\n+/u, "").trim() };
       }}
       onOpenDocument={(id) => handleSelectConversation(id)} onClose={() => { setLanguageLibraryOpen(false); setLanguageStudy(null); }} /> : null}
+    {readAloudId && state.conversations[readAloudId] ? <ReadAloudPlayer key={readAloudId} documentId={readAloudId}
+      title={state.conversations[readAloudId].title} blocks={getEditableDocument(state.conversations[readAloudId]).blocks}
+      language={state.conversations[readAloudId].languageLearning?.target} onClose={() => setReadAloudId(null)} /> : null}
     {flashcardReview ? <FlashcardReview flashcards={flashcards} title={flashcardReview.title} docIds={flashcardReview.docIds}
       onClose={() => setFlashcardReview(null)}
       onImportAnki={handleImportAnki}

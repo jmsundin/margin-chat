@@ -68,6 +68,9 @@ export interface DocumentMenuProps {
   onRevealInFolder?: (id: string) => void;
   /** Opens Version history: earlier versions of this document to compare and restore. */
   onVersionHistory?: (id: string) => void;
+  /** Reads the document aloud, with a player at the bottom of the screen; `readingAloud` when it already is. */
+  onReadAloud?: (id: string) => void;
+  readingAloud?: boolean;
   /** What that item says here: "Reveal in Finder" on a Mac, "Show in File Explorer" on Windows. */
   revealLabel?: string;
   groups?: Record<string, ConversationGroup>;
@@ -108,7 +111,7 @@ const AGENT_EDIT_OPTIONS: Array<{ policy: "locked" | "open" | null; label: strin
 
 /** The same document actions are available from its tab and its reading pane. */
 export default function DocumentMenu({ conversation, pinned = false, familyPinned = false, minimized = false, closed = false,
-  onTogglePin, onTogglePinScope, onMinimize, onClose, onRestore, onNewMarginNote, onNewSideDocument, onAskAboutNote, onMoveToSideDocument, onMoveToMargin, onOpenBeside, onPutBackInMargin, onToggleHiddenFromAI, onSetAgentEdit, onMakeRoadmap, onShowOnMap, onToggleBoard, flashcardCount = 0, onReviewFlashcards, onMakeFlashcards, onCheckClaims, maximized = false, onToggleMaximize, onRename, onRevealInFolder, onVersionHistory, revealLabel = "Reveal in Finder", groups = {}, onAssignGroup, className = "", onFocusFallback, pageView = false, languageLearning, onPickWritingView, onMoreFeatures }: DocumentMenuProps) {
+  onTogglePin, onTogglePinScope, onMinimize, onClose, onRestore, onNewMarginNote, onNewSideDocument, onAskAboutNote, onMoveToSideDocument, onMoveToMargin, onOpenBeside, onPutBackInMargin, onToggleHiddenFromAI, onSetAgentEdit, onMakeRoadmap, onShowOnMap, onToggleBoard, flashcardCount = 0, onReviewFlashcards, onMakeFlashcards, onCheckClaims, maximized = false, onToggleMaximize, onRename, onRevealInFolder, onVersionHistory, onReadAloud, readingAloud = false, revealLabel = "Reveal in Finder", groups = {}, onAssignGroup, className = "", onFocusFallback, pageView = false, languageLearning, onPickWritingView, onMoreFeatures }: DocumentMenuProps) {
   const menuId = useId();
   const [open, setOpen] = useState(false);
   const [groupOpen, setGroupOpen] = useState(false);
@@ -279,6 +282,10 @@ export default function DocumentMenu({ conversation, pinned = false, familyPinne
           onClick={() => action(onNewSideDocument)}>
           <SideDocumentIcon /><span>New side document</span>{phone ? null : <kbd>{mod}D</kbd>}
         </button> : null}
+      </div> : null}
+      {onReadAloud ? <div role="group" className="document-menu-section">
+        <button type="button" role="menuitem" title={readingAloud ? "Close the player and stop reading this document aloud." : "Have this document read to you, with play, pause and skip buttons at the bottom of the screen."}
+          onClick={() => action(onReadAloud)}>{readingAloud ? "Stop reading aloud" : "Read aloud"}</button>
       </div> : null}
       {onTogglePin || onRename || onVersionHistory ? <div role="group" className="document-menu-section">
         {onTogglePin ? <button type="button" role="menuitem" onClick={() => action(onTogglePin)}>
