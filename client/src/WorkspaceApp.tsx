@@ -856,6 +856,8 @@ function WorkspaceAppContent({
   const localDirectoryStatus = vault.localDirectoryStatus;
   const [mainViewMode, setMainViewMode] = useState<MainViewMode>("chat");
   const [closedMarginNotes, setClosedMarginNotes] = useState<Record<string, boolean>>({});
+  /** The note on a note (or deeper) open on top of its stack in the margin; its notes above show as strips. */
+  const [stackedNoteId, setStackedNoteId] = useState<string | null>(null);
   // Notes opened beside the page. A note is one kind of document wherever it shows: in its page's margin,
   // or opened beside the page like any other document. Opening it beside changes how it shows, never its data.
   const [notesBeside, setNotesBeside] = useState<string[]>(() => loadNotesBeside());
@@ -864,6 +866,12 @@ function WorkspaceAppContent({
   useEffect(() => { saveNotesBeside(notesBeside); }, [notesBeside]);
   /** A note that sits in its page's margin now, so not one opened beside the page. */
   const isCompactDocument = (conversation: Conversation | undefined) => isMarginNoteDocument(conversation) && !notesBesideSet.has(conversation!.id);
+  // A note on a note chosen elsewhere (sidebar, search, breadcrumbs) opens on top of its stack.
+  useEffect(() => {
+    const note = state.conversations[state.activeConversationId];
+    const parent = note?.parentId ? state.conversations[note.parentId] : undefined;
+    if (note && isCompactDocument(note) && isCompactDocument(parent)) setStackedNoteId(note.id);
+  }, [state.activeConversationId]);
   // One document filling the window; everything else stays mounted underneath so restoring is exact.
   const [maximizedDocumentId, setMaximizedDocumentId] = useState<string | null>(null);
   const [marginResizePreviews, setMarginResizePreviews] = useState<Record<string, MarginDocumentSize | undefined>>({});
@@ -2032,7 +2040,7 @@ function WorkspaceAppContent({
   proactiveAsk.current = (conversationId: string, caret?: EnterCaret) => {
     const conversations = currentStateRef.current.conversations;
     const conversation = conversations[conversationId];
-    if (!conversation || readNotebookPrefs().aiBehaviour !== "thinks" || conversation.document?.marginNote) return;
+    if (!conversation || readNotebookPrefs().aiBehaviour !== "thinks") return;
     if (document.visibilityState !== "visible" || isHiddenFromAI(conversation)) return;
     if (pendingConversationIds[conversationId] || chatExecutions.has(conversationId)) return;
     const noted = conversation.childIds.flatMap((id) => {
@@ -2057,7 +2065,8 @@ function WorkspaceAppContent({
       if (event.key !== "Enter" || event.shiftKey || event.metaKey || event.ctrlKey || event.altKey || event.isComposing) return;
       const target = event.target instanceof Element ? event.target : null;
       const host = target?.closest(".live-document-host");
-      if (!host || host.closest(".margin-document-frame, .document-margin")) return;
+      // Inside a margin note too: the AI's answer becomes a note on that note, stacked over it in the margin.
+      if (!host) return;
       // Enter inside a code cell (or any other editor shown within the document) is a new line of code, not a line of writing to ask about.
       if (target?.closest(".live-document-widget, .code-cell")) return;
       // Enter that picks from the `/` command list or the `[[` list isn't the end of a line of writing.
@@ -5110,6 +5119,9 @@ function WorkspaceAppContent({
       return focusDocument({ ...current, conversations: { ...current.conversations, [parent.id]: parent, [id]: child } }, id);
     });
     setClosedMarginNotes((current) => ({ ...current, [args.conversationId]: false }));
+    // A note written on a note goes on top of that note's stack in the margin, ready to type in.
+    const source = state.conversations[args.conversationId];
+    if (source && isCompactDocument(source)) setStackedNoteId(id);
     setDocumentFocusSequence((sequence) => sequence + 1);
     return id;
   }
@@ -7561,7 +7573,12 @@ function WorkspaceAppContent({
       onCaretMenu={(menu) => { setSelectionDraft(null); setCaretMenu(menu); }}
       onVisibleOutlineChange={handleVisibleOutlineChange}
       onClearSelection={() => { if (!isReselectingSelection()) setSelectionDraft((current) => current?.conversationId === conversation.id ? null : current); }}
-      onOpenBranch={(id) => handleOpenDocumentReference(conversation.id, id)}
+      onOpenBranch={(id) => {
+        // A passage in a margin note with a note of its own: that note stacks over this one, in the margin.
+        const child = state.conversations[id];
+        if (child && child.parentId === conversation.id && isCompactDocument(conversation) && isCompactDocument(child)) { setStackedNoteId(id); return; }
+        handleOpenDocumentReference(conversation.id, id);
+      }}
       onRemoveLink={(id) => handleRemoveDocumentLink(conversation.id, id)}
       onOpenNote={(noteId) => {
         const migrated = Object.values(state.conversations).find((item) => item.parentId === conversation.id && item.document?.marginNote?.legacyNoteId === noteId);
@@ -7654,7 +7671,7 @@ function WorkspaceAppContent({
     if (!showsMarginInPanel(conversation)) return 0;
     return marginMarks ? marksWidth : getMarginColumnWidth(conversation, includePreview) + DOCUMENT_MARGIN_GUTTER + 10;
   }
-  function renderMarginFamily(note: Conversation, view: "chat" | "graph", fitContent = false) {
+  function renderMarginFamily(note: Conversation, view: "chat" | "graph", fitContent = false, stacked = false) {
     return <div className="margin-document-family">
       <MarginDocumentFrame data-document-id={note.id} size={note.document?.marginNote?.size} fitContent={fitContent}
         onResize={(size) => handleResizeMarginDocument(note.id, size)}
@@ -7663,7 +7680,35 @@ function WorkspaceAppContent({
         onFocusCapture={() => handleFocusVisibleDocument(note.id)}>
         {renderConversationChatPanel(note, view, undefined, false, true)}
       </MarginDocumentFrame>
-      {renderDocumentMarginNotes(note, view)}
+      {stacked ? renderStackedNoteChildren(note) : renderDocumentMarginNotes(note, view)}
+    </div>;
+  }
+  /**
+   * Notes on notes stack: the note open in the margin and, over it, the note on it the reader stepped
+   * into, and so on. Returns the chain from the margin's note down to the one on top.
+   */
+  function getNoteStack(root: Conversation): Conversation[] {
+    const path: Conversation[] = [];
+    for (let note = stackedNoteId ? state.conversations[stackedNoteId] : undefined; note; note = note.parentId ? state.conversations[note.parentId] : undefined) {
+      if (note.id === root.id) return [root, ...path];
+      if (!isCompactDocument(note)) break;
+      path.unshift(note);
+    }
+    return [root];
+  }
+  /** Under an open note, its own notes (the AI's answers to lines in it): one tap puts that note on top of the stack. */
+  function renderStackedNoteChildren(note: Conversation) {
+    const children = getMarginDocuments(note);
+    if (!children.length) return null;
+    return <div className="note-stack-children" role="group" aria-label="Notes on this note">
+      {children.map((child) => {
+        const pending = Boolean(child.document?.generations.some((generation) => generation.status === "streaming"));
+        const label = getEditableDocumentText(child).trim().split(/\r?\n/)[0]?.slice(0, 80) || (pending ? "Thinking…" : child.title);
+        return <button key={child.id} type="button" className={`note-stack-child${pending ? " is-pending" : ""}`}
+          title={label} aria-label={`Open note on this note: ${label}`} onClick={() => setStackedNoteId(child.id)}>
+          <span className="note-stack-child-dot" aria-hidden="true" /><span className="note-stack-child-text">{label}</span>
+        </button>;
+      })}
     </div>;
   }
   /** The note's own "make it a page" button, next to its ⋮ and ×: a note that outgrew the margin becomes a side document. */
@@ -7709,11 +7754,18 @@ function WorkspaceAppContent({
   function getMarginItems(conversation: Conversation, view: "chat" | "graph"): DocumentMarginItem[] | undefined {
     if (!showsMarginInPanel(conversation, view)) return undefined;
     const claims = view === "chat" ? getClaimMarginItems(conversation) : [];
-    const items = getMarginDocuments(conversation).map((note): DocumentMarginItem => ({ id: note.id, anchored: Boolean(note.branchAnchor), node: renderMarginFamily(note, view, true), foldable: true,
-      label: getEditableDocumentText(note).trim().split(/\r?\n/)[0]?.slice(0, 80) || note.title,
-      title: isPlaceholderDocumentTitle(note.title) || provisionalDocumentTitles.current.get(note.id) === note.title ? undefined : note.title, createdAt: note.createdAt,
-      ai: Boolean(note.document?.blocks.length) && note.document!.blocks.every((block) => block.authorship === "ai" || !block.content.trim()),
-      pending: Boolean(note.document?.generations.some((generation) => generation.status === "streaming")) }));
+    const noteTitle = (note: Conversation) => isPlaceholderDocumentTitle(note.title) || provisionalDocumentTitles.current.get(note.id) === note.title ? undefined : note.title;
+    const items = getMarginDocuments(conversation).map((note): DocumentMarginItem => {
+      // The bubble names the note in the margin; opened, it shows whichever note on it is on top of its stack.
+      const stack = getNoteStack(note), top = stack[stack.length - 1];
+      return { id: note.id, anchored: Boolean(note.branchAnchor), node: renderMarginFamily(top, view, true, true), foldable: true,
+        label: getEditableDocumentText(note).trim().split(/\r?\n/)[0]?.slice(0, 80) || note.title,
+        title: noteTitle(top), createdAt: top.createdAt,
+        stack: stack.length > 1 ? stack.slice(0, -1).map((layer) => ({ id: layer.id, label: noteTitle(layer) || getEditableDocumentText(layer).trim().split(/\r?\n/)[0]?.slice(0, 80) || "Note",
+          onOpen: () => setStackedNoteId(layer.id === note.id ? null : layer.id) })) : undefined,
+        ai: Boolean(note.document?.blocks.length) && note.document!.blocks.every((block) => block.authorship === "ai" || !block.content.trim()),
+        pending: Boolean(note.document?.generations.some((generation) => generation.status === "streaming")) };
+    });
     return items.length || claims.length ? [...items, ...claims] : undefined;
   }
 

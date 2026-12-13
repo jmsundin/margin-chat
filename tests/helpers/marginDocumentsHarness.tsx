@@ -323,7 +323,9 @@ try {
   assert(nestedId);
   assert.equal(latest.conversations[nestedId].parentId, noteId);
   assert.equal(latest.conversations[nestedId].branchAnchor, null);
-  assert(notePane(nestedId).closest(`[data-margin-notes-for="${noteId}"]`));
+  // A note on a note stacks over it in the page's margin; the note under it peeks out as a strip, a step back.
+  assert(notePane(nestedId).closest(`[data-margin-notes-for="${latest.conversations[noteId].parentId}"]`));
+  assert(browser.document.querySelector(".note-stack-strip"), "The note under it shows as a strip above it.");
   await act(async () => editor(nestedId).commands.insertContent('Nested document content'));
   await settle();
   assert(latest.conversations[nestedId].document!.blocks.some((block) => block.content.includes('Nested document content')));
@@ -351,7 +353,8 @@ try {
   await focusPane(mainId);
   assert.equal(latest.activeConversationId, mainId);
   await documentAction(mainId, 'Pin document');
-  assert(element(`[data-dock-document-id="${mainId}"]`).querySelector(`[data-document-id="${noteId}"]`));
+  // The note is still there, with the note on it stacked on top of it.
+  assert(element(`[data-dock-document-id="${mainId}"]`).querySelector(`[data-document-id="${nestedId}"]`));
   await click(sidebar(latest.conversations[nestedId].title));
   assert.equal(latest.activeConversationId, nestedId);
   assert(notePane(nestedId));

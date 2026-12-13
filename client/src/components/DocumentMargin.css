@@ -306,3 +306,34 @@
 @media (prefers-reduced-motion: reduce) {
   .document-margin.is-phone .document-margin-mark.is-tab { transition: none; }
 }
+
+/* ---- Notes on notes: a stack of cards ----
+   Pressing Enter in a note (Thinks with you) gives that line a note of its own. Its notes show as small
+   chips under it; one tap puts that note on top, and the notes under it peek out above as thin strips,
+   each a step back. Everything stays in the margin. */
+.note-stack-strips { display: flex; flex-direction: column; margin: 0 0 2px; }
+:is(.document-margin, .note-sheet) .note-stack-strip {
+  display: block; box-sizing: border-box; width: 100%; min-width: 0; margin: 0; padding: 2px 10px;
+  border: 0; border-radius: 4px; background: none; box-shadow: none; color: var(--muted);
+  font-family: inherit; font-size: 11px; font-weight: 400; line-height: 1.35; text-align: left; cursor: pointer; opacity: .7;
+  transition: opacity .15s ease, color .15s ease;
+}
+:is(.document-margin, .note-sheet) .note-stack-strip:is(:hover, :focus-visible) { opacity: 1; color: var(--ink); }
+.note-stack-strip-text { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.note-stack-strip-text::before { content: "‹ "; }
+/* The notes under the open one read as quiet lines; one hairline sets the open note apart. */
+.note-stack-strips + .document-margin-note-head { margin-top: 2px; padding-top: 6px; border-top: 1px solid color-mix(in srgb, var(--line, rgba(128,128,128,.3)) 70%, transparent); }
+.note-stack-children { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 10px 2px; }
+.note-stack-child {
+  --bubble-ink: var(--quiet-ai-ink, var(--accent));
+  display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-height: 26px; margin: 0; padding: 0 10px 0 8px;
+  border: 1px solid color-mix(in srgb, var(--bubble-ink) 38%, transparent); border-radius: 13px;
+  background: color-mix(in srgb, var(--bubble-ink) 12%, var(--panel-strong, var(--bg, #fff)));
+  color: var(--ink, inherit); font: inherit; font-size: 12px; line-height: 1; cursor: pointer;
+}
+.note-stack-child:hover, .note-stack-child:focus-visible { border-color: color-mix(in srgb, var(--bubble-ink) 60%, transparent); }
+.note-stack-child-dot { flex: 0 0 auto; width: 7px; height: 7px; border-radius: 50%; background: var(--bubble-ink); }
+.note-stack-child-text { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.note-stack-child.is-pending .note-stack-child-dot { animation: margin-bubble-thinking 1.2s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .note-stack-child.is-pending .note-stack-child-dot { animation: none; } }
+@media (pointer: coarse) { :is(.document-margin, .note-sheet) .note-stack-strip { padding: 8px 12px; font-size: 12.5px; } .note-stack-child { min-height: 36px; } }
