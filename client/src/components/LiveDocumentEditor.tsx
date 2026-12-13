@@ -68,6 +68,17 @@ const linkMenuMeasure = {};
 const LINK_MENU_ROOM_PX = 280;
 const slashMenuMeasure = {};
 
+/**
+ * The lowest point a caret menu can reach: the visible viewport's bottom, or the top of the phone's
+ * writing bar when it's showing, since that bar sits over the page and would cover the menu's last rows.
+ */
+function caretMenuViewportBottom() {
+  const viewport = window.visualViewport;
+  const bottom = viewport ? viewport.offsetTop + viewport.height : window.innerHeight;
+  const bar = document.querySelector<HTMLElement>("[data-mobile-keyboard-bar]")?.getBoundingClientRect();
+  return bar && bar.height > 0 && bar.top < bottom ? bar.top : bottom;
+}
+
 interface AnchorRange { from: number; to: number; branchIds: string[]; noteIds: string[]; claim?: { id: string; verdict: string; label: string } }
 interface BlockMeta { authorship: string; messageId: string; streaming: boolean }
 interface LiveState {
@@ -1080,7 +1091,7 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
         const start = target.coordsAtPos(from);
         const root = rootRef.current?.getBoundingClientRect();
         if (!start || !root) return null;
-        const viewportBottom = window.visualViewport ? window.visualViewport.offsetTop + window.visualViewport.height : window.innerHeight;
+        const viewportBottom = caretMenuViewportBottom();
         const above = viewportBottom - start.bottom < LINK_MENU_ROOM_PX && start.top - Math.max(0, root.top) > viewportBottom - start.bottom;
         return { top: Math.round((above ? start.top - 4 : start.bottom + 4) - root.top), left: Math.round(Math.max(4, Math.min(start.left - root.left - 8, root.width - 324))), above };
       },
@@ -1120,7 +1131,7 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
         const start = target.coordsAtPos(from);
         const root = rootRef.current?.getBoundingClientRect();
         if (!start || !root) return null;
-        const viewportBottom = window.visualViewport ? window.visualViewport.offsetTop + window.visualViewport.height : window.innerHeight;
+        const viewportBottom = caretMenuViewportBottom();
         const above = viewportBottom - start.bottom < LINK_MENU_ROOM_PX && start.top - Math.max(0, root.top) > viewportBottom - start.bottom;
         return { top: Math.round((above ? start.top - 4 : start.bottom + 4) - root.top), left: Math.round(Math.max(4, Math.min(start.left - root.left - 8, root.width - 284))), above };
       },
