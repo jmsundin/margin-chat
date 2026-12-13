@@ -39,3 +39,18 @@ describe("phone page-note tabs", () => {
     expect(tabPeekWidth(390, 388)).toBe(TAB_MIN_PEEK_PX);
   });
 });
+
+describe("openNoteFit: an open note stays in the margin, never over the page", () => {
+  test("with room beside the page the margin keeps its width", async () => {
+    const { openNoteFit } = await import("../client/src/components/DocumentMargin");
+    expect(openNoteFit(600, 800, 280)).toEqual({ widen: 0, width: 280 });
+  });
+  test("against the window's edge the margin widens by what the note lacks", async () => {
+    const { openNoteFit } = await import("../client/src/components/DocumentMargin");
+    expect(openNoteFit(136, 800, 280)).toEqual({ widen: 152, width: 280 });
+  });
+  test("a narrow page keeps its minimum and the note narrows instead", async () => {
+    const { openNoteFit } = await import("../client/src/components/DocumentMargin");
+    expect(openNoteFit(136, 420, 280)).toEqual({ widen: 60, width: 188 });
+  });
+});

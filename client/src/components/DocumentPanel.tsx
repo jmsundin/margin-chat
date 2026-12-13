@@ -273,6 +273,8 @@ export default function DocumentPanel(props: DocumentPanelProps) {
     htmlNotesSeen.current = htmlNoteCount;
   }, [htmlNoteCount]);
   const [marginHeight, setMarginHeight] = useState(0);
+  /** Extra margin width while an open note needs it (bubbles mode), taken from the page, so the note never covers the text. */
+  const [marginWiden, setMarginWiden] = useState(0);
   const marginWidth = props.marginWidth ?? 300;
   // The PDF or image viewer puts its page count and zoom here, in the header.
   const [fileControls, setFileControls] = useState<HTMLDivElement | null>(null);
@@ -741,7 +743,7 @@ export default function DocumentPanel(props: DocumentPanelProps) {
         </div>
       </header> : null}
     {props.roadmapFill && props.roadmap ? <div className="document-roadmap-fill">{props.roadmap}</div> : <div className={`document-panel-content${props.marginNotes?.length ? " has-margin-notes" : ""}`}
-      style={props.marginNotes?.length ? { "--document-margin-width": `${marginWidth}px` } as CSSProperties : undefined}>
+      style={props.marginNotes?.length ? { "--document-margin-width": `${marginWidth + (props.marginMarks ? marginWiden : 0)}px` } as CSSProperties : undefined}>
     <div className={`panel-body document-body${board ? " is-board" : ""}${htmlFill ? " is-html-page" : ""}${htmlFull ? " is-html-full-screen" : ""}`} data-html-view={htmlFill ? htmlView : undefined}
       role={htmlFull ? "dialog" : undefined} aria-label={htmlFull ? `${conversation.title || "Page"} — full screen` : undefined} ref={bodyRef} onScroll={reportVisibleOutline} onClickCapture={(event)=>{const claim=event.target instanceof Element ? event.target.closest<HTMLElement>("[data-ratchet-claim]") : null;if(claim?.dataset.ratchetClaim && props.onOpenClaim && window.getSelection()?.isCollapsed !== false){props.onOpenClaim(claim.dataset.ratchetClaim);return;}openHighlight(event.target);}} onKeyDownCapture={(event)=>{if(event.key === "Enter" && (event.target as Element).closest?.("[data-annotation-branches]")){event.preventDefault();openHighlight(event.target);}}}>
       {conversation.vaultFile ? <>
@@ -829,7 +831,7 @@ export default function DocumentPanel(props: DocumentPanelProps) {
     {props.marginNotes?.length ? <DocumentMargin bodyRef={bodyRef} documentId={conversation.id} items={props.marginNotes}
       label={`Notes for ${conversation.title || "Untitled document"}`} width={marginWidth}
       activeId={props.activeMarginNoteId} onHeightChange={setMarginHeight}
-      marks={props.marginMarks} noteWidth={props.marginNoteWidth}/> : null}
+      marks={props.marginMarks} noteWidth={props.marginNoteWidth} onWidenChange={setMarginWiden}/> : null}
     <BackToTopButton scrollRef={bodyRef} active={props.isActive}/>
     </div>}
     {mobileKeyboard.mobile && invocation && <MobileComposerViewport>{renderAIComposer()}</MobileComposerViewport>}
