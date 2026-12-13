@@ -367,7 +367,10 @@ export function createBillingService({ database, env, stripeClient = null }) {
       }
       const status = normalizeBillingStatus(subscription.status);
       // A free trial: nothing is paid yet, the card is on file and is charged when the trial ends.
-      if (session.status === "complete" && session.payment_status === "no_payment_required" && status === "trialing") {
+      // Stripe marks a trial Checkout "paid" (its $0 first invoice is paid), so a $0 total counts too.
+      const nothingPaid = session.payment_status === "no_payment_required"
+        || (session.payment_status === "paid" && session.amount_total === 0);
+      if (session.status === "complete" && nothingPaid && status === "trialing") {
         const trial = plan === "plus" ? await grantTrialCredit(account.id, subscription.id) : null;
         return { confirmed: true, purchaseKind: "subscription", plan, trial: true, credited: Boolean(trial?.credited), amountMicros: trial?.amountMicros ?? 0, status };
       }
