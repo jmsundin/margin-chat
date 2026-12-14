@@ -174,7 +174,7 @@ async function createSide() {
 }
 function notePane(id: string): any { return element(`[data-document-id="${id}"]`); }
 async function documentAction(id: string, label: string) {
-  await click(notePane(id).querySelector('.document-header [aria-haspopup="menu"]:not(.document-mode-trigger)'));
+  await click(notePane(id).querySelector('.document-header [aria-haspopup="menu"]:not(.document-mode-trigger):not(.document-create-trigger)'));
   // New margin note and New side document show a shortcut after their name.
   const find = () => [...browser.document.querySelectorAll('[role="menuitem"]')].find((item) => item.textContent?.trim() === label
     || item.querySelector(':scope > span')?.textContent?.trim() === label);

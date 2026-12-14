@@ -2,24 +2,26 @@ import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "re
 import { createPortal } from "react-dom";
 import { DOCUMENT_MODE_HINTS, DOCUMENT_MODE_LABELS, type DocumentMode } from "../lib/documentModes";
 import { useOutsideDismiss } from "../lib/useOutsideDismiss";
+import type { AIBehaviour, AIStance } from "../lib/notebookPrefs";
 import "./DocumentModeSwitch.css";
 
 export interface DocumentModeSwitchProps {
   title: string;
   mode: DocumentMode;
-  /** Modes this document can switch to; Write and Read are always offered. */
-  offered: { code: boolean; language: boolean; board: boolean };
+  /** Modes this document can switch to; Write and Read are always offered. A board is a kind of document, made from +, so Board shows only on one. */
+  offered: { code: boolean; language: boolean };
   onPick: (mode: DocumentMode) => void;
-  /** The map around this document, beside it. */
-  onMap?: () => void;
   /** The roadmap this document is (or is a step of), as a course. */
   onLearn?: () => void;
   /** This document's flashcards, in their own full-screen review. */
   review?: { count: number; onOpen: () => void };
   /** This document's questions as a game (Quiz Run, in the vault). Offered when it has cards. */
   onPlay?: () => void;
-  /** Makes a new document to read in the language being learned. Offered with the Language learning feature. */
-  onNewLesson?: () => void;
+  /**
+   * How the AI behaves while you write, flipped here in the moment (also in Settings → Editor & look).
+   * The button's dot is its light: filled while it thinks with you, hollow while it waits to be asked.
+   */
+  ai?: { behaviour: AIBehaviour; stance: AIStance; shortcut?: string; onBehaviour: (behaviour: AIBehaviour) => void; onStance: (stance: AIStance) => void; onSettings?: () => void };
   /** The mode this document opens in by itself, marked Automatic in the menu. */
   automatic?: DocumentMode;
   /** Forgets the pick so the document opens in its automatic mode again; offered only when they differ. */
@@ -35,7 +37,7 @@ export interface DocumentModeSwitchProps {
  * The button at the top of a document that names its mode and switches it. Each mode is a
  * different interface for the same document, so it lives here instead of among the ⋯ menu's settings.
  */
-export default function DocumentModeSwitch({ title, mode, offered, onPick, onMap, onLearn, review, onPlay, onNewLesson, automatic, onAutomatic, firstNote }: DocumentModeSwitchProps) {
+export default function DocumentModeSwitch({ title, mode, offered, onPick, onLearn, review, onPlay, ai, automatic, onAutomatic, firstNote }: DocumentModeSwitchProps) {
   const popupId = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const popup = useRef<HTMLDivElement>(null);
@@ -97,42 +99,39 @@ export default function DocumentModeSwitch({ title, mode, offered, onPick, onMap
     items[next]?.focus();
   }
 
-  const modes: DocumentMode[] = ["write", "read", ...(offered.code || mode === "code" ? ["code" as const] : []), ...(offered.language || mode === "language" ? ["language" as const] : []), ...(offered.board || mode === "board" ? ["board" as const] : [])];
+  const modes: DocumentMode[] = ["write", "read", ...(offered.code || mode === "code" ? ["code" as const] : []), ...(offered.language || mode === "language" ? ["language" as const] : []), ...(mode === "board" ? ["board" as const] : [])];
+  const thinks = ai?.behaviour === "thinks";
 
   return <div className="document-mode-switch">
-    <button ref={trigger} type="button" className="document-mode-trigger" data-mode={mode}
+    <button ref={trigger} type="button" className="document-mode-trigger" data-mode={mode} data-ai={ai ? ai.behaviour : undefined}
       aria-haspopup="menu" aria-expanded={open} aria-controls={open ? popupId : undefined}
-      aria-label={`Mode: ${DOCUMENT_MODE_LABELS[mode]}. Change how ${title || "this document"} opens`}
-      title="How this document opens"
+      aria-label={`Mode: ${DOCUMENT_MODE_LABELS[mode]}${ai ? `, AI ${thinks ? "thinks with you" : "only when you ask"}` : ""}. Change how ${title || "this document"} opens`}
+      title={ai ? `How this document opens, and how the AI works with you (dot filled: Thinks with you${ai.shortcut ? `, ${ai.shortcut}` : ""})` : "How this document opens"}
       onClick={() => open ? close(true) : setOpen(true)}
       onKeyDown={(event) => { if (event.key === "ArrowDown") { event.preventDefault(); setOpen(true); } }}>
       <span className="document-mode-dot" aria-hidden="true" />
       <span>{DOCUMENT_MODE_LABELS[mode]}</span>
       <span aria-hidden="true" className="document-mode-caret">▾</span>
     </button>
-    {open ? createPortal(<div ref={popup} id={popupId} role="menu" aria-label="Open this document in" tabIndex={-1}
+    {open ? createPortal(<div ref={popup} id={popupId} role="menu" aria-label="View and AI" tabIndex={-1}
       className="document-mode-menu" style={position} onKeyDown={onMenuKeyDown}>
-      <div className="document-mode-heading" aria-hidden="true">Open this document in</div>
-      {modes.map((candidate) => <button key={candidate} type="button" role="menuitemradio" aria-checked={candidate === mode}
-        data-mode={candidate} onClick={() => { close(true); if (candidate !== mode) onPick(candidate); }}>
-        <span className="document-mode-dot" aria-hidden="true" />
-        <span className="document-mode-name">{DOCUMENT_MODE_LABELS[candidate]}
-          {candidate === automatic ? <span className="document-mode-auto" title="This page opens this way by itself">Automatic</span> : null}
-          {candidate === "read" ? <kbd>⌘E</kbd> : null}</span>
-        <span className="document-mode-hint">{DOCUMENT_MODE_HINTS[candidate]}</span>
-      </button>)}
+      <div className="document-mode-heading" aria-hidden="true">View</div>
+      <div className="document-mode-views" role="group" aria-label="View">
+        {modes.map((candidate) => <button key={candidate} type="button" role="menuitemradio" aria-checked={candidate === mode}
+          data-mode={candidate} title={`${DOCUMENT_MODE_HINTS[candidate]}${candidate === automatic ? " (this page opens this way by itself)" : ""}`}
+          onClick={() => { close(true); if (candidate !== mode) onPick(candidate); }}>
+          {DOCUMENT_MODE_LABELS[candidate]}
+        </button>)}
+      </div>
+      <p className="document-mode-view-hint">{DOCUMENT_MODE_HINTS[mode]}{mode === automatic ? <span className="document-mode-auto" title="This page opens this way by itself">Automatic</span> : null}
+        {mode !== "read" ? <kbd title="Switch between Write and Read">⌘E</kbd> : null}</p>
       {onAutomatic && automatic && automatic !== mode ? <button type="button" role="menuitem" data-mode={automatic} className="document-mode-reset"
         onClick={() => { close(true); onAutomatic(); }}>
         <span className="document-mode-dot" aria-hidden="true" />
         <span className="document-mode-name">Back to automatic</span>
         <span className="document-mode-hint">Open as {DOCUMENT_MODE_LABELS[automatic]} again, the way this page opens by itself</span>
       </button> : null}
-      {onMap || onLearn || onNewLesson || (review && review.count > 0) ? <div className="document-mode-separator" role="separator" /> : null}
-      {onMap ? <button type="button" role="menuitem" data-mode="map" onClick={() => { close(); onMap(); }}>
-        <span className="document-mode-dot" aria-hidden="true" />
-        <span className="document-mode-name">Map<kbd>⌘G</kbd></span>
-        <span className="document-mode-hint">What this document connects to, beside it</span>
-      </button> : null}
+      {onLearn || (review && review.count > 0) || onPlay ? <div className="document-mode-separator" role="separator" /> : null}
       {onLearn ? <button type="button" role="menuitem" data-mode="learn" onClick={() => { close(); onLearn(); }}>
         <span className="document-mode-dot" aria-hidden="true" />
         <span className="document-mode-name">Learn</span>
@@ -148,11 +147,28 @@ export default function DocumentModeSwitch({ title, mode, offered, onPick, onMap
         <span className="document-mode-name">Play</span>
         <span className="document-mode-hint">This document's questions as a game</span>
       </button> : null}
-      {onNewLesson ? <button type="button" role="menuitem" data-mode="lesson" onClick={() => { close(); onNewLesson(); }}>
-        <span className="document-mode-dot" aria-hidden="true" />
-        <span className="document-mode-name">New lesson…</span>
-        <span className="document-mode-hint">Something new to read in the language you're learning</span>
-      </button> : null}
+      {ai ? <>
+        <div className="document-mode-separator" role="separator" />
+        <div className="document-mode-heading" aria-hidden="true">AI</div>
+        <button type="button" role="menuitemcheckbox" aria-checked={thinks} className="document-mode-ai-toggle"
+          onClick={() => ai.onBehaviour(thinks ? "asks" : "thinks")}>
+          <span className="document-mode-ai-text">
+            <span className="document-mode-name">Thinks with you</span>
+            <span className="document-mode-hint">{thinks ? "Enter after a paragraph: one question in the margin" : "Off: the AI only answers what you ask"}</span>
+          </span>
+          <span className="document-mode-switch-track" aria-hidden="true"><span /></span>
+        </button>
+        <div className="document-mode-stance-label" id={`${popupId}-stance`}>Its questions lean</div>
+        <div className="document-mode-stance" role="group" aria-labelledby={`${popupId}-stance`}>
+          {(["supportive", "neutral", "antagonistic"] as const).map((stance) => <button key={stance} type="button" role="menuitemradio"
+            aria-checked={ai.stance === stance} onClick={() => ai.onStance(stance)}>
+            {stance === "supportive" ? "Supportive" : stance === "neutral" ? "Neutral" : "Antagonistic"}
+          </button>)}
+        </div>
+        {ai.onSettings ? <button type="button" role="menuitem" className="document-mode-ai-settings" onClick={() => { close(); ai.onSettings!(); }}>
+          <span>AI settings…</span>{ai.shortcut ? <kbd title="Turns Thinks with you on or off">{ai.shortcut}</kbd> : null}
+        </button> : null}
+      </> : null}
     </div>, document.body) : null}
     {showNote && firstNote ? createPortal(<div ref={note} className="document-mode-note" role="status"
       style={notePosition ?? { left: -9999, top: 0, visibility: "hidden" }} data-mode={mode}>

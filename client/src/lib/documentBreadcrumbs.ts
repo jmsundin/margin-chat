@@ -27,7 +27,7 @@ export interface DocumentBreadcrumbLevel {
 /**
  * Breadcrumb levels for the focused document's family, plus the focused document's own children.
  * The trail continues below the focused document, one child per level: the one opened most
- * recently (`openedAt`), or the first child when none has been opened.
+ * recently (`openedAt`), or the first child when none has been opened. Margin notes are never steps.
  */
 export function getDocumentBreadcrumbs(conversations: Record<string, Conversation>, focusedId: string, openedAt: ReadonlyMap<string, number> = new Map()) {
   const focused = conversations[focusedId];
@@ -51,8 +51,8 @@ export function getDocumentBreadcrumbs(conversations: Record<string, Conversatio
   const trail: DocumentBreadcrumbLevel[] = [];
   for (let parent = focused; ;) {
     const options = byParent.get(parent.id) ?? [];
-    // A margin note that was never opened (such as a question the AI just left beside a line) isn't a step ahead.
-    const next = options.filter((option) => !option.document?.marginNote || openedAt.has(option.id)).reduce<Conversation | undefined>((best, option) =>
+    // Margin notes live beside their passage, not below the page, so they are never a step ahead.
+    const next = options.filter((option) => !option.document?.marginNote).reduce<Conversation | undefined>((best, option) =>
       !best || (openedAt.get(option.id) ?? 0) > (openedAt.get(best.id) ?? 0) ? option : best, undefined);
     if (!next || path.includes(next) || trail.some((level) => level.document === next)) break;
     trail.push({ document: next, parent, options });

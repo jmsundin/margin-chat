@@ -62,7 +62,7 @@ import VersionHistoryPanel from "./components/VersionHistoryPanel";
 import { resolveWikiLinkDocument, wikiLinkSuggestions, type WikiLinkDocument } from "./lib/wikiLinkSuggestions";
 import MarginDocumentFrame, { getMarginDocumentSize, type MarginDocumentSize } from "./components/MarginDocumentFrame";
 import OpenBesideIcon from "./components/OpenBesideIcon";
-import DocumentNewButtons, { SideDocumentIcon } from "./components/DocumentNewButtons";
+import DocumentCreateMenu, { SideDocumentIcon } from "./components/DocumentNewButtons";
 import DocumentLinkPicker from "./components/DocumentLinkPicker";
 import { SpaceMenuContext, SpaceStartPanel, SpaceSwitcher, SpaceTiles, type SpaceMenuActions } from "./components/Spaces";
 import DocumentTabs from "./components/DocumentTabs";
@@ -93,7 +93,7 @@ import { QUIZ_RUN_FILE_NAME, QUIZ_RUN_HTML } from "./lib/quizRunGame";
 import PlaySourcesDialog from "./components/PlaySourcesDialog";
 import type { HtmlScreen } from "./lib/htmlDocuments";
 import { pickProactivePassage, stanceQuestionPrompt, type EnterCaret } from "./lib/proactiveQuestions";
-import { DEFAULT_NOTEBOOK_PREFS, readNotebookPrefs, saveNotebookPrefs, subscribeNotebookPrefs } from "./lib/notebookPrefs";
+import { DEFAULT_NOTEBOOK_PREFS, THINKS_SHORTCUT_LABEL, isThinksShortcut, readNotebookPrefs, saveNotebookPrefs, subscribeNotebookPrefs } from "./lib/notebookPrefs";
 import MinimizedChildNodes, { getMinimizedChildNodesWidth, type MinimizedChildNode } from "./components/MinimizedChildNodes";
 import DocumentBreadcrumbs from "./components/DocumentBreadcrumbs";
 import type { GraphDockControls } from "./components/ConversationGraphView";
@@ -2598,6 +2598,21 @@ function WorkspaceAppContent({
     }
     document.addEventListener("keydown", handleSidebarShortcut, true);
     return () => document.removeEventListener("keydown", handleSidebarShortcut, true);
+  }, []);
+
+  // ⌥⌘T (Ctrl+Alt+T) turns Thinks with you on or off from anywhere, including the editor. The pill's dot shows it.
+  useEffect(() => {
+    function handleThinksShortcut(event: KeyboardEvent) {
+      if (!isThinksShortcut(event)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.repeat) return;
+      const aiBehaviour = readNotebookPrefs().aiBehaviour === "thinks" ? "asks" : "thinks";
+      saveNotebookPrefs({ aiBehaviour });
+      setUploadNotice({ message: aiBehaviour === "thinks" ? "Thinks with you is on: press Enter after a paragraph for a question in the margin." : "Thinks with you is off: the AI only answers what you ask.", kind: "info" });
+    }
+    document.addEventListener("keydown", handleThinksShortcut, true);
+    return () => document.removeEventListener("keydown", handleThinksShortcut, true);
   }, []);
 
   // F1 opens and closes Help, from anywhere including an editor.
@@ -7303,14 +7318,16 @@ function WorkspaceAppContent({
     } : undefined;
     return <DocumentModeSwitch title={conversation.title} mode={mode} automatic={automatic} firstNote={firstNote}
       onAutomatic={documentModePicks[conversation.id] ? () => clearDocumentModePick(conversation.id) : undefined}
-      offered={{ code: codeShareOf(getEditableDocument(conversation).blocks).cells > 0, language: features.language, board: features.boards }}
+      offered={{ code: codeShareOf(getEditableDocument(conversation).blocks).cells > 0, language: features.language }}
       onPick={(mode) => handlePickDocumentMode(conversation, mode)}
-      onMap={() => handleShowOnMap(conversation.id)}
+      // Flipped in the moment from the page, and still in Settings → Editor & look. Saved to the account.
+      ai={{ behaviour: notebookPrefs.aiBehaviour, stance: notebookPrefs.stance, shortcut: THINKS_SHORTCUT_LABEL,
+        onBehaviour: (aiBehaviour) => saveNotebookPrefs({ aiBehaviour }), onStance: (stance) => saveNotebookPrefs({ stance }),
+        onSettings: guest ? undefined : () => { setProfileInitialTab("appearance"); setProfileModalOpen(true); } }}
       onLearn={learnPathId ? () => {
         if (conversation.id !== activeConversation.id) handleSelectConversation(conversation.id, { nextViewMode: "chat" });
         showRoadmapOnMap(learnPathId, true);
       } : undefined}
-      onNewLesson={features.language || conversation.languageLearning ? () => setLessonDialog({ fromId: conversation.id }) : undefined}
       onPlay={features.flashcards && cards ? () => handlePlayAsGame(conversation.id) : undefined}
       review={features.flashcards && cards ? { count: cards, onOpen: () => setFlashcardReview({ title: conversation.title || "Untitled", docIds: documentFamilyIds(conversation.id), docId: conversation.id }) } : undefined} />;
   }
@@ -7324,8 +7341,9 @@ function WorkspaceAppContent({
         // Documents with a tab close from its ×; notes and branches have no tab, so their menu keeps Close.
         onMinimize={handleMinimizeDocument}
         onClose={!hasDocumentTab(conversation.id) ? handleCloseDocument : quietTabsHidden() ? handleCloseTab : undefined} onRestore={handleSelectConversation} onRename={handleRenameThread}
-        onNewMarginNote={handleNewMarginNote}
-        onNewSideDocument={handleNewSideDocument}
+        // Pages make notes and side documents from the + in their header (phones: the floating +). Notes and boards have none.
+        onNewMarginNote={isCompactDocument(conversation) || conversation.nodeType === "board" ? handleNewMarginNote : undefined}
+        onNewSideDocument={isCompactDocument(conversation) || conversation.nodeType === "board" ? handleNewSideDocument : undefined}
         // On a played page this is the phone's way to ask about what the game shows; the question carries its screen.
         onAskAboutNote={conversation.document || conversation.kind === "note" || isPlayPage(conversation) && !isHiddenFromAI(conversation) ? (id) => setNoteChatFor(id) : undefined}
         onMoveToMargin={canMoveToMargin(conversation, state.conversations) ? handleMoveSideDocumentToMargin : undefined}
@@ -7376,9 +7394,17 @@ function WorkspaceAppContent({
     const roadmap = view === "chat" && isPathDocument(conversation) ? buildMapPath(conversation, state.conversations) : null;
     const steps = view === "chat" ? (roadmapSteps.get(conversation.id) ?? []).filter((step) => step.pathId !== conversation.id).slice(0, 2) : [];
     const modeSwitch = view === "chat" && !isMobileViewport ? renderDocumentModeSwitch(conversation) : null;
-    // Note and Side doc: the two ways to add to a page, always one click away on desktop (phones use the + button).
+    // The + menu: add a margin note or side document to this page, or make something new. Phones use their floating + button.
     const newButtons = view === "chat" && !isMobileViewport && !isCompactDocument(conversation) && conversation.nodeType !== "board"
-      ? <DocumentNewButtons iconsOnly={Boolean(conversation.parentId)} onNote={() => handleNewMarginNote(conversation.id)} onSideDocument={() => handleNewSideDocument(conversation.id)} /> : null;
+      ? <DocumentCreateMenu onNote={() => handleNewMarginNote(conversation.id)} onSideDocument={() => handleNewSideDocument(conversation.id)}
+        onNewDocument={() => handleCreateMainConversation()}
+        onNewBoard={features.boards ? () => handleCreateMainConversation("board") : undefined}
+        onNewRoadmap={features.roadmaps ? () => {
+          setTileTab("roadmaps"); handleSetMainViewMode("tiles");
+          window.setTimeout(() => document.getElementById("roadmap-tile-goal")?.focus(), 60);
+        } : undefined}
+        onNewLesson={features.language || conversation.languageLearning ? () => setLessonDialog({ fromId: conversation.id }) : undefined}
+        onUpload={handleCreateMenuUpload} /> : null;
     if (!claimCount && !roadmap && !steps.length && !modeSwitch && !newButtons) return null;
     return <>
       {newButtons}

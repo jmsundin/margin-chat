@@ -129,10 +129,13 @@ try {
   assert(menu);
   assert.equal(menu.parentElement, browser.document.body, "The menu is portaled outside the scrolling tab strip.");
   assert.equal(options.getAttribute("aria-expanded"), "true");
-  assert.equal(menu.querySelector('[role="menuitem"]')?.textContent, "Pin document");
+  // The menu opens on its learned shortcut row; the list below it keeps Pin under "This document".
+  const pinItem = [...menu.querySelectorAll('.document-menu-item')].find((entry: any) => entry.textContent === "Pin document");
+  assert(pinItem, "Pin document is in the menu's list.");
+  assert(menu.querySelector('.document-menu-shortcuts [role="menuitem"]'), "The menu opens on its shortcut row.");
   assert.equal(menu.querySelector('[role="menuitemcheckbox"]'), null, "Pane scope is available after a document is pinned.");
   assert.equal(browser.document.activeElement, menu.querySelector('[role="menuitem"]'));
-  await click(menu.querySelector('[role="menuitem"]'));
+  await click(pinItem);
   assert.deepEqual(pinToggles, ["main"]);
   assert.equal(browser.document.querySelector('[role="menu"]'), null);
   assert.equal(browser.document.activeElement, options, "Choosing a menu action restores focus to its trigger.");
@@ -142,10 +145,12 @@ try {
   assert.deepEqual(reorders, []);
   await click(options);
   menu = browser.document.querySelector('[role="menu"]');
-  assert.equal(menu?.querySelector('[role="menuitem"]')?.textContent, "Unpin document");
+  const unpinItem = () => [...browser.document.querySelectorAll('[role="menu"] .document-menu-item')].find((entry: any) => entry.textContent === "Unpin document");
+  assert(unpinItem(), "A pinned document's menu offers Unpin document.");
   let scope = menu?.querySelector('[role="menuitemcheckbox"]');
   assert(scope?.textContent.includes("Keep visible across documents"));
   assert.equal(scope?.getAttribute("aria-checked"), "true", "Pinned panes default to visibility across documents.");
+  await act(async () => unpinItem().focus());
   await act(async () => browser.document.activeElement?.dispatchEvent(new browser.KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true })));
   assert.equal(browser.document.activeElement, scope, "Arrow navigation reaches the pin scope checkbox.");
   await click(scope);
@@ -168,7 +173,7 @@ try {
   menu = browser.document.querySelector('[role="menu"]');
   assert.equal(menu?.querySelector('[role="menuitemcheckbox"]')?.getAttribute("aria-checked"), "true");
   checks.push("pinned pane menus toggle cross-document visibility with an accessible checked state and keyboard navigation");
-  await click(menu?.querySelector('[role="menuitem"]'));
+  await click(unpinItem());
   assert.deepEqual(pinToggles, ["main", "main"]);
   assert.equal(item("main").querySelector('.document-tab-pin'), null);
   checks.push("right-edge menus pin and unpin documents without selecting or reordering them and restore keyboard focus");

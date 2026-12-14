@@ -62,3 +62,12 @@ export function subscribeNotebookPrefs(listener: () => void): () => void {
   const stop = onSyncedSettingChange([KEY], listener);
   return () => { listeners.delete(listener); stop(); };
 }
+
+const APPLE = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
+/** The shortcut that turns Thinks with you on or off, as shown in menus. */
+export const THINKS_SHORTCUT_LABEL = APPLE ? "⌥⌘T" : "Ctrl+Alt+T";
+
+/** ⌥⌘T on a Mac, Ctrl+Alt+T elsewhere. Read from the key's position, since ⌥ changes the letter a Mac types. */
+export function isThinksShortcut(event: Pick<KeyboardEvent, "code" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey" | "isComposing">): boolean {
+  return event.code === "KeyT" && event.altKey && !event.shiftKey && !event.isComposing && (event.metaKey || event.ctrlKey);
+}

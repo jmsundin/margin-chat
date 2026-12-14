@@ -59,3 +59,8 @@
 .document-breadcrumb-link { display: flex; align-items: center; gap: 6px; max-width: 100%; min-height: 36px; padding: 0 10px; border: 0; border-radius: 8px; background: var(--button-surface); color: var(--ink); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
 .document-breadcrumb-link .document-breadcrumb-label { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .document-breadcrumb-link[aria-current="page"] { background: transparent; font-weight: 600; cursor: default; opacity: 1; }
+
+/* The page's side documents, behind one small chip after the path (the path itself ends at the page you're on). */
+.document-breadcrumb.is-children { margin-left: 6px; }
+.document-breadcrumb-trigger.document-breadcrumb-children { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); font-size: 12px; white-space: nowrap; }
+.document-breadcrumb-children-icon { width: 13px; height: 13px; flex: none; }
