@@ -45,3 +45,55 @@
   .rediscover-card-close { height: 36px; width: 36px; }
   .rediscover-card-off { padding: 6px 2px; }
 }
+
+/*
+ * Rediscover while writing: a quiet line in the page's left margin, level with the passage it is
+ * about. Faded until pointed at; then it shows why and what to do, growing down into empty margin.
+ */
+.writing-hint {
+  animation: writing-hint-appear 400ms ease-out;
+  color: var(--muted);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  position: fixed;
+  text-align: right;
+  z-index: 20;
+}
+.writing-hint-main {
+  background: none;
+  border: 0;
+  border-right: 1px solid var(--line-strong);
+  color: inherit;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  font: inherit;
+  gap: 1px;
+  opacity: .72;
+  padding: 1px 10px 2px 0;
+  text-align: right;
+  transition: opacity 160ms ease, border-color 160ms ease;
+}
+.writing-hint-when { font-size: .72rem; line-height: 1.35; }
+.writing-hint-title { color: var(--ink); font-size: .8rem; font-weight: 600; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.writing-hint.is-open .writing-hint-main, .writing-hint-main:focus-visible { border-color: var(--accent); opacity: 1; }
+.writing-hint.is-open .writing-hint-title { color: var(--accent); }
+.writing-hint-main:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.writing-hint-more { align-items: flex-end; display: flex; flex-direction: column; gap: 6px; padding-right: 11px; }
+.writing-hint-why { font-size: .74rem; line-height: 1.4; margin: 0; }
+.writing-hint .rediscover-card-actions { flex-direction: column; align-items: flex-end; gap: 4px; margin: 0; }
+.writing-hint .rediscover-card-action { background: var(--panel-strong); font-size: .76rem; padding: 4px 9px; }
+.writing-hint .rediscover-card-action.is-primary { background: var(--accent); }
+.writing-hint-dismiss { background: none; border: 0; color: var(--muted); cursor: pointer; font: inherit; font-size: .72rem; padding: 2px; text-decoration: underline; text-underline-offset: 2px; }
+.writing-hint-dismiss:hover { color: var(--ink); }
+.writing-hint button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@keyframes writing-hint-appear { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .writing-hint { animation: none; } }
+
+/* Connection questions: two notes on one card. */
+.rediscover-card-pair { display: flex; flex-direction: column; gap: 2px; }
+.rediscover-card-pair .rediscover-card-title { font-size: .95rem; }
+.rediscover-card-pair-when { color: var(--muted); font-size: .74rem; font-weight: 400; } .rediscover-card-pair-when::before { content: " · "; }
+.rediscover-card-and { color: var(--muted); font-size: .74rem; line-height: 1.2; }
+.rediscover-card-question { color: var(--ink); font-size: .86rem; line-height: 1.5; margin: 2px 0 0; }

@@ -11,7 +11,7 @@ import { onSyncedSettingChange, writeSyncedSetting } from "./interfaceSettings";
  *   as they are, and a board still opens as a board.
  * The choices are saved to the account (see interfaceSettings.ts), so every device matches.
  */
-export type FeatureId = "language" | "flashcards" | "roadmaps" | "boards" | "claims" | "voice" | "groups" | "spaces" | "outline" | "tiles" | "mapTools";
+export type FeatureId = "language" | "flashcards" | "roadmaps" | "boards" | "claims" | "voice" | "groups" | "spaces" | "outline" | "tiles" | "mapTools" | "connections";
 
 export interface FeatureInfo {
   id: FeatureId;
@@ -29,6 +29,8 @@ export const FEATURES: readonly FeatureInfo[] = [
     adds: "Roadmaps on the map, flags where roadmaps start, “Roadmap…” under Make in a document's ⋮ More menu", keywords: ["roadmap", "learning path", "path", "dive deeper", "plan"] },
   { id: "claims", group: "Think", name: "Claim checking", description: "Find the claims a document makes and check each against your other notes.",
     adds: "“Check claims…” under AI in a document's ⋮ More menu", keywords: ["claim", "fact check", "check claims", "ratchet", "evidence"] },
+  { id: "connections", group: "Think", name: "Connection questions", description: "Now and then, two older notes of yours that never link but share an idea come back together, and the AI asks how they connect.",
+    adds: "Pairs of notes on the Rediscover card, and “How do they connect?” on older notes that come back while you write", keywords: ["connect", "connection", "link", "rediscover", "resurface", "old notes", "serendipity", "pair"] },
   { id: "boards", group: "Think", name: "Boards", description: "A full-page canvas to draw and think on.",
     adds: "“New board” in the sidebar's ⋯ and + menus, Board in a document's mode button", keywords: ["board", "canvas", "whiteboard", "draw", "drawing"] },
   { id: "flashcards", group: "Learn", name: "Flashcards and quiz", description: "Lines like “Question :: Answer” become cards you review with spaced repetition.",
@@ -54,7 +56,7 @@ export const FEATURE_GROUPS = ["Think", "Learn", "Capture", "Organize"] as const
 export type FeaturePreset = "simple" | "researcher" | "student" | "everything";
 export const FEATURE_PRESETS: readonly { id: FeaturePreset; name: string; features: readonly FeatureId[] }[] = [
   { id: "simple", name: "Simple", features: [] },
-  { id: "researcher", name: "Researcher", features: ["roadmaps", "claims", "mapTools", "outline"] },
+  { id: "researcher", name: "Researcher", features: ["roadmaps", "claims", "mapTools", "outline", "connections"] },
   { id: "student", name: "Student", features: ["flashcards", "language", "voice", "outline"] },
   { id: "everything", name: "Everything", features: FEATURES.map((feature) => feature.id) },
 ];
