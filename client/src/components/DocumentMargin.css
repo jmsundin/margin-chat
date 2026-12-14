@@ -325,35 +325,45 @@
 .note-stack-strips + .document-margin-note-head { margin-top: 2px; padding-top: 6px; border-top: 1px solid color-mix(in srgb, var(--line, rgba(128,128,128,.3)) 70%, transparent); }
 /* A note's own notes sit indented under the line they answer, like nested paragraphs: a hairline down
    their left side, and an arrow in front that folds each to one line and back, at any depth. */
-.note-children { --note-indent: 16px; display: flex; flex-direction: column; gap: 2px; margin: 2px 0 6px; padding-left: var(--note-indent); }
-.note-child { position: relative; min-width: 0; padding-left: 0; border-left: 1px solid color-mix(in srgb, var(--line, rgba(128,128,128,.3)) 90%, transparent); }
+.note-children { --note-indent: 12px; display: flex; flex-direction: column; gap: 4px; margin: 4px 0 6px; padding-left: var(--note-indent); min-width: 0; contain: inline-size; }
+.note-child { position: relative; min-width: 0; border-left: 1px solid color-mix(in srgb, var(--line, rgba(128,128,128,.3)) 70%, transparent); }
 :is(.document-margin, .note-sheet, .document-margin-notes) .note-child-toggle {
-  position: absolute; top: 2px; left: calc(-1 * var(--note-indent) - 1px); width: 18px; height: 18px; display: grid; place-items: center;
-  margin: 0; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--muted); opacity: .55; cursor: pointer;
+  position: absolute; top: 2px; left: calc(-1 * var(--note-indent) - 5px); width: 16px; height: 18px; display: grid; place-items: center;
+  margin: 0; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--muted); opacity: .45; cursor: pointer;
 }
+.note-child:hover > .note-child-toggle, .note-child.is-folded > .note-child-toggle { opacity: .8; }
 :is(.document-margin, .note-sheet, .document-margin-notes) .note-child-toggle:is(:hover, :focus-visible) { opacity: 1; color: var(--ink); }
 .note-child-toggle svg { transform: rotate(90deg); transition: transform 120ms ease; }
 .note-child.is-folded > .note-child-toggle svg { transform: none; }
 :is(.document-margin, .note-sheet, .document-margin-notes) .note-child-folded {
-  display: flex; align-items: baseline; gap: 6px; width: 100%; min-width: 0; margin: 0; padding: 1px 0; border: 0; background: none;
+  display: flex; align-items: baseline; gap: 6px; width: 100%; min-width: 0; overflow: hidden; margin: 0; padding: 1px 0 1px 10px; border: 0; background: none;
   color: var(--muted); font: inherit; font-size: 12.5px; line-height: 1.45; text-align: left; cursor: pointer;
 }
 .note-child-folded-text { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .note-child-count { flex: 0 0 auto; font-size: 11px; opacity: .8; }
-/* A note inside a note is just its text: no frame, card or padding of its own. */
-.note-child .document-body { padding: 0 0 0 12px; }
-.note-child .rich-document-editor { padding-bottom: 4px; }
+/* A note inside a note is just its text: no frame, card, padding or blank line of its own, and a size one step
+   below the note it sits in, so the note you opened stays the loudest thing in the margin. */
+.note-child > .margin-document-family > .margin-document-frame { width: 100% !important; border: 0; background: none; box-shadow: none; }
+.note-child > .margin-document-family > .margin-document-frame > .document-panel { border-color: transparent; background: transparent; box-shadow: none; }
+.note-child .document-body { padding: 0 0 0 10px; }
+.note-child .rich-document-editor { padding-bottom: 0; }
+.note-child .live-document-host .cm-content .cm-line { font-size: 13.5px; line-height: 1.5; }
+.note-child .live-document-host .live-document-block[data-authorship="ai"] { font-size: 14.5px !important; line-height: 1.45 !important; }
+.note-child .live-document-host .cm-content .cm-line.is-block-end { padding-bottom: 2px; }
+/* Its empty last line (where you write next) shows only while you are writing in that note. */
+.note-child .cm-editor:not(.cm-focused) .cm-line.cm-lp-placeholder { display: none; }
+/* An open note grows to hold its notes instead of scrolling inside a box of its own. */
+:is(.document-margin-mark-note, .note-sheet) .margin-document-frame.is-fit-content { max-height: none !important; }
+/* A line with a note under it: the note right below already says so, so its underline is faint. */
+:is(.document-margin-mark-note, .note-sheet) .live-document-host .message-anchor,
+.is-quiet-page :is(.document-margin-mark-note, .note-sheet) .live-document-host .message-anchor {
+  background: transparent; padding: 0; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px;
+  text-decoration-color: color-mix(in srgb, var(--sage, var(--accent)) 35%, transparent);
+}
 /* Its ⋮ and side-document button stay out of the way until the pointer is on that note (not one inside it). */
 .note-child .document-header :is(.document-header-menu-trigger, .note-open-beside-button) { opacity: 0 !important; transition: opacity 120ms ease; }
 .note-child:is(:hover, :focus-within):not(:has(.note-child:is(:hover, :focus-within))) > .margin-document-family > .margin-document-frame > .document-panel > .document-header :is(.document-header-menu-trigger, .note-open-beside-button),
 .note-child .document-header :is(.document-header-menu-trigger, .note-open-beside-button):is(:focus-visible, [aria-expanded="true"]) { opacity: 1 !important; }
-@media (hover: none) { .note-child .document-header :is(.document-header-menu-trigger, .note-open-beside-button) { opacity: .6 !important; } }
-/* A note inside a note shows "Write here" only while you are writing in it. */
-.note-child .cm-editor:not(.cm-focused) .cm-lp-placeholder::before { content: none; }
-.note-children { min-width: 0; contain: inline-size; }
-.note-child-folded { overflow: hidden; }
-.note-child > .margin-document-family > .margin-document-frame { width: 100% !important; border: 0; background: none; box-shadow: none; }
-.note-child > .margin-document-family > .margin-document-frame > .document-panel { border-color: transparent; background: transparent; box-shadow: none; }
 .note-child.is-pending > .note-child-toggle { animation: margin-bubble-thinking 1.2s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) { .note-child.is-pending > .note-child-toggle { animation: none; } }
 @media (pointer: coarse) { :is(.document-margin, .note-sheet, .document-margin-notes) .note-child-toggle { width: 28px; height: 28px; top: -3px; left: calc(-1 * var(--note-indent) - 8px); } }
