@@ -237,8 +237,9 @@ function ExploreClusters({ root, target, flyRequest, links, titleOf, selectedId,
     if (dragged.current) return;
     // Anything that isn't inside the section you are in (the section itself, one around it, or one beside it)
     // is a step out, one level at a time, never a jump across.
-    if (focusRef.current !== root.id && !inside(circle, focusRef.current)) { zoomOut(); return; }
+    // A note opens wherever it sits, and the camera stays put: only sections zoom.
     if (circle.kind === "note" && circle.noteId) { onOpenNote(circle.noteId); return; }
+    if (focusRef.current !== root.id && !inside(circle, focusRef.current)) { zoomOut(); return; }
     if (circle.id === focusRef.current) { zoomOut(); return; }
     fly(fitTo(circle, size.width, size.height));
   };

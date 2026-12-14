@@ -811,11 +811,20 @@ async function checkDocumentLayoutChoices() {
     assertFocusedDocuments("link-a", 1, ["link-a", "manual-hub"]);
     assert.deepEqual(mapCamera(), incomingFocusCamera, "Forward restores the explicit center and exact focus camera");
 
+    // A click inside a focused neighborhood only highlights: the focus and the camera stay put.
+    const pickCamera = mapCamera();
     await selectDocument("manual-hub");
+    assert.deepEqual(location().scope, { kind: "focus", conversationId: "link-a", depth: 1 }, "A click doesn't re-centre the focus");
+    assert.equal(location().selectedConversationId, "manual-hub");
+    assert.deepEqual(renderedIds(), ["link-a", "manual-hub"], "The same documents stay on the map");
+    assert.deepEqual(mapCamera(), pickCamera, "Clicking a node never moves the map");
+    // Pivoting stays an explicit step.
+    await click(button("Focus connections"));
     assertFocusedDocuments("manual-hub", 1, ["manual-hub", "link-a", "link-b", "link-c", "link-d"]);
     assert.equal(container.querySelectorAll('.graph-personal-connection').length, 4, "Pivoting to the hub exposes all four direct saved connections");
     assert.equal(button("Show more connections").disabled, true, "A complete connected component does not offer an empty expansion");
     await selectDocument("link-b");
+    await click(button("Focus connections"));
     assertFocusedDocuments("link-b", 1, ["manual-hub", "link-b"]);
     await click(button("Show more connections"));
     assertFocusedDocuments("link-b", 2, ["manual-hub", "link-a", "link-b", "link-c", "link-d"]);
@@ -856,6 +865,7 @@ async function checkDocumentLayoutChoices() {
     await click(button("Show more connections"));
     assertFocusedDocuments("tree-leaf", 3, ["tree-leaf", "tree-child", "tree-root", "tree-sibling"]);
     await selectDocument("tree-root");
+    await click(button("Focus connections"));
     assertFocusedDocuments("tree-root", 3, ["tree-leaf", "tree-child", "tree-root", "tree-sibling"]);
     await click(button("All documents", ".graph-map-neighborhood button"));
     assert.equal(writes.length, 0);

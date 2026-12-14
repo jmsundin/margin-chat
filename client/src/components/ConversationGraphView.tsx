@@ -1491,6 +1491,10 @@ export default function ConversationGraphView({
   const [initialSceneFitted, setInitialSceneFitted] = useState(navigation.restored);
   const revealedSelectionKeyRef = useRef<string | null>(navigation.restored && selectedConversationId ? `${selectedConversationId}:${detailLevel}` : null);
   const preserveSelectionViewRef = useRef<string | null>(null);
+  // The document last picked by a click on the map. A click only highlights it, its links and their
+  // lines: the camera stays exactly where it is, and the map doesn't re-centre on it (Jon 2026-12-14).
+  // Zooming to it stays an explicit step (the Around switch, Fit, double-click to read).
+  const pickedOnMapRef = useRef<string | null>(null);
   const handledFocusRequestIdRef = useRef<number | null>(null);
   const restoringHistoryRef = useRef(false);
   const [restoreRevision, setRestoreRevision] = useState(0);
@@ -2946,6 +2950,7 @@ export default function ConversationGraphView({
 
     applyViewport(centerNodeInCanvas(selectedPlacement, viewportElement.getBoundingClientRect(), scale));
   }, [applyViewport, detailLevel, fitGraph, scene, selectedConversation, isVisible, browsingGroups, territories, focusedNodeId]);
+  const pickedSelectionShown = () => !!selectedConversationId && pickedOnMapRef.current === selectedConversationId;
   const keepConversationVisible = useCallback((conversationId: string) => {
     const element = viewportRef.current;
     const placement = scene.nodes.find((node) => node.conversationId === conversationId);
@@ -2973,7 +2978,8 @@ export default function ConversationGraphView({
     if (panelView || !isVisible || (!focusedLayout?.arranged && !browsingGroups && !documentsOnly) || restoringHistoryRef.current) return;
     // ResizeObserver fires before the new grid columns are committed. Reveal
     // the selection here, against the placements that are actually rendered.
-    if (focusedNodeId) fitGraph();
+    // A document picked on the map (its page opening beside it) is only kept in view, never refitted.
+    if (focusedNodeId && !pickedSelectionShown()) fitGraph();
     else if (selectedConversation) keepConversationVisible(selectedConversation.id);
     else if (documentsOnly) fitGraph();
     else if (browsingGroups && browsingFootprints.size) applyViewport({ ...viewportStateRef.current,
@@ -2984,7 +2990,7 @@ export default function ConversationGraphView({
   }, [focusedTerritoryId, viewportSize, focusedLayout, isVisible, selectedConversation, keepConversationVisible, applyViewport, browsingGroups, fitGraph, browsingFootprints.size, documentsOnly, focusedNodeId, viewMode, panelView]);
   const revealOnResize = useEffectEvent(() => {
     if (panelView || restoringHistoryRef.current) return;
-    if (focusedNodeId) fitGraph();
+    if (focusedNodeId && !pickedSelectionShown()) fitGraph();
     else if (selectedConversation) keepConversationVisible(selectedConversation.id);
     else if (focusedTerritory || showTerritories) fitGraph();
   });
@@ -3023,6 +3029,16 @@ export default function ConversationGraphView({
     const neighborhoodDepth = focusRequest.neighborhoodDepth;
     if (focusRequest.keepViewMode && !panelView) {
       const id = focusRequest.conversationId;
+      // The document opened because it was clicked on this map: it is already highlighted, and the view stays put.
+      if (pickedOnMapRef.current === id) {
+        if (selectedConversationId !== id) {
+          revealedSelectionKeyRef.current = `${id}:${detailLevel}`;
+          navigation.update({ selectedConversationId: id });
+        }
+        onFocusRequestHandled?.(focusRequest.requestId);
+        return;
+      }
+      pickedOnMapRef.current = null;
       if (scope.kind === "focus") {
         // Focus: the ring moves to the document, unless it is already at its centre.
         if (scope.conversationId !== id) focusConnections(id, scope.depth, documentLayoutMode);
@@ -3852,13 +3868,11 @@ export default function ConversationGraphView({
     if (onSelectBesideDocument) {
       setSnippetTapped(false);
       setSnippetId(null);
+      pickedOnMapRef.current = conversationId;
+      preserveSelectionViewRef.current = null;
+      revealedSelectionKeyRef.current = `${conversationId}:compact`;
       navigation.navigate({ selectedConversationId: conversationId, detailLevel: "compact", source: null, dockedConversationId: null });
       onSelectBesideDocument(conversationId);
-      return;
-    }
-
-    if (scope.kind === "focus") {
-      if (scope.conversationId !== conversationId) focusConnections(conversationId, scope.depth, documentLayoutMode);
       return;
     }
 
@@ -3877,7 +3891,11 @@ export default function ConversationGraphView({
     if (opensInPanel) setDockCollapsed(false);
     onFocusCanvas?.();
     const outsideGroup = !!focusedTerritory && !focusedTerritory.nodes.some((node) => node.conversationId === conversationId);
-    preserveSelectionViewRef.current = outsideGroup ? null : `${conversationId}:${isCanvasMode ? "compact" : "preview"}`;
+    // A click highlights; it never moves the camera. Leaving a focused group is the one exception,
+    // since the document isn't drawn until the map widens to show it.
+    pickedOnMapRef.current = outsideGroup ? null : conversationId;
+    preserveSelectionViewRef.current = null;
+    revealedSelectionKeyRef.current = outsideGroup ? null : `${conversationId}:${isCanvasMode ? "compact" : "preview"}`;
     navigation.navigate({ selectedConversationId: conversationId, detailLevel: isCanvasMode ? "compact" : "preview", source: null,
       ...(!scopedIds.has(conversationId) ? { scope: { kind: "all" } as GraphScope } : {}),
       ...(outsideGroup
@@ -4024,6 +4042,7 @@ export default function ConversationGraphView({
 
   function focusConnections(conversationId: string, depth = 1, mode: DocumentLayoutMode = "connections") {
     if (!conversations[conversationId]) return;
+    pickedOnMapRef.current = null;
     interactions.cancel();
     setInspectedEdge(null);
     setInspectedPersonalConnection(null); setInspectedRelationId(null);
@@ -4635,7 +4654,8 @@ export default function ConversationGraphView({
                 onClick={() => { closeViewOptions(); autoArrangeGraph(); }}>{isAutoArranging ? "Arranging…" : "Tidy up: auto-arrange cards"}</button> : null}
               {scope.kind === "focus" && topicEmbeddings.neighbours.has(scope.conversationId) && documentLayoutMode !== "family" ? <button type="button" aria-pressed={showMeaningRing}
                 onClick={() => { closeViewOptions(); setShowMeaningRing(!showMeaningRing); }}>{showMeaningRing ? "Hide notes similar in meaning" : "Show notes similar in meaning"}</button> : null}
-              {selectedConversation && !focusedNodeId && !panelView ? <button type="button" onClick={() => { closeViewOptions(); focusConnections(selectedConversation.id); }}>Focus connections</button> : null}
+              {/* A click only highlights, so re-centring on the picked document is this explicit step. */}
+              {selectedConversation && focusedNodeId !== selectedConversation.id && !panelView ? <button type="button" onClick={() => { closeViewOptions(); focusConnections(selectedConversation.id, scope.kind === "focus" ? scope.depth : 1, scope.kind === "focus" ? documentLayoutMode : undefined); }}>Focus connections</button> : null}
               {scope.kind === "focus" && !panelView ? <div className="graph-map-neighborhood" role="group" aria-label="Focused connections">
                 <button type="button" disabled={!canExpandNeighborhood} onClick={() => { closeViewOptions(); focusConnections(scope.conversationId, scope.depth + 1, documentLayoutMode); }}>Show more connections</button>
                 <button type="button" onClick={() => { closeViewOptions(); showDocuments(); }}>All documents</button>
