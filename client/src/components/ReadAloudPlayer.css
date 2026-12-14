@@ -80,4 +80,15 @@
 /* The sentence being read, marked on the page itself. */
 ::highlight(read-aloud-sentence) { background-color: #f2c94c55; }
 
-body.is-reading-aloud .live-document-editor { padding-bottom: 150px; }
+/* Room to scroll the page's end, Keep reading included, out from under the player. */
+body.is-reading-aloud .document-body { --document-bottom-padding: calc(160px + env(safe-area-inset-bottom, 0px)); }
+
+/* Fingers need bigger targets than the pointer-sized close, top row, voices, chips and place bar. */
+@media (pointer: coarse) {
+  .read-aloud-close { width: 40px; height: 40px; margin: -8px -12px -8px -4px; }
+  .read-aloud-player .read-aloud-expand { min-height: 40px; margin-block: -7px; }
+  .read-aloud-progress { height: 28px; margin: -3px 0 -5px; }
+  .read-aloud-player .read-aloud-voice { min-height: 40px; align-items: center; }
+  .read-aloud-voices { max-height: 176px; }
+  .read-aloud-player .read-aloud-chips button { min-height: 36px; padding-inline: 12px; }
+}
