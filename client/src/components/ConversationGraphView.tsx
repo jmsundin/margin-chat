@@ -4654,7 +4654,8 @@ export default function ConversationGraphView({
                 onClick={() => { closeViewOptions(); autoArrangeGraph(); }}>{isAutoArranging ? "Arranging…" : "Tidy up: auto-arrange cards"}</button> : null}
               {scope.kind === "focus" && topicEmbeddings.neighbours.has(scope.conversationId) && documentLayoutMode !== "family" ? <button type="button" aria-pressed={showMeaningRing}
                 onClick={() => { closeViewOptions(); setShowMeaningRing(!showMeaningRing); }}>{showMeaningRing ? "Hide notes similar in meaning" : "Show notes similar in meaning"}</button> : null}
-              {selectedConversation && !focusedNodeId && !panelView ? <button type="button" onClick={() => { closeViewOptions(); focusConnections(selectedConversation.id); }}>Focus connections</button> : null}
+              {/* A click only highlights, so re-centring on the picked document is this explicit step. */}
+              {selectedConversation && focusedNodeId !== selectedConversation.id && !panelView ? <button type="button" onClick={() => { closeViewOptions(); focusConnections(selectedConversation.id, scope.kind === "focus" ? scope.depth : 1, scope.kind === "focus" ? documentLayoutMode : undefined); }}>Focus connections</button> : null}
               {scope.kind === "focus" && !panelView ? <div className="graph-map-neighborhood" role="group" aria-label="Focused connections">
                 <button type="button" disabled={!canExpandNeighborhood} onClick={() => { closeViewOptions(); focusConnections(scope.conversationId, scope.depth + 1, documentLayoutMode); }}>Show more connections</button>
                 <button type="button" onClick={() => { closeViewOptions(); showDocuments(); }}>All documents</button>
