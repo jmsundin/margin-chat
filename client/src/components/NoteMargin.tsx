@@ -2,6 +2,8 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
 /** The width a note's own margin adds to the open note, so the notes on it sit beside its text. */
 export const NOTE_MARGIN_WIDTH = 112;
+/** How wide a note on a note grows when it unfolds where its mark was. */
+export const UNFOLDED_NOTE_WIDTH = 248;
 const CHIP_GAP = 4;
 
 export interface NoteMarginChild {
@@ -9,6 +11,11 @@ export interface NoteMarginChild {
   label: string;
   pending: boolean;
   onOpen: () => void;
+  /** The note itself, when it is unfolded in place of its mark. */
+  unfolded?: ReactNode;
+  /** Its name over the unfolded note; a click there folds it back into its mark. */
+  title?: string;
+  onFold?: () => void;
 }
 
 /** Whether a highlighted passage in the note belongs to the given note on it. */
@@ -23,12 +30,13 @@ function anchorFor(frame: HTMLElement, id: string) {
  * small mark for each note on it, level with the line that note answers, just as the page's notes sit
  * beside the page. A curve ties each mark to its line. Notes about the whole note come first, at the top.
  */
-export default function NoteMargin({ note, items }: { note: ReactNode; items: NoteMarginChild[] }) {
+export default function NoteMargin({ note, items, columnWidth = NOTE_MARGIN_WIDTH }: { note: ReactNode; items: NoteMarginChild[]; columnWidth?: number }) {
   const rootRef = useRef<HTMLDivElement>(null);
   const textRef = useRef<HTMLDivElement>(null);
-  const chipRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const chipRefs = useRef<Record<string, HTMLElement | null>>({});
   const [places, setPlaces] = useState<Record<string, { top: number; lineY: number | null; lineEnd: number }>>({});
-  const key = items.map((item) => item.id).join("|");
+  const [columnHeight, setColumnHeight] = useState(0);
+  const key = items.map((item) => `${item.id}${item.unfolded ? "+" : ""}`).join("|");
   useLayoutEffect(() => {
     const root = rootRef.current, text = textRef.current;
     if (!root || !text) return;
@@ -48,22 +56,40 @@ export default function NoteMargin({ note, items }: { note: ReactNode; items: No
         floor = top + height + CHIP_GAP;
       }
       setPlaces((current) => JSON.stringify(current) === JSON.stringify(next) ? current : next);
+      // An unfolded note can run below the note's own text: the note grows to hold it.
+      setColumnHeight(Math.max(0, floor - CHIP_GAP));
     };
     measure();
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
     observer?.observe(text);
+    // An unfolded note grows as it is written in (or as the AI answers), pushing the marks below it down.
+    for (const item of items) { const element = chipRefs.current[item.id]; if (element) observer?.observe(element); }
     return () => observer?.disconnect();
   }, [key]);
   const width = rootRef.current?.offsetWidth ?? 0;
-  const gutterX = Math.max(0, width - NOTE_MARGIN_WIDTH);
+  const gutterX = Math.max(0, width - columnWidth);
   return <div className="note-margin" ref={rootRef}>
     <div className="note-margin-text" ref={textRef}>{note}</div>
-    <div className="note-margin-column" role="group" aria-label="Notes on this note">
-      {items.map((item) => <button key={item.id} type="button" ref={(element) => { chipRefs.current[item.id] = element; }}
-        className={`note-margin-mark${item.pending ? " is-pending" : ""}`} style={{ top: places[item.id]?.top ?? 0, visibility: places[item.id] ? undefined : "hidden" }}
-        title={item.label} aria-label={`Open note on this note: ${item.label}`} onClick={item.onOpen}>
-        <span className="note-margin-mark-dot" aria-hidden="true" /><span className="note-margin-mark-text">{item.label}</span>
-      </button>)}
+    <div className="note-margin-column" role="group" aria-label="Notes on this note"
+      style={{ flexBasis: columnWidth === NOTE_MARGIN_WIDTH ? undefined : columnWidth, minHeight: columnHeight || undefined }}>
+      {items.map((item) => {
+        const place = { top: places[item.id]?.top ?? 0, visibility: places[item.id] ? undefined : "hidden" as const };
+        const ref = (element: HTMLElement | null) => { chipRefs.current[item.id] = element; };
+        // Unfolded, the mark grows into the note right where it sat: its name on top (click to fold), the note below.
+        if (item.unfolded) return <div key={item.id} ref={ref} className="note-margin-unfolded" style={place} data-unfolded-note-id={item.id}>
+          <button type="button" className="note-margin-unfolded-head" aria-expanded="true" onClick={item.onFold}
+            aria-label={`Fold note on this note: ${item.title || item.label}`} title="Fold back into its mark">
+            <span className={`note-margin-mark-dot${item.pending ? " is-pending" : ""}`} aria-hidden="true" />
+            <span className="note-margin-unfolded-title">{item.title || item.label}</span>
+          </button>
+          {item.unfolded}
+        </div>;
+        return <button key={item.id} type="button" ref={ref}
+          className={`note-margin-mark${item.pending ? " is-pending" : ""}`} style={place} aria-expanded="false"
+          title={item.label} aria-label={`Open note on this note: ${item.label}`} onClick={item.onOpen}>
+          <span className="note-margin-mark-dot" aria-hidden="true" /><span className="note-margin-mark-text">{item.label}</span>
+        </button>;
+      })}
     </div>
     <svg className="note-margin-links" aria-hidden="true" width="100%" height="100%">
       {items.map((item) => {

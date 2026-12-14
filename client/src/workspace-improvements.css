@@ -166,9 +166,16 @@ html.is-page-zoom-locked body { touch-action: pan-x pan-y; }
   content: ""; position: absolute; top: 0; bottom: 0; left: 5px; width: 2px; border-radius: 1px;
   background: var(--accent); opacity: 0; transition: opacity 150ms ease;
 }
-.conversation-tree-expanded > .panel-margin-divider:hover::after,
-.conversation-tree-expanded.is-resizing > .panel-margin-divider::after { opacity: .55; }
+.conversation-tree-expanded > .panel-margin-divider:hover::after { opacity: .55; }
 .conversation-tree-expanded > .panel-margin-divider:focus-visible { outline: none; }
-.conversation-tree-expanded > .panel-margin-divider:focus-visible::after { opacity: 1; }
+.conversation-tree-expanded > .panel-margin-divider:focus-visible::after,
+.conversation-tree-expanded.is-resizing > .panel-margin-divider.is-dragging::after { opacity: 1; }
+/* Only the edge under the pointer (or being dragged) shows a line: while one edge is dragged, the other
+   stays quiet, so a page never shows two green lines at once. */
+.conversation-tree-expanded.is-resizing > :is(.panel-resize-handle, .panel-margin-divider):not(.is-dragging)::after { opacity: 0; }
+/* A note open in the margin reaches past the page's right edge (and, when the margin widens for it, past the
+   page/margin line). Neither edge may draw its line across the note or catch clicks meant for it, so both rest
+   while a note is open; closing the note brings them back. */
+.conversation-tree-expanded:has(> .document-panel .document-margin-mark-note) > :is(.panel-resize-handle:not(.is-left-edge), .panel-margin-divider) { display: none; }
 .app-shell.is-document-maximized .conversation-tree-expanded.is-maximized-document > .panel-margin-divider,
 .conversation-tree-expanded:has(> .document-panel.is-roadmap) > .panel-margin-divider { display: none; }

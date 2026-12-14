@@ -80,7 +80,7 @@ import {
   getSpaceRootIds, isInSpace, orderSpaces, removeDocumentFromSession, renameSession, switchSession,
 } from "./lib/workspaceSessions";
 import DocumentChildrenMenu from "./components/DocumentChildrenMenu";
-import NoteMargin, { NOTE_MARGIN_WIDTH } from "./components/NoteMargin";
+import NoteMargin, { NOTE_MARGIN_WIDTH, UNFOLDED_NOTE_WIDTH } from "./components/NoteMargin";
 import { DOCUMENT_MARGIN_GUTTER, DOCUMENT_MARKS_PHONE_WIDTH, DOCUMENT_MARKS_WIDTH, type DocumentMarginItem } from "./components/DocumentMargin";
 import NotebookCustomise from "./components/NotebookCustomise";
 import NoteChatPanel from "./components/NoteChatPanel";
@@ -857,8 +857,10 @@ function WorkspaceAppContent({
   const localDirectoryStatus = vault.localDirectoryStatus;
   const [mainViewMode, setMainViewMode] = useState<MainViewMode>("chat");
   const [closedMarginNotes, setClosedMarginNotes] = useState<Record<string, boolean>>({});
-  /** The note on a note (or deeper) open on top of its stack in the margin; its notes above show as strips. */
+  /** On phones, the note on a note (or deeper) open on top of its stack in the note sheet; its notes above show as strips. */
   const [stackedNoteId, setStackedNoteId] = useState<string | null>(null);
+  /** On wider screens a note on a note unfolds where its mark is, in its note's own margin: note id → the note on it unfolded there. */
+  const [unfoldedNotes, setUnfoldedNotes] = useState<Record<string, string>>({});
   // Notes opened beside the page. A note is one kind of document wherever it shows: in its page's margin,
   // or opened beside the page like any other document. Opening it beside changes how it shows, never its data.
   const [notesBeside, setNotesBeside] = useState<string[]>(() => loadNotesBeside());
@@ -867,12 +869,31 @@ function WorkspaceAppContent({
   useEffect(() => { saveNotesBeside(notesBeside); }, [notesBeside]);
   /** A note that sits in its page's margin now, so not one opened beside the page. */
   const isCompactDocument = (conversation: Conversation | undefined) => isMarginNoteDocument(conversation) && !notesBesideSet.has(conversation!.id);
-  // A note on a note chosen elsewhere (sidebar, search, breadcrumbs) opens on top of its stack.
+  // A note on a note chosen elsewhere (sidebar, search, breadcrumbs) unfolds in place (on phones, opens on top of its stack).
   useEffect(() => {
     const note = state.conversations[state.activeConversationId];
     const parent = note?.parentId ? state.conversations[note.parentId] : undefined;
-    if (note && isCompactDocument(note) && isCompactDocument(parent)) setStackedNoteId(note.id);
+    if (note && isCompactDocument(note) && isCompactDocument(parent)) showNoteOnNote(note.id, parent!.id);
   }, [state.activeConversationId]);
+  /** Unfolds a note on a note where its mark is, and every note on notes above it, so it can be seen. */
+  function unfoldNote(id: string, parentId: string) {
+    setUnfoldedNotes((current) => {
+      const next = { ...current, [parentId]: id };
+      for (let note = state.conversations[parentId]; note?.parentId; note = state.conversations[note.parentId]) {
+        const parent = state.conversations[note.parentId];
+        if (!isCompactDocument(note) || !isCompactDocument(parent)) break;
+        next[parent!.id] = note.id;
+      }
+      return next;
+    });
+  }
+  function foldNote(parentId: string) {
+    setUnfoldedNotes((current) => { const next = { ...current }; delete next[parentId]; return next; });
+  }
+  /** Shows a note on a note: unfolded in place on wider screens, on top of its stack in the phone's note sheet. */
+  function showNoteOnNote(id: string, parentId: string) {
+    if (getIsMobileViewport()) setStackedNoteId(id); else unfoldNote(id, parentId);
+  }
   // One document filling the window; everything else stays mounted underneath so restoring is exact.
   const [maximizedDocumentId, setMaximizedDocumentId] = useState<string | null>(null);
   const [marginResizePreviews, setMarginResizePreviews] = useState<Record<string, MarginDocumentSize | undefined>>({});
@@ -5135,9 +5156,9 @@ function WorkspaceAppContent({
       return focusDocument({ ...current, conversations: { ...current.conversations, [parent.id]: parent, [id]: child } }, id);
     });
     setClosedMarginNotes((current) => ({ ...current, [args.conversationId]: false }));
-    // A note written on a note goes on top of that note's stack in the margin, ready to type in.
+    // A note written on a note unfolds beside its line in that note's margin (on phones, on top of its stack), ready to type in.
     const source = state.conversations[args.conversationId];
-    if (source && isCompactDocument(source)) setStackedNoteId(id);
+    if (source && isCompactDocument(source)) showNoteOnNote(id, source.id);
     setDocumentFocusSequence((sequence) => sequence + 1);
     return id;
   }
@@ -7601,9 +7622,9 @@ function WorkspaceAppContent({
       onVisibleOutlineChange={handleVisibleOutlineChange}
       onClearSelection={() => { if (!isReselectingSelection()) setSelectionDraft((current) => current?.conversationId === conversation.id ? null : current); }}
       onOpenBranch={(id) => {
-        // A passage in a margin note with a note of its own: that note stacks over this one, in the margin.
+        // A passage in a margin note with a note of its own: that note unfolds beside it (on phones, stacks over it).
         const child = state.conversations[id];
-        if (child && child.parentId === conversation.id && isCompactDocument(conversation) && isCompactDocument(child)) { setStackedNoteId(id); return; }
+        if (child && child.parentId === conversation.id && isCompactDocument(conversation) && isCompactDocument(child)) { showNoteOnNote(id, conversation.id); return; }
         handleOpenDocumentReference(conversation.id, id);
       }}
       onRemoveLink={(id) => handleRemoveDocumentLink(conversation.id, id)}
@@ -7707,11 +7728,15 @@ function WorkspaceAppContent({
         {renderConversationChatPanel(note, view, undefined, false, true)}
       </MarginDocumentFrame>;
     // In the page's margin, a note's own notes sit in a narrow margin beside it, level with their lines.
+    // A click unfolds one right where its mark is (on phones it opens on top of the note's stack instead).
     const children = stacked ? getMarginDocuments(note) : [];
+    const unfoldedId = isMobileViewport ? undefined : unfoldedNotes[note.id];
     return <div className="margin-document-family">
-      {children.length ? <NoteMargin note={frame} items={children.map((child) => {
+      {children.length ? <NoteMargin note={frame} columnWidth={getNoteMarginWidth(note)} items={children.map((child) => {
         const pending = Boolean(child.document?.generations.some((generation) => generation.status === "streaming"));
-        return { id: child.id, pending, onOpen: () => setStackedNoteId(child.id),
+        return { id: child.id, pending, onOpen: () => showNoteOnNote(child.id, note.id), onFold: () => foldNote(note.id),
+          title: isPlaceholderDocumentTitle(child.title) ? undefined : child.title,
+          unfolded: child.id === unfoldedId ? renderMarginFamily(child, view, true, true) : undefined,
           label: getEditableDocumentText(child).trim().split(/\r?\n/)[0]?.slice(0, 80) || (pending ? "Thinking…" : child.title) };
       })} /> : frame}
       {stacked ? null : renderDocumentMarginNotes(note, view)}
@@ -7721,7 +7746,15 @@ function WorkspaceAppContent({
    * Notes on notes stack: the note open in the margin and, over it, the note on it the reader stepped
    * into, and so on. Returns the chain from the margin's note down to the one on top.
    */
+  /** How much width a note's own margin needs beside its text: marks only, or a note unfolded there (and its own). */
+  function getNoteMarginWidth(note: Conversation): number {
+    const children = getMarginDocuments(note);
+    if (!children.length) return 0;
+    const open = isMobileViewport ? undefined : children.find((child) => child.id === unfoldedNotes[note.id]);
+    return open ? UNFOLDED_NOTE_WIDTH + getNoteMarginWidth(open) : NOTE_MARGIN_WIDTH;
+  }
   function getNoteStack(root: Conversation): Conversation[] {
+    if (!isMobileViewport) return [root];
     const path: Conversation[] = [];
     for (let note = stackedNoteId ? state.conversations[stackedNoteId] : undefined; note; note = note.parentId ? state.conversations[note.parentId] : undefined) {
       if (note.id === root.id) return [root, ...path];
@@ -7779,7 +7812,7 @@ function WorkspaceAppContent({
       const stack = getNoteStack(note), top = stack[stack.length - 1];
       return { id: note.id, anchored: Boolean(note.branchAnchor), node: renderMarginFamily(top, view, true, true), foldable: true,
         label: getEditableDocumentText(note).trim().split(/\r?\n/)[0]?.slice(0, 80) || note.title,
-        title: noteTitle(top), createdAt: top.createdAt, extraWidth: getMarginDocuments(top).length ? NOTE_MARGIN_WIDTH : 0,
+        title: noteTitle(top), createdAt: top.createdAt, extraWidth: getNoteMarginWidth(top),
         stack: stack.length > 1 ? stack.slice(0, -1).map((layer) => ({ id: layer.id, label: noteTitle(layer) || getEditableDocumentText(layer).trim().split(/\r?\n/)[0]?.slice(0, 80) || "Note",
           onOpen: () => setStackedNoteId(layer.id === note.id ? null : layer.id) })) : undefined,
         ai: Boolean(note.document?.blocks.length) && note.document!.blocks.every((block) => block.authorship === "ai" || !block.content.trim()),
