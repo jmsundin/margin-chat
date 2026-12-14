@@ -259,13 +259,22 @@ export function createVaultTransport(userId?: string, onProjectionStatus?: (stat
     if (plan?.mode === "direct" && typeof plan.pathname === "string") {
       const { uploadPresigned } = await import("@vercel/blob/client");
       onUploadProgress?.({ path, loaded: 0, total: bytes.length });
-      await uploadPresigned(plan.pathname, new Blob([new Uint8Array(bytes)], { type: contentType }), {
-        access: "private", contentType, multipart: bytes.length > MULTIPART_BYTES,
-        onUploadProgress: ({ loaded }) => onUploadProgress?.({ path, loaded: Math.min(loaded, bytes.length), total: bytes.length }),
-        handleUploadUrl: `${apiServerUrl()}/api/vault/upload`,
-        clientPayload: JSON.stringify(upload),
-        headers: { "X-Margin-Vault-Write": "1", ...(userId ? { "X-Margin-Vault-User": userId } : {}) },
-      });
+      // The SDK can report progress once more after the upload settles; that late report
+      // would land after the "done" (null) update and leave the progress showing.
+      let settled = false;
+      try {
+        await uploadPresigned(plan.pathname, new Blob([new Uint8Array(bytes)], { type: contentType }), {
+          access: "private", contentType, multipart: bytes.length > MULTIPART_BYTES,
+          onUploadProgress: ({ loaded }) => {
+            if (!settled) onUploadProgress?.({ path, loaded: Math.min(loaded, bytes.length), total: bytes.length });
+          },
+          handleUploadUrl: `${apiServerUrl()}/api/vault/upload`,
+          clientPayload: JSON.stringify(upload),
+          headers: { "X-Margin-Vault-Write": "1", ...(userId ? { "X-Margin-Vault-User": userId } : {}) },
+        });
+      } finally {
+        settled = true;
+      }
     } else if (plan?.mode !== "stored") {
       throw new Error("The server returned an invalid upload plan.");
     }
