@@ -323,10 +323,10 @@ try {
   assert(nestedId);
   assert.equal(latest.conversations[nestedId].parentId, noteId);
   assert.equal(latest.conversations[nestedId].branchAnchor, null);
-  // A note on a note unfolds where its mark is, in its note's own margin, beside the note it answers.
+  // A note on a note shows inside it, indented under the line it answers, open and foldable.
   assert(notePane(nestedId).closest(`[data-margin-notes-for="${latest.conversations[noteId].parentId}"]`));
-  assert(notePane(nestedId).closest(`.note-margin-unfolded[data-unfolded-note-id="${nestedId}"]`), "The note on the note unfolds in place.");
-  assert(!browser.document.querySelector(".note-stack-strip"), "On wider screens notes on notes no longer stack.");
+  assert(notePane(nestedId).closest(`.note-child[data-note-child-id="${nestedId}"]`), "The note on the note shows indented inside it.");
+  assert(!browser.document.querySelector(".note-stack-strip"), "Notes on notes no longer stack.");
   await act(async () => editor(nestedId).commands.insertContent('Nested document content'));
   await settle();
   assert(latest.conversations[nestedId].document!.blocks.some((block) => block.content.includes('Nested document content')));
