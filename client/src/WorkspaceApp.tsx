@@ -80,6 +80,7 @@ import {
   getSpaceRootIds, isInSpace, orderSpaces, removeDocumentFromSession, renameSession, switchSession,
 } from "./lib/workspaceSessions";
 import DocumentChildrenMenu from "./components/DocumentChildrenMenu";
+import NoteMargin, { NOTE_MARGIN_WIDTH } from "./components/NoteMargin";
 import { DOCUMENT_MARGIN_GUTTER, DOCUMENT_MARKS_PHONE_WIDTH, DOCUMENT_MARKS_WIDTH, type DocumentMarginItem } from "./components/DocumentMargin";
 import NotebookCustomise from "./components/NotebookCustomise";
 import NoteChatPanel from "./components/NoteChatPanel";
@@ -7698,15 +7699,22 @@ function WorkspaceAppContent({
     return marginMarks ? marksWidth : getMarginColumnWidth(conversation, includePreview) + DOCUMENT_MARGIN_GUTTER + 10;
   }
   function renderMarginFamily(note: Conversation, view: "chat" | "graph", fitContent = false, stacked = false) {
-    return <div className="margin-document-family">
-      <MarginDocumentFrame data-document-id={note.id} size={note.document?.marginNote?.size} fitContent={fitContent}
+    const frame = <MarginDocumentFrame data-document-id={note.id} size={note.document?.marginNote?.size} fitContent={fitContent}
         onResize={(size) => handleResizeMarginDocument(note.id, size)}
         onResizePreview={(size) => setMarginResizePreviews((current) => ({ ...current, [note.id]: size ?? undefined }))}
         onPointerDownCapture={() => handleFocusVisibleDocument(note.id)}
         onFocusCapture={() => handleFocusVisibleDocument(note.id)}>
         {renderConversationChatPanel(note, view, undefined, false, true)}
-      </MarginDocumentFrame>
-      {stacked ? renderStackedNoteChildren(note) : renderDocumentMarginNotes(note, view)}
+      </MarginDocumentFrame>;
+    // In the page's margin, a note's own notes sit in a narrow margin beside it, level with their lines.
+    const children = stacked ? getMarginDocuments(note) : [];
+    return <div className="margin-document-family">
+      {children.length ? <NoteMargin note={frame} items={children.map((child) => {
+        const pending = Boolean(child.document?.generations.some((generation) => generation.status === "streaming"));
+        return { id: child.id, pending, onOpen: () => setStackedNoteId(child.id),
+          label: getEditableDocumentText(child).trim().split(/\r?\n/)[0]?.slice(0, 80) || (pending ? "Thinking…" : child.title) };
+      })} /> : frame}
+      {stacked ? null : renderDocumentMarginNotes(note, view)}
     </div>;
   }
   /**
@@ -7721,21 +7729,6 @@ function WorkspaceAppContent({
       path.unshift(note);
     }
     return [root];
-  }
-  /** Under an open note, its own notes (the AI's answers to lines in it): one tap puts that note on top of the stack. */
-  function renderStackedNoteChildren(note: Conversation) {
-    const children = getMarginDocuments(note);
-    if (!children.length) return null;
-    return <div className="note-stack-children" role="group" aria-label="Notes on this note">
-      {children.map((child) => {
-        const pending = Boolean(child.document?.generations.some((generation) => generation.status === "streaming"));
-        const label = getEditableDocumentText(child).trim().split(/\r?\n/)[0]?.slice(0, 80) || (pending ? "Thinking…" : child.title);
-        return <button key={child.id} type="button" className={`note-stack-child${pending ? " is-pending" : ""}`}
-          title={label} aria-label={`Open note on this note: ${label}`} onClick={() => setStackedNoteId(child.id)}>
-          <span className="note-stack-child-dot" aria-hidden="true" /><span className="note-stack-child-text">{label}</span>
-        </button>;
-      })}
-    </div>;
   }
   /** The note's own "make it a page" button, next to its ⋮ and ×: a note that outgrew the margin becomes a side document. */
   function renderTurnIntoSideDocButton(note: Conversation) {
@@ -7786,7 +7779,7 @@ function WorkspaceAppContent({
       const stack = getNoteStack(note), top = stack[stack.length - 1];
       return { id: note.id, anchored: Boolean(note.branchAnchor), node: renderMarginFamily(top, view, true, true), foldable: true,
         label: getEditableDocumentText(note).trim().split(/\r?\n/)[0]?.slice(0, 80) || note.title,
-        title: noteTitle(top), createdAt: top.createdAt,
+        title: noteTitle(top), createdAt: top.createdAt, extraWidth: getMarginDocuments(top).length ? NOTE_MARGIN_WIDTH : 0,
         stack: stack.length > 1 ? stack.slice(0, -1).map((layer) => ({ id: layer.id, label: noteTitle(layer) || getEditableDocumentText(layer).trim().split(/\r?\n/)[0]?.slice(0, 80) || "Note",
           onOpen: () => setStackedNoteId(layer.id === note.id ? null : layer.id) })) : undefined,
         ai: Boolean(note.document?.blocks.length) && note.document!.blocks.every((block) => block.authorship === "ai" || !block.content.trim()),

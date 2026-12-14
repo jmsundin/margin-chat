@@ -32,6 +32,8 @@ export interface DocumentMarginItem {
    * a strip above the open note; clicking one steps back to it. `title`, `createdAt` and `node` are the top note's.
    */
   stack?: { id: string; label: string; onOpen: () => void }[];
+  /** Room the open note needs beyond the usual note width: the narrow margin for its own notes. */
+  extraWidth?: number;
 }
 
 interface Props {
@@ -539,14 +541,15 @@ export default function DocumentMargin({ bodyRef, documentId, label, items, widt
   const [widenBy, setWidenBy] = useState(0);
   const widenRef = useRef(0);
   const [openNoteWidth, setOpenNoteWidth] = useState(noteWidth);
+  const wantWidth = noteWidth + (items.find((item) => item.id === openId)?.extraWidth ?? 0);
   useLayoutEffect(() => {
     const aside = asideRef.current;
-    if (!marks || !openId || sheet || !aside) { widenRef.current = 0; setWidenBy(0); setOpenNoteWidth(noteWidth); return; }
+    if (!marks || !openId || sheet || !aside) { widenRef.current = 0; setWidenBy(0); setOpenNoteWidth(wantWidth); return; }
     const measure = () => {
       const current = widenRef.current;
       // Room from the margin's left edge to the window (or the next document), as if not widened.
       const room = freeRoomRight(aside, 8) + aside.offsetWidth - current;
-      const fit = openNoteFit(room, (bodyRef.current?.clientWidth ?? 0) + current, noteWidth);
+      const fit = openNoteFit(room, (bodyRef.current?.clientWidth ?? 0) + current, wantWidth);
       widenRef.current = fit.widen;
       setWidenBy(fit.widen);
       setOpenNoteWidth(fit.width);
@@ -554,7 +557,7 @@ export default function DocumentMargin({ bodyRef, documentId, label, items, widt
     measure();
     window.addEventListener("resize", measure);
     return () => window.removeEventListener("resize", measure);
-  }, [marks, openId, sheet, noteWidth, width]);
+  }, [marks, openId, sheet, wantWidth, width]);
   useEffect(() => { onWidenChange?.(widenBy); }, [widenBy]);
   // Marks mode: a note chosen elsewhere (Children menu, search, a new question) opens from its dot.
   useEffect(() => { if (marks && activeId && items.some((item) => item.id === activeId)) setOpenId(activeId); }, [marks, activeId, itemKey]);
