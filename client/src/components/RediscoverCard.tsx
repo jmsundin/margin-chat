@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import type { AppState } from "@margin-chat/workspace-contracts";
+import { isHiddenFromAI, type AppState } from "@margin-chat/workspace-contracts";
 import {
   applyRediscoverAnswer, dayNumber, readRediscoverLevel, pickRediscoverNote, readRediscoverLog, readRediscoverOn, rediscoverDueToday,
   saveRediscoverLog, saveRediscoverOn, subscribeRediscoverOn, type RediscoverAnswer, type RediscoverPick,
 } from "../lib/rediscover";
 import { interfaceSettingsLoaded, onInterfaceSettingsLoaded } from "../lib/interfaceSettings";
+import { buildRelatedIndex } from "../lib/relatedBeside";
+import { findConnectionPair, type ConnectionPair } from "../lib/connections";
+import { readFeatures, setFeature, useFeature } from "../lib/features";
 import "./RediscoverCard.css";
 
 /** Long enough that the app has settled and the person has seen where they are. */
@@ -49,24 +52,40 @@ export function useRediscoverLevel() {
 }
 
 /**
+ * Whether today's card is a pair (Connection questions on): every other day, or any day there is
+ * no single note to bring back.
+ */
+export function pairDay(today: number) {
+  return today % 2 === 0;
+}
+
+/**
  * The Rediscover card: once a day at most, one older note that seems to matter, with four answers
  * that set when it comes back. See lib/rediscover.ts for how the note and the timing are chosen.
+ * With Connection questions on, some days it is two older notes that never link but share an idea
+ * (lib/connections.ts), and "Ask how they connect" opens both and has the AI ask how.
  */
-export default function RediscoverCard({ ready, state, activeId, onOpen }: {
+export default function RediscoverCard({ ready, state, activeId, onOpen, onConnectPair }: {
   /** The vault is read and the workspace can be used. */
   ready: boolean;
   state: Pick<AppState, "conversations">;
   activeId: string;
   onOpen: (conversationId: string, blockId?: string) => void;
+  /** Opens the first note with the second beside it, and asks the AI how they connect. */
+  onConnectPair?: (pair: ConnectionPair) => void;
 }) {
   const on = useRediscoverOn();
+  const connections = useFeature("connections");
   const [pick, setPick] = useState<RediscoverPick | null>(null);
+  const [pair, setPair] = useState<ConnectionPair | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [settingsLoaded, setSettingsLoaded] = useState(interfaceSettingsLoaded);
   const tried = useRef(false);
   const held = useRef(new Set<string>());
   const latest = useRef({ state, activeId });
   latest.current = { state, activeId };
+  const onConnectPairRef = useRef(onConnectPair);
+  onConnectPairRef.current = onConnectPair;
 
   useEffect(() => onInterfaceSettingsLoaded(() => setSettingsLoaded(true)), []);
 
@@ -85,6 +104,11 @@ export default function RediscoverCard({ ready, state, activeId, onOpen }: {
       if (!rediscoverDueToday(log, today)) return;
       const { state: current, activeId: active } = latest.current;
       const next = pickRediscoverNote({ state: current, log, now, skipIds: [active] });
+      if (readFeatures().connections && onConnectPairRef.current && (!next || pairDay(today))) {
+        const skip = new Set([active, ...Object.values(current.conversations).filter((doc) => isHiddenFromAI(doc)).map((doc) => doc.id)]);
+        const found = findConnectionPair({ index: buildRelatedIndex(current, now), state: current, log, now, skip });
+        if (found) { saveRediscoverLog({ ...log, shown: today }); setPair(found); return; }
+      }
       if (!next) return;
       saveRediscoverLog({ ...log, shown: today });
       setPick(next);
@@ -93,7 +117,19 @@ export default function RediscoverCard({ ready, state, activeId, onOpen }: {
     return () => window.clearTimeout(timer);
   }, [ready, on, settingsLoaded]);
 
+  function answerPair(kind: RediscoverAnswer) {
+    if (!pair) return;
+    const today = dayNumber(Date.now());
+    saveRediscoverLog(applyRediscoverAnswer(applyRediscoverAnswer(readRediscoverLog(), pair.a.id, kind, today), pair.b.id, kind, today));
+    if (kind === "open") { setPair(null); onConnectPair?.(pair); return; }
+    const message = kind === "notNow" ? "These two will come back in about two weeks." : null;
+    if (!message) { setPair(null); return; }
+    setFeedback(message);
+    window.setTimeout(() => { setPair(null); setFeedback(null); }, 2600);
+  }
+
   function answer(kind: RediscoverAnswer) {
+    if (pair) { answerPair(kind); return; }
     if (!pick) return;
     saveRediscoverLog(applyRediscoverAnswer(readRediscoverLog(), pick.id, kind, dayNumber(Date.now())));
     if (kind === "open") { setPick(null); onOpen(pick.id, pick.blockId); return; }
@@ -107,7 +143,7 @@ export default function RediscoverCard({ ready, state, activeId, onOpen }: {
   const answerRef = useRef(answer);
   answerRef.current = answer;
   useEffect(() => {
-    if (!pick || feedback) return;
+    if ((!pick && !pair) || feedback) return;
     let timer = 0;
     const check = () => {
       if (held.current.size) timer = window.setTimeout(check, 10_000);
@@ -115,7 +151,7 @@ export default function RediscoverCard({ ready, state, activeId, onOpen }: {
     };
     timer = window.setTimeout(check, HIDE_AFTER_MS);
     return () => window.clearTimeout(timer);
-  }, [pick, feedback]);
+  }, [pick, pair, feedback]);
 
   const hold = (reason: string) => { held.current.add(reason); };
   const release = (reason: string) => { held.current.delete(reason); };
@@ -126,6 +162,47 @@ export default function RediscoverCard({ ready, state, activeId, onOpen }: {
     window.setTimeout(() => { setPick(null); setFeedback(null); }, 4000);
   }
 
+  function turnOffConnections() {
+    setFeature("connections", false);
+    setFeedback("Connection questions are off. Turn them back on in Settings → Features.");
+    window.setTimeout(() => { setPair(null); setFeedback(null); }, 4000);
+  }
+
+  if (pair && (on && (connections || feedback))) {
+    return (
+      <aside className="rediscover-card is-pair" aria-labelledby="rediscover-pair-title"
+        onPointerEnter={() => hold("hover")} onPointerLeave={() => release("hover")}
+        onFocus={() => hold("focus")} onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) release("focus"); }}>
+        <div className="rediscover-card-head">
+          <span className="rediscover-card-eyebrow" id="rediscover-pair-title">Two notes that might connect</span>
+          <button type="button" className="rediscover-card-close" aria-label="Close" onClick={() => answer("ignored")}>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg>
+          </button>
+        </div>
+        <div className="rediscover-card-pair">
+          <button type="button" className="rediscover-card-title" onClick={() => { setPair(null); onOpen(pair.a.id); }}>
+            {pair.a.title}{pair.a.when ? <span className="rediscover-card-pair-when">{pair.a.when}</span> : null}
+          </button>
+          <span className="rediscover-card-and" aria-hidden="true">and</span>
+          <button type="button" className="rediscover-card-title" onClick={() => { setPair(null); onOpen(pair.b.id); }}>
+            {pair.b.title}{pair.b.when ? <span className="rediscover-card-pair-when">{pair.b.when}</span> : null}
+          </button>
+        </div>
+        <p className="rediscover-card-question">They never link to each other, but both mention {joinShared(pair.shared)}. How might they connect?</p>
+        {feedback ? <p className="rediscover-card-feedback" role="status">{feedback}</p> : (
+          <div className="rediscover-card-actions">
+            <button type="button" className="rediscover-card-action is-primary" onClick={() => answer("open")}>Ask how they connect</button>
+            <button type="button" className="rediscover-card-action" onClick={() => answer("notNow")}>Not now</button>
+          </div>
+        )}
+        {feedback ? null : (
+          <div className="rediscover-card-footer">
+            <button type="button" className="rediscover-card-off" onClick={turnOffConnections}>Turn off connection questions</button>
+          </div>
+        )}
+      </aside>
+    );
+  }
   if (!pick || (!on && !feedback)) return null;
   return (
     <aside className="rediscover-card" aria-labelledby="rediscover-title" aria-describedby="rediscover-excerpt"
@@ -155,4 +232,8 @@ export default function RediscoverCard({ ready, state, activeId, onOpen }: {
       )}
     </aside>
   );
+}
+
+function joinShared(words: string[]) {
+  return words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`;
 }

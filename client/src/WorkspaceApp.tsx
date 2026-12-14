@@ -131,6 +131,7 @@ import { revealInFolderLabel } from "./lib/vaultFsDesktop";
 import FolderDeletionPrompt from "./components/FolderDeletionPrompt";
 import RediscoverCard from "./components/RediscoverCard";
 import RelatedBeside from "./components/RelatedBeside";
+import { bestBlockFor, connectionPrompt, noteExcerpt, type ConnectionPair } from "./lib/connections";
 import OnlyCopyPrompt from "./components/OnlyCopyPrompt";
 import VaultFolderGate from "./components/VaultFolderGate";
 import { useDesktopWindowTitle } from "./lib/desktopWindowTitle";
@@ -2104,6 +2105,40 @@ function WorkspaceAppContent({
     document.addEventListener("keydown", onKey, true);
     return () => { document.removeEventListener("keydown", onKey, true); window.clearTimeout(timer); };
   }, [notebookPrefs.aiBehaviour]);
+  /**
+   * Connection questions: the AI asks, in a margin note on a passage, how it connects to an older
+   * note of the person's (which it names as a [[link]], so the two are joined on the map too).
+   */
+  const connectionAsk = useRef<{ ask: (conversationId: string, blockId: string, otherId: string) => void; pair: (pair: ConnectionPair) => void }>({ ask: () => undefined, pair: () => undefined });
+  const openLinkedDocumentBesideRef = useRef<(sourceId: string, targetId: string) => void>(() => undefined);
+  connectionAsk.current.ask = (conversationId: string, blockId: string, otherId: string) => {
+    const conversations = currentStateRef.current.conversations;
+    const conversation = conversations[conversationId], other = conversations[otherId];
+    if (!conversation || !other || isHiddenFromAI(other)) return;
+    const block = getEditableDocument(conversation).blocks.find((item) => item.id === blockId);
+    if (!block) return;
+    const content = block.content, end = content.trimEnd().length;
+    let from = content.length - content.trimStart().length;
+    const marks = /^(?:#{1,6}[ \t]+|[-*+][ \t]+(?:\[[ xX]\][ \t]+)?|\d+[.)][ \t]+|>[ \t]*)/.exec(content.slice(from));
+    if (marks) from += marks[0].length;
+    if (end - from > 900) from = end - 900;
+    if (end - from < 4) return;
+    handleDocumentSubmit(conversationId, {
+      blockId, from, to: end, quote: content.slice(from, end), sourceContent: content,
+      prompt: connectionPrompt({ title: other.title, excerpt: noteExcerpt(other) }), destination: "margin", replaceSelection: false, background: true,
+    });
+  };
+  connectionAsk.current.pair = ({ a, b, shared }: ConnectionPair) => {
+    if (!currentStateRef.current.conversations[a.id] || !currentStateRef.current.conversations[b.id]) return;
+    handleNavigateDocumentConnector({ conversationId: a.id });
+    // Once the first note is on screen: the second opens beside it, and the question lands in the first's margin.
+    window.setTimeout(() => {
+      openLinkedDocumentBesideRef.current(a.id, b.id);
+      const first = currentStateRef.current.conversations[a.id];
+      const blockId = first && bestBlockFor(getEditableDocument(first).blocks, shared);
+      if (blockId) connectionAsk.current.ask(a.id, blockId, b.id);
+    }, 500);
+  };
   /** On a computer the quiet page puts the path, and tabs when there's more than one, on a single line. */
   const quietHeader = quietPage && !isMobileViewport;
   /** The document search's Ask AI talks about: the one being read, when it is a document, note or page. */
@@ -6291,6 +6326,7 @@ function WorkspaceAppContent({
   }
 
   /** In the same family it opens as Open beside does; from another family it joins as a guest after its link's document. */
+  openLinkedDocumentBesideRef.current = openLinkedDocumentBeside;
   function openLinkedDocumentBeside(sourceId: string, targetId: string) {
     if (!state.conversations[targetId] || targetId === sourceId) return;
     const sameFamily = getFamilyRootId(state.conversations, targetId) === getFamilyRootId(state.conversations, sourceId);
@@ -8058,9 +8094,11 @@ function WorkspaceAppContent({
           />
         </div>
         {!inExtension && !activeIsLinkGuest ? <RediscoverCard ready={vault.ready} state={state} activeId={activeConversation.id}
-          onOpen={(conversationId, blockId) => handleNavigateDocumentConnector({ conversationId, blockId })} /> : null}
+          onOpen={(conversationId, blockId) => handleNavigateDocumentConnector({ conversationId, blockId })}
+          onConnectPair={(pair) => connectionAsk.current.pair(pair)} /> : null}
         {!inExtension && !activeIsLinkGuest && vault.ready ? <RelatedBeside state={state} active={activeConversation}
-          onOpenBeside={(conversationId) => openLinkedDocumentBeside(activeConversation.id, conversationId)} /> : null}
+          onOpenBeside={(conversationId) => openLinkedDocumentBeside(activeConversation.id, conversationId)}
+          onConnect={(conversationId, blockId, otherId) => connectionAsk.current.ask(conversationId, blockId, otherId)} /> : null}
         <div className="workspace-shell">
 
 
