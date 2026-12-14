@@ -255,7 +255,7 @@ try {
   assert.equal(documentMenuTrigger(sideId).getAttribute("aria-label"), "Options for Side research");
   checks.push("New side document attaches a side document to the main document and exposes its renamed sidebar entry and breadcrumb");
 
-  const headerMenu = pane(sideId).querySelector('.document-header [aria-haspopup="menu"]:not(.document-mode-trigger)');
+  const headerMenu = pane(sideId).querySelector('.document-header [aria-haspopup="menu"]:not(.document-mode-trigger):not(.document-create-trigger)');
   assert(headerMenu, "Every document exposes its menu beside its title.");
   await click(headerMenu);
   const headerActions = [...browser.document.querySelectorAll('[role="menu"] [role^="menuitem"]')].map((item) => item.textContent?.trim());
@@ -324,7 +324,9 @@ try {
 
   await menuAction(nestedId, "Minimize document");
   assert.equal(container.querySelector(`[data-document-id="${nestedId}"]`), null);
-  assert.equal(await breadcrumbTag(nestedId), "alone", "The only child of its parent is a plain crumb in the path, with no menu to open.");
+  assert.equal(container.querySelector(`.document-breadcrumb [data-breadcrumb-document-id="${nestedId}"]`), null,
+    "The path ends at the page you're on: a minimized grandchild is not a step in it.");
+  assert(container.querySelector(".document-breadcrumb.is-children"), "The page's side documents wait behind one chip after the path.");
   assert(getDocumentWorkspace(latest.conversations, nestedId).minimizedIds.includes(nestedId));
   assert.equal(latest.activeConversationId, sideId);
   assert.equal(latest.conversations[nestedId].parentId, sideId);

@@ -87,7 +87,7 @@ function panes() { return [...container.querySelectorAll(".conversation-canvas >
 function pane(id: string): any { return element(`.conversation-canvas > [data-document-id="${id}"]`); }
 function crumbs(): any[] { return [...container.querySelectorAll(".document-breadcrumb")]; }
 function trigger(index: number): any { return crumbs()[index].querySelector(".document-breadcrumb-trigger"); }
-function crumbLabels() { return crumbs().map((crumb) => crumb.querySelector(".document-breadcrumb-label").textContent); }
+function crumbLabels() { return crumbs().filter((crumb) => !crumb.classList.contains("is-children")).map((crumb) => crumb.querySelector(".document-breadcrumb-label").textContent); }
 function back(): any { return element(".document-breadcrumbs-back"); }
 function menu(): any { return browser.document.querySelector(".document-breadcrumb-menu"); }
 function row(id: string): any { const found = menu()?.querySelector(`[data-breadcrumb-document-id="${id}"]`); assert(found, `Missing row ${id}`); return found; }
@@ -120,8 +120,9 @@ try {
   const bar = element('nav[aria-label="Focused document path"]');
   assert.equal(bar.previousElementSibling, element(".document-workspace-toolbar"), "The breadcrumb bar sits directly under the workspace toolbar.");
   assert.deepEqual(panes(), ["main", "roofs"]);
-  assert.deepEqual(crumbLabels(), ["Urban heat draft", "Cool roofs evidence"], "Below the focused document the path names its first child (a margin note nobody opened is skipped).");
-  assert.equal(crumbs()[1].classList.contains("is-ahead"), true);
+  assert.deepEqual(crumbLabels(), ["Urban heat draft"], "The path ends at the page you're on.");
+  assert.equal(crumbs()[1].classList.contains("is-children"), true, "What grows from the page waits behind one chip after the path.");
+  assert.equal(crumbs()[1].textContent, "2 side docs · 1 note", "The chip counts side documents and margin notes.");
   assert.equal(container.querySelector(".document-breadcrumbs .document-breadcrumb-icon"), null, "Crumbs show titles without icons.");
   assert.equal(trigger(0).getAttribute("aria-current"), "page");
   assert.equal(crumbs()[0].classList.contains("is-alone"), true, "A document with no peers shows no peer menu.");

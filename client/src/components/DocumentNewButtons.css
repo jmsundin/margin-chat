@@ -13,3 +13,32 @@
 @media (max-width: 1100px) { .document-new-button span { display: none; } .document-new-button { padding: 5px 7px; } }
 .document-new-buttons.is-icons-only .document-new-button span { display: none; }
 .document-new-buttons.is-icons-only .document-new-button { padding: 5px 7px; }
+
+/* The + button and its menu (replaces the Note and Side doc buttons). */
+.document-create { display: inline-flex; flex-shrink: 0; }
+.document-create-trigger {
+  display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; padding: 0;
+  border: 1px solid var(--line); border-radius: 999px; background: var(--button-surface); color: var(--ink); cursor: pointer;
+}
+.document-create-trigger:hover, .document-create-trigger[aria-expanded="true"] { border-color: var(--sage); color: var(--sage); }
+.document-create-trigger:focus-visible { outline: 2px solid var(--sage); outline-offset: 2px; }
+.document-create-menu {
+  position: fixed; z-index: var(--z-popover); display: flex; flex-direction: column; width: 330px; box-sizing: border-box; padding: 6px;
+  border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--ink);
+  box-shadow: 0 8px 24px #0002;
+}
+.document-create-heading { padding: 8px 10px 4px; color: var(--muted); font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
+.document-create-separator { height: 1px; margin: 5px 4px; background: var(--line); }
+.document-create-item {
+  display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 10px; border: 0; border-radius: 8px;
+  background: transparent; color: inherit; font: inherit; font-size: 14px; text-align: left; cursor: pointer;
+}
+.document-create-item:hover, .document-create-item:focus-visible { background: var(--button-active-surface); outline: none; }
+.document-create-icon { display: inline-flex; flex: none; color: var(--muted); }
+.document-create-item.is-note .document-create-icon { color: var(--sage); }
+.document-create-item.is-side .document-create-icon { color: #8fb3d9; }
+:root[data-theme="light"] .document-create-item.is-side .document-create-icon { color: #3c6b94; }
+.document-create-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1; }
+.document-create-text small { color: var(--muted); font-size: 12px; }
+.document-create-item kbd { color: var(--muted); font: inherit; font-size: 12px; }
+.document-create-tag { padding: 1px 7px; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); font-size: 11px; }

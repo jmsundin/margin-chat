@@ -63,3 +63,28 @@
 
 /* Touch: the larger taps of the map button and ⋮ beside it stop at this pill's edge. */
 @media (pointer: coarse) { .document-mode-trigger { position: relative; z-index: 1; } }
+
+/* The AI light: the pill's dot is filled while the AI thinks with you, hollow while it only answers when asked. */
+.document-mode-trigger[data-ai="asks"] > .document-mode-dot { background: transparent; box-shadow: inset 0 0 0 1.5px var(--muted); }
+.document-mode-trigger[data-ai="thinks"] > .document-mode-dot { background: var(--sage); }
+
+/* Views: one row of segments (Write | Read, plus Code or Language on pages that need them). */
+.document-mode-menu .document-mode-views { display: flex; gap: 2px; margin: 2px 6px 4px; padding: 3px; border-radius: 8px; background: var(--button-surface); }
+.document-mode-menu .document-mode-views button, .document-mode-menu .document-mode-stance button {
+  display: block; flex: 1; min-width: 0; padding: 6px 4px; border-radius: 6px; color: var(--muted); font-size: 12.5px; font-weight: 600; text-align: center;
+}
+.document-mode-menu .document-mode-views button[aria-checked="true"], .document-mode-menu .document-mode-stance button[aria-checked="true"] {
+  background: var(--panel); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line);
+}
+.document-mode-view-hint { display: flex; align-items: center; gap: 8px; margin: 0; padding: 2px 10px 6px; color: var(--muted); font-size: 12px; line-height: 1.35; }
+.document-mode-view-hint kbd { margin-left: auto; font: 11px ui-monospace, SFMono-Regular, Menlo, monospace; }
+.document-mode-menu .document-mode-ai-toggle { display: flex; align-items: center; gap: 10px; }
+.document-mode-ai-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1; }
+.document-mode-switch-track { position: relative; flex: none; width: 30px; height: 18px; border-radius: 9px; background: var(--line); transition: background .15s; }
+.document-mode-switch-track > span { position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--ink); transition: transform .15s; }
+[aria-checked="true"] > .document-mode-switch-track { background: var(--sage); }
+[aria-checked="true"] > .document-mode-switch-track > span { transform: translateX(12px); background: var(--bg); }
+.document-mode-stance-label { padding: 6px 8px 0; color: var(--muted); font-size: 12px; }
+.document-mode-menu .document-mode-stance { display: flex; gap: 2px; margin: 4px 6px 4px; padding: 3px; border-radius: 8px; background: var(--button-surface); }
+.document-mode-menu .document-mode-ai-settings { display: flex; align-items: center; color: var(--muted); font-size: 12.5px; }
+.document-mode-ai-settings kbd { margin-left: auto; font: 11px ui-monospace, SFMono-Regular, Menlo, monospace; }

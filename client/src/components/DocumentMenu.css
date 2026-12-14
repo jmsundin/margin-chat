@@ -17,7 +17,7 @@
 .document-menu {
   position: fixed;
   z-index: var(--z-popover);
-  width: 224px;
+  width: 272px;
   max-width: calc(100vw - 16px);
   max-height: calc(100dvh - 16px);
   overflow-y: auto;
@@ -107,3 +107,16 @@
   .document-menu-trigger { position: relative; }
   .document-menu-trigger::after { content: ""; position: absolute; inset: -8px; }
 }
+
+/* The learned shortcut row: up to four big icon buttons at the top of the menu. */
+.document-menu-shortcuts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; padding: 2px 0 6px; margin-bottom: 5px; border-bottom: 1px solid var(--line); }
+.document-menu .document-menu-shortcut {
+  display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 9px 3px 7px;
+  border: 1px solid var(--line); border-radius: 8px; background: var(--button-surface); font-size: 11px; line-height: 1.2; text-align: center;
+}
+.document-menu-shortcut > span { max-width: 100%; overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.document-menu-shortcut .menu-icon { color: var(--ink); }
+/* Every row carries a small icon, so an action can be found without reading. */
+.document-menu .document-menu-item { display: flex; align-items: center; gap: 9px; }
+.document-menu-item > svg { flex: none; color: var(--muted); }
+.document-menu-item > kbd { margin-left: auto; color: var(--muted); font: 11px ui-monospace, SFMono-Regular, Menlo, monospace; }

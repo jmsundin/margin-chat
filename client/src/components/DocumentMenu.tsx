@@ -14,6 +14,8 @@ import { useMobileKeyboard } from "./MobileKeyboard";
 import "./DocumentMenu.css";
 import { MarginNoteIcon, SideDocumentIcon } from "./DocumentNewButtons";
 import { isApplePlatform } from "../lib/workspaceViewShortcuts";
+import { DEFAULT_SHORTCUTS, SHORTCUT_COUNT, noteMenuUse, openMenuRow, type MenuShortcut } from "../lib/documentMenuUsage";
+import { MenuIcon, type MenuIconName } from "./menuIcons";
 
 export interface DocumentMenuProps {
   conversation: Conversation;
@@ -120,6 +122,9 @@ export default function DocumentMenu({ conversation, pinned = false, familyPinne
   const [pageViewOpen, setPageViewOpen] = useState(false);
   /** The second page of the menu: the less common actions. */
   const [more, setMore] = useState(false);
+  /** The learned shortcut row, settled each time the menu opens so it never changes while it's open. */
+  const [rowKeys, setRowKeys] = useState<MenuShortcut[]>(() => [...DEFAULT_SHORTCUTS]);
+  useEffect(() => { if (open) setRowKeys(openMenuRow()); }, [open]);
   const phone = useMobileKeyboard().mobile;
   const mod = isApplePlatform() ? "⇧⌘" : "Ctrl⇧";
   const authorship = useAuthorshipMode();
@@ -237,6 +242,32 @@ export default function DocumentMenu({ conversation, pinned = false, familyPinne
     callback?.(conversation.id);
   }
 
+  /** An action that counts toward the learned shortcut row. */
+  function use(key: MenuShortcut, callback: ((id: string) => void) | undefined) {
+    noteMenuUse(key);
+    action(callback);
+  }
+
+  function openRename() {
+    close(true); setRenameTitle(conversation.title); setRenameOpen(true);
+  }
+
+  // The shortcut row, as settled when the menu opened; only actions this document offers, topped up from the defaults.
+  const shortcutChoices: Partial<Record<MenuShortcut, { icon: MenuIconName; short: string; title: string; run: () => void }>> = {
+    ...onReadAloud ? { readAloud: { icon: "speaker" as const, short: readingAloud ? "Stop" : "Read aloud", title: readingAloud ? "Stop reading aloud" : "Read this document aloud", run: () => use("readAloud", onReadAloud) } } : {},
+    ...onShowOnMap ? { map: { icon: "map" as const, short: "Map", title: "Show the map around this document (⌘G)", run: () => use("map", onShowOnMap) } } : {},
+    ...onVersionHistory ? { history: { icon: "history" as const, short: "History", title: "Version history", run: () => use("history", onVersionHistory) } } : {},
+    ...onToggleMaximize ? { fullScreen: { icon: maximized ? "exitFullScreen" as const : "fullScreen" as const, short: maximized ? "Exit" : "Full screen", title: maximized ? "Leave full screen" : "Full screen", run: () => use("fullScreen", onToggleMaximize) } } : {},
+    ...onTogglePin ? { pin: { icon: "pin" as const, short: pinned ? "Unpin" : "Pin", title: pinned ? "Unpin document" : "Pin document", run: () => use("pin", onTogglePin) } } : {},
+    ...onRename ? { rename: { icon: "rename" as const, short: "Rename", title: "Rename document", run: () => { noteMenuUse("rename"); openRename(); } } } : {},
+    ...onMinimize && !phone && !minimized ? { minimize: { icon: "minimize" as const, short: "Minimize", title: "Minimize document", run: () => use("minimize", onMinimize) } } : {},
+    ...onClose ? { close: { icon: "close" as const, short: "Close", title: "Close document", run: () => use("close", onClose) } } : {},
+    ...onAskAboutNote ? { ask: { icon: "ask" as const, short: "Ask", title: "Ask about this", run: () => use("ask", onAskAboutNote) } } : {},
+    ...onReviewFlashcards && flashcardCount > 0 ? { review: { icon: "cards" as const, short: "Review", title: "Review cards", run: () => use("review", onReviewFlashcards) } } : {},
+  };
+  const shortcutRow = [...new Set([...rowKeys, ...DEFAULT_SHORTCUTS, ...Object.keys(shortcutChoices) as MenuShortcut[]])]
+    .filter((key) => shortcutChoices[key]).slice(0, SHORTCUT_COUNT).map((key) => ({ key, ...shortcutChoices[key]! }));
+
   function rename() {
     const nextTitle = renameTitle.trim();
     if (!nextTitle) return;
@@ -267,29 +298,58 @@ export default function DocumentMenu({ conversation, pinned = false, familyPinne
         }
         if (event.key === "Tab") close(true);
       }}>
-      {/* The everyday actions first; making things, organizing, AI access and page view wait under More,
-          so the first menu a new user opens stays short. */}
+      {/* The menu opens on a row of up to four big shortcuts learned from what you use, then the same short list in a
+          fixed order (Listen & see, This document, Window). The row holds copies, so nothing in the list ever moves.
+          Making things lives in the header's + menu; organizing, AI access and page view wait under More. */}
       {!more ? <>
-      {/* The two ways to add to a page come first: a note in its margin, or a new page beside it. */}
+      {shortcutRow.length >= 2 ? <div role="group" aria-label="Your shortcuts" className="document-menu-shortcuts">
+        {shortcutRow.map((item) => <button key={item.key} type="button" role="menuitem" className="document-menu-shortcut" data-shortcut={item.key}
+          title={item.title} onClick={item.run}>
+          <MenuIcon name={item.icon} size={18} /><span>{item.short}</span>
+        </button>)}
+      </div> : null}
+      {/* Notes and boards have no + in their header, so adding to them stays here. */}
       {onNewMarginNote || onNewSideDocument ? <div role="group" className="document-menu-section">
-        {onNewMarginNote ? <button type="button" role="menuitem" className="document-menu-new"
+        {onNewMarginNote ? <button type="button" role="menuitem" className="document-menu-new document-menu-item"
           title="A quick thought beside the selected passage, or the paragraph you're in."
           onClick={() => action(onNewMarginNote)}>
-          <MarginNoteIcon /><span>New margin note</span>{phone ? null : <kbd>{mod}M</kbd>}
+          <MarginNoteIcon size={16} /><span>New margin note</span>{phone ? null : <kbd>{mod}M</kbd>}
         </button> : null}
-        {onNewSideDocument ? <button type="button" role="menuitem" className="document-menu-new is-side"
+        {onNewSideDocument ? <button type="button" role="menuitem" className="document-menu-new is-side document-menu-item"
           title="A new page that grows from this one, from the selected passage or the paragraph you're in."
           onClick={() => action(onNewSideDocument)}>
-          <SideDocumentIcon /><span>New side document</span>{phone ? null : <kbd>{mod}D</kbd>}
+          <SideDocumentIcon size={16} /><span>New side document</span>{phone ? null : <kbd>{mod}D</kbd>}
         </button> : null}
       </div> : null}
-      {onReadAloud ? <div role="group" className="document-menu-section">
-        <button type="button" role="menuitem" title={readingAloud ? "Close the player and stop reading this document aloud." : "Have this document read to you, with play, pause and skip buttons at the bottom of the screen."}
-          onClick={() => action(onReadAloud)}>{readingAloud ? "Stop reading aloud" : "Read aloud"}</button>
+      {onOpenBeside || onPutBackInMargin || onAskAboutNote || onMoveToSideDocument || onMoveToMargin ? <div role="group" className="document-menu-section">
+        {onOpenBeside ? <button type="button" role="menuitem" className="document-menu-item" title="Open this note beside its page, wider. It stays the same note."
+          onClick={() => action(onOpenBeside)}><MenuIcon name="beside" /><span>Open beside</span></button> : null}
+        {onPutBackInMargin ? <button type="button" role="menuitem" className="document-menu-item" title="Put this note back in its page's margin, beside its passage."
+          onClick={() => action(onPutBackInMargin)}><MarginNoteIcon size={16} /><span>Put back in margin</span></button> : null}
+        {onAskAboutNote ? <button type="button" role="menuitem" className="document-menu-item" onClick={() => use("ask", onAskAboutNote)}><MenuIcon name="ask" /><span>Ask…</span></button> : null}
+        {onMoveToSideDocument ? <button type="button" role="menuitem" className="document-menu-item" title="Open this note as its own document beside the one it's on. It keeps its text and its link to the passage."
+          onClick={() => action(onMoveToSideDocument)}><SideDocumentIcon size={16} /><span>Turn into side document</span></button> : null}
+        {onMoveToMargin ? <button type="button" role="menuitem" className="document-menu-item" title="Put this document back in the margin of the one it came from, beside its passage. It keeps its text."
+          onClick={() => action(onMoveToMargin)}><MarginNoteIcon size={16} /><span>Move to margin</span></button> : null}
       </div> : null}
-      {onTogglePin || onRename || onVersionHistory ? <div role="group" className="document-menu-section">
-        {onTogglePin ? <button type="button" role="menuitem" onClick={() => action(onTogglePin)}>
-          {pinned ? "Unpin document" : "Pin document"}
+      {onReadAloud || onShowOnMap || onToggleMaximize || (onReviewFlashcards && flashcardCount > 0) ? <MenuSection label="Listen & see">
+        {onReadAloud ? <button type="button" role="menuitem" className="document-menu-item" title={readingAloud ? "Close the player and stop reading this document aloud." : "Have this document read to you, with play, pause and skip buttons at the bottom of the screen."}
+          onClick={() => use("readAloud", onReadAloud)}><MenuIcon name="speaker" /><span>{readingAloud ? "Stop reading aloud" : "Read aloud"}</span></button> : null}
+        {onShowOnMap ? <button type="button" role="menuitem" className="document-menu-item" title="Show the map around this document, beside it (⌘G)."
+          onClick={() => use("map", onShowOnMap)}><MenuIcon name="map" /><span>Show on map</span>{phone ? null : <kbd>{isApplePlatform() ? "⌘G" : "Ctrl+G"}</kbd>}</button> : null}
+        {onToggleMaximize ? <button type="button" role="menuitem" className="document-menu-item" onClick={() => use("fullScreen", onToggleMaximize)}>
+          <MenuIcon name={maximized ? "exitFullScreen" : "fullScreen"} /><span>{maximized ? "Leave full screen" : "Full screen"}</span>
+        </button> : null}
+        {onReviewFlashcards && flashcardCount > 0 ? <button type="button" role="menuitem" className="document-menu-item"
+          title="Study the flashcards written in this document and its notes."
+          onClick={() => use("review", onReviewFlashcards)}>
+          <MenuIcon name="cards" /><span>Review cards</span>
+          <span className="document-menu-group-name">{flashcardCount}</span>
+        </button> : null}
+      </MenuSection> : null}
+      {onTogglePin || onRename || onVersionHistory ? <MenuSection label="This document">
+        {onTogglePin ? <button type="button" role="menuitem" className="document-menu-item" onClick={() => use("pin", onTogglePin)}>
+          <MenuIcon name="pin" /><span>{pinned ? "Unpin document" : "Pin document"}</span>
         </button> : null}
         {pinned ? <button type="button" role="menuitemcheckbox" aria-checked={!familyPinned} disabled={!onTogglePinScope}
           title="When off, show this pane only with this main document and its side documents."
@@ -297,43 +357,18 @@ export default function DocumentMenu({ conversation, pinned = false, familyPinne
           <span>Keep visible across documents</span>
           <span className="document-menu-check" aria-hidden="true">{familyPinned ? "" : "✓"}</span>
         </button> : null}
-        {onRename ? <button type="button" role="menuitem" aria-haspopup="dialog" onClick={() => {
-          close(true); setRenameTitle(conversation.title); setRenameOpen(true);
-        }}>Rename document</button> : null}
-        {onVersionHistory ? <button type="button" role="menuitem" title="See earlier versions of this document and restore one."
-          onClick={() => action(onVersionHistory)}>Version history</button> : null}
-      </div> : null}
-      {onOpenBeside || onPutBackInMargin || onAskAboutNote || onMoveToSideDocument || onMoveToMargin ? <div role="group" className="document-menu-section">
-        {onOpenBeside ? <button type="button" role="menuitem" title="Open this note beside its page, wider. It stays the same note."
-          onClick={() => action(onOpenBeside)}>Open beside</button> : null}
-        {onPutBackInMargin ? <button type="button" role="menuitem" title="Put this note back in its page's margin, beside its passage."
-          onClick={() => action(onPutBackInMargin)}>Put back in margin</button> : null}
-        {onAskAboutNote ? <button type="button" role="menuitem" onClick={() => action(onAskAboutNote)}>Ask…</button> : null}
-        {onMoveToSideDocument ? <button type="button" role="menuitem" title="Open this note as its own document beside the one it's on. It keeps its text and its link to the passage."
-          onClick={() => action(onMoveToSideDocument)}>Turn into side document</button> : null}
-        {onMoveToMargin ? <button type="button" role="menuitem" title="Put this document back in the margin of the one it came from, beside its passage. It keeps its text."
-          onClick={() => action(onMoveToMargin)}>Move to margin</button> : null}
-      </div> : null}
-      {onShowOnMap || (onReviewFlashcards && flashcardCount > 0) ? <div role="group" className="document-menu-section">
-        {onShowOnMap ? <button type="button" role="menuitem" title="Show the map around this document, beside it (⌘G)."
-          onClick={() => action(onShowOnMap)}>Show on map</button> : null}
-        {onReviewFlashcards && flashcardCount > 0 ? <button type="button" role="menuitem"
-          title="Study the flashcards written in this document and its notes."
-          onClick={() => action(onReviewFlashcards)}>
-          <span>Review cards</span>
-          <span className="document-menu-group-name">{flashcardCount}</span>
-        </button> : null}
-      </div> : null}
-      {onToggleMaximize || (onMinimize && !phone) || onRestore || onClose ? <div role="group" className="document-menu-section">
-        {onToggleMaximize ? <button type="button" role="menuitem" onClick={() => action(onToggleMaximize)}>
-          {maximized ? "Leave full screen" : "Full screen"}
-        </button> : null}
+        {onRename ? <button type="button" role="menuitem" className="document-menu-item" aria-haspopup="dialog" onClick={() => { noteMenuUse("rename"); openRename(); }}>
+          <MenuIcon name="rename" /><span>Rename document</span></button> : null}
+        {onVersionHistory ? <button type="button" role="menuitem" className="document-menu-item" title="See earlier versions of this document and restore one."
+          onClick={() => use("history", onVersionHistory)}><MenuIcon name="history" /><span>Version history</span></button> : null}
+      </MenuSection> : null}
+      {(onMinimize && !phone && !minimized) || onRestore && (minimized || closed) || onClose ? <MenuSection label="Window">
         {!minimized && onMinimize && !phone
-          ? <button type="button" role="menuitem" onClick={() => action(onMinimize)}>Minimize document</button> : null}
-        {minimized && onRestore ? <button type="button" role="menuitem" onClick={() => action(onRestore)}>Restore document</button> : null}
-        {closed && onRestore ? <button type="button" role="menuitem" onClick={() => action(onRestore)}>Open document</button> : null}
-        {onClose ? <button type="button" role="menuitem" onClick={() => action(onClose)}>Close document</button> : null}
-      </div> : null}
+          ? <button type="button" role="menuitem" className="document-menu-item" onClick={() => use("minimize", onMinimize)}><MenuIcon name="minimize" /><span>Minimize document</span></button> : null}
+        {minimized && onRestore ? <button type="button" role="menuitem" className="document-menu-item" onClick={() => action(onRestore)}><MenuIcon name="restore" /><span>Restore document</span></button> : null}
+        {closed && onRestore ? <button type="button" role="menuitem" className="document-menu-item" onClick={() => action(onRestore)}><MenuIcon name="restore" /><span>Open document</span></button> : null}
+        {onClose ? <button type="button" role="menuitem" className="document-menu-item" onClick={() => use("close", onClose)}><MenuIcon name="close" /><span>Close document</span></button> : null}
+      </MenuSection> : null}
       {hasMore ? <div role="group" className="document-menu-section">
         <button type="button" role="menuitem" className="document-menu-group-setting document-menu-more" aria-haspopup="menu"
           title="Make, organize, view and AI" onClick={() => setMore(true)}>

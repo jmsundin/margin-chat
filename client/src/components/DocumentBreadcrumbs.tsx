@@ -56,10 +56,18 @@ function hasOtherOptions(level: { document: Conversation; options: Conversation[
 
 /** One breadcrumb follows the focused document; each level lists its peers to expand here or open beside. */
 export default function DocumentBreadcrumbs({ conversations, focusedId, onScreenIds, minimizedIds, streamingIds, backTitle, onBack, onExpand, onOpenBeside, trailing, plain = false, openedAt }: Props) {
-  const { levels, trail, childrenByParent } = useMemo(() => getDocumentBreadcrumbs(conversations, focusedId, openedAt), [conversations, focusedId, openedAt]);
+  const { levels, children: below, childrenByParent } = useMemo(() => getDocumentBreadcrumbs(conversations, focusedId, openedAt), [conversations, focusedId, openedAt]);
   // Below the focused document the path goes on by title: the latest child opened at each level.
-  const crumbs = [...levels, ...trail].map((level, index) => ({ key: level.document.id, document: level.document, options: level.options,
-    ahead: index >= levels.length, heading: level.parent ? `Children of ${titleOf(level.parent)}` : "Peer documents" }));
+  // The path ends at the page you're on. What grows from it (side documents and margin notes, closed ones too)
+  // waits behind one small chip after it, such as "2 side docs · 3 notes", instead of continuing the path into
+  // pages you aren't on.
+  const belowNotes = below.filter((option) => option.document?.marginNote).length;
+  const belowSides = below.length - belowNotes;
+  const belowLabel = [belowSides ? `${belowSides} side doc${belowSides === 1 ? "" : "s"}` : "", belowNotes ? `${belowNotes} note${belowNotes === 1 ? "" : "s"}` : ""].filter(Boolean).join(" · ");
+  const crumbs = [...levels.map((level) => ({ key: level.document.id, document: level.document, options: level.options,
+    ahead: false, children: false, heading: level.parent ? `Children of ${titleOf(level.parent)}` : "Peer documents" })),
+  ...below.length && !plain ? [{ key: `children-of-${focusedId}`, document: below[0]!, options: below, ahead: true, children: true,
+    heading: `Children of ${titleOf(conversations[focusedId]!)}` }] : []];
   const [openIndex, setOpenIndex] = useState<number | null>(null);
   const [detail, setDetail] = useState<{ id: string; top: number; left: number } | null>(null);
   const bar = useRef<HTMLElement>(null);
@@ -72,7 +80,7 @@ export default function DocumentBreadcrumbs({ conversations, focusedId, onScreen
   const hoverOpenedAt = useRef(0);
   const panelId = useId();
   const detailId = useId();
-  const open = openIndex === null || !crumbs[openIndex] || !hasOtherOptions(crumbs[openIndex]) ? null : crumbs[openIndex];
+  const open = openIndex === null || !crumbs[openIndex] || (!crumbs[openIndex].children && !hasOtherOptions(crumbs[openIndex])) ? null : crumbs[openIndex];
 
   function cancelTimer() { if (timer.current !== null) clearTimeout(timer.current); timer.current = null; }
   function close(returnFocus = false) {
@@ -122,8 +130,11 @@ export default function DocumentBreadcrumbs({ conversations, focusedId, onScreen
   useEffect(() => { if (openIndex !== null && openIndex >= crumbs.length) close(); }, [crumbs.length, openIndex]);
   useOutsideDismiss(openIndex !== null, () => close(), bar, panel);
   useLayoutEffect(() => {
-    // Deep paths keep the focused document in view.
-    if (list.current) list.current.scrollLeft = list.current.scrollWidth;
+    // Deep paths keep the focused document in view: it sits at the right edge with the documents above it to its
+    // left, and the faded steps below it scroll in from the right. Scrolling to the far end hid the page you're on.
+    const element = list.current;
+    const current = element?.querySelector<HTMLElement>('[aria-current="page"]')?.closest("li");
+    if (element && current) element.scrollLeft = Math.max(0, current.offsetLeft + current.offsetWidth - element.clientWidth);
   }, [focusedId, crumbs.length]);
 
   useLayoutEffect(() => {
@@ -228,13 +239,29 @@ export default function DocumentBreadcrumbs({ conversations, focusedId, onScreen
           const streaming = streamingIds.has(crumb.document.id) ? <span className="document-breadcrumb-streaming" title="AI writing">
             <span className="thread-streaming-dot" aria-hidden="true" /></span> : null;
           // A level with no other documents has nothing to pick, so it shows no menu: just the title.
-          if (!hasOtherOptions(crumb)) return <li key={crumb.key} className={`document-breadcrumb is-alone${crumb.ahead ? " is-ahead" : ""}`}>
+          if (!crumb.children && !hasOtherOptions(crumb)) return <li key={crumb.key} className={`document-breadcrumb is-alone${crumb.ahead ? " is-ahead" : ""}`}>
             {index ? <span className="document-breadcrumb-separator" aria-hidden="true">›</span> : null}
             <button type="button" className="document-breadcrumb-trigger" data-breadcrumb-document-id={crumb.document.id}
               ref={(element) => { if (element) triggers.current.set(index, element); else triggers.current.delete(index); }}
               aria-current={current ? "page" : undefined} disabled={current} onClick={() => choose(crumb.document.id, onExpand)}>
               <span className="document-breadcrumb-label">{label}</span>
               {streaming}
+            </button>
+          </li>;
+          if (crumb.children) return <li key={crumb.key} className="document-breadcrumb is-children"
+            onPointerEnter={(event) => enter(index, event.pointerType, event.buttons)} onPointerLeave={leave}>
+            <button type="button" className="document-breadcrumb-trigger document-breadcrumb-children"
+              ref={(element) => { if (element) triggers.current.set(index, element); else triggers.current.delete(index); }}
+              aria-expanded={openIndex === index} aria-controls={openIndex === index ? panelId : undefined}
+              aria-label={`${crumb.heading}: ${belowLabel}`} title={crumb.heading}
+              onClick={() => openIndex === index && Date.now() - hoverOpenedAt.current > 600 ? close() : show(index)}
+              onKeyDown={(event) => {
+                if (event.key === "ArrowDown") { event.preventDefault(); event.stopPropagation(); show(index, true); }
+                else if (event.key === "Escape" && openIndex !== null) { event.preventDefault(); event.stopPropagation(); close(true); }
+              }}>
+              <Icon name="beside" className="document-breadcrumb-children-icon" />
+              <span>{belowLabel}</span>
+              <Icon name="chevron" className="document-breadcrumb-chevron" />
             </button>
           </li>;
           return <li key={crumb.key} className={`document-breadcrumb${crumb.ahead ? " is-ahead" : ""}`}
