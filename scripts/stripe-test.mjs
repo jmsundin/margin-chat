@@ -10,6 +10,11 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const dist = join(root, "dist");
 const env = loadStripeTestEnv(process.argv[2]);
 await stat(join(dist, "index.html")).catch(() => { throw new Error("Build the client first with bun run build."); });
+// Account billing summaries read plan settings from process.env (as on Vercel); mirror just those.
+for (const name of ["STRIPE_CLOUD_PRICE_ID", "STRIPE_TRIAL_DAYS", "STRIPE_TRIAL_AI_CREDIT_CENTS"]) {
+  if (env[name] !== undefined) process.env[name] = env[name];
+  else delete process.env[name];
+}
 const { apiHandler, database } = createAppContext(env);
 await database.ready();
 const mime = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".json": "application/json", ".webmanifest": "application/manifest+json", ".png": "image/png", ".ico": "image/x-icon", ".woff2": "font/woff2" };

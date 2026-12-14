@@ -62,6 +62,18 @@ describe("starting the trial", () => {
     expect(f.credited.size).toBe(0);
   });
 
+  test("Stripe's real trial Checkout (\"paid\", $0 total) still grants the $2 allowance once", async () => {
+    // Seen in the Stripe sandbox 2026-12-13: a trial Checkout reports payment_status "paid" with amount_total 0.
+    const f = fixture(); inTrial(f);
+    f.session.payment_status = "paid";
+    f.session.amount_total = 0;
+    expect(await f.confirm()).toMatchObject({ confirmed: true, plan: "plus", trial: true, credited: true, amountMicros: 2_000_000 });
+    await f.webhook("checkout.session.completed", f.session);
+    await f.webhook("invoice.paid");
+    expect(f.trialCredited.size).toBe(1);
+    expect(f.credited.size).toBe(0);
+  });
+
   test("Cloud's trial grants no AI", async () => {
     const f = fixture({ cloud: true }); inTrial(f, "cloud");
     expect(await f.confirm()).toMatchObject({ confirmed: true, plan: "cloud", trial: true, credited: false });
