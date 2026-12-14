@@ -100,6 +100,8 @@ export interface DocumentPanelProps {
   /** Horizontal tabs of this document and its siblings, above its header. */
   /** Shown after the document's text, such as where to keep reading. */
   bodyFooter?: ReactNode;
+  /** What shows indented under a block: in a margin note, the notes on that line. */
+  renderBlockNotes?: (blockId: string) => ReactNode;
   /** A one-line notice at the top of the document's text, such as an edit made on two devices at once. */
   notice?: ReactNode;
   /** A note written on a board: resolves to the Mermaid flowchart the AI draws beside it. */
@@ -808,6 +810,7 @@ export default function DocumentPanel(props: DocumentPanelProps) {
         }}
         renderBlockPreview={(block)=><MarkdownMessage anchors={[]} codeCells content={block.content} conversationId={conversation.id} messageId={block.sourceMessageId ?? `document:${block.id}`} notes={[]} onOpenBranch={props.onOpenBranch} pendingSelection={null} registerAnchorRef={props.registerAnchorRef} registerNoteAnchorRef={()=>{}} enableMermaidRendering obsidian theme={props.theme}/>}
         renderAfterBlock={(block) => <>
+          {props.renderBlockNotes?.(block.id)}
           {document.prompts.filter((item) => promptBlockIds.get(item.id) === block.id && !document.generations.some((generation) => generation.promptId === item.id && generation.alternativeOf)).map(renderPromptMarker)}
           {agentFollowUps.get(block.id)}
           {!mobileKeyboard.mobile && invocation?.blockId === block.id ? renderAIComposer() : null}

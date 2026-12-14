@@ -4,6 +4,7 @@ import { Decoration, EditorView, WidgetType, drawSelection, keymap, layer, type 
 import { defaultKeymap, history, historyKeymap, indentLess, indentMore } from "@codemirror/commands";
 import { markdown } from "@codemirror/lang-markdown";
 import { syntaxTree } from "@codemirror/language";
+import { indentFolding } from "../lib/indentFolding";
 import { GFM } from "@lezer/markdown";
 import { lazy, Suspense, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
@@ -1491,6 +1492,8 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
         drawSelection(),
         markdown({ extensions: [GFM], addKeymap: false }),
         EditorView.lineWrapping,
+        // Indented lines fold under the line above them, at any depth.
+        indentFolding(),
         livePreviewInline((current) => current.field(liveField).mode, (target) => proxy.current.openWikiLinkTarget(target)),
         beacons,
         EditorView.focusChangeEffect.of((_state, focusing) => setView.of({ focused: focusing })),

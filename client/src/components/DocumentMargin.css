@@ -323,33 +323,38 @@
 .note-stack-strip-text::before { content: "‹ "; }
 /* The notes under the open one read as quiet lines; one hairline sets the open note apart. */
 .note-stack-strips + .document-margin-note-head { margin-top: 2px; padding-top: 6px; border-top: 1px solid color-mix(in srgb, var(--line, rgba(128,128,128,.3)) 70%, transparent); }
-/* A note's own notes sit in a narrow margin beside it, level with the lines they answer, like the
-   page's notes beside the page; a curve ties each to its line. */
-.note-margin { position: relative; display: flex; align-items: stretch; min-width: 0; }
-.note-margin-text { flex: 1 1 auto; min-width: 0; }
-.note-margin-column { position: relative; flex: 0 0 112px; }
-.note-margin-links { position: absolute; inset: 0; overflow: visible; pointer-events: none; }
-.note-margin-links path { fill: none; stroke: var(--margin-linked-line, #b8913f); stroke-width: 1; opacity: .55; }
-:is(.document-margin, .note-sheet) .note-margin-mark {
-  --bubble-ink: var(--quiet-ai-ink, var(--accent));
-  position: absolute; left: 6px; right: 4px; display: flex; align-items: center; gap: 5px; box-sizing: border-box;
-  min-height: 24px; margin: 0; padding: 3px 8px 3px 7px; border: 1px solid color-mix(in srgb, var(--bubble-ink) 32%, transparent); border-radius: 12px;
-  background: color-mix(in srgb, var(--bubble-ink) 10%, var(--panel-strong, var(--bg, #fff))); color: var(--ink, inherit);
-  font-family: inherit; font-size: 11.5px; font-weight: 400; line-height: 1.2; text-align: left; cursor: pointer;
+/* A note's own notes sit indented under the line they answer, like nested paragraphs: a hairline down
+   their left side, and an arrow in front that folds each to one line and back, at any depth. */
+.note-children { --note-indent: 16px; display: flex; flex-direction: column; gap: 2px; margin: 2px 0 6px; padding-left: var(--note-indent); }
+.note-child { position: relative; min-width: 0; padding-left: 0; border-left: 1px solid color-mix(in srgb, var(--line, rgba(128,128,128,.3)) 90%, transparent); }
+:is(.document-margin, .note-sheet, .document-margin-notes) .note-child-toggle {
+  position: absolute; top: 2px; left: calc(-1 * var(--note-indent) - 1px); width: 18px; height: 18px; display: grid; place-items: center;
+  margin: 0; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--muted); opacity: .55; cursor: pointer;
 }
-:is(.document-margin, .note-sheet) .note-margin-mark:is(:hover, :focus-visible) { border-color: color-mix(in srgb, var(--bubble-ink) 60%, transparent); }
-.note-margin-mark-dot { flex: 0 0 auto; width: 6px; height: 6px; border-radius: 50%; background: var(--bubble-ink); }
-.note-margin-mark-text { min-width: 0; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
-.note-margin-mark.is-pending .note-margin-mark-dot { animation: margin-bubble-thinking 1.2s ease-in-out infinite; }
-/* A note on a note, unfolded where its mark was: a quiet name line (click folds it) over the note itself. */
-.note-margin-unfolded { --bubble-ink: var(--quiet-ai-ink, var(--accent)); position: absolute; left: 4px; right: 0; padding-left: 8px; border-left: 1px solid color-mix(in srgb, var(--bubble-ink) 35%, transparent); }
-:is(.document-margin, .note-sheet) .note-margin-unfolded-head {
-  display: flex; align-items: center; gap: 6px; width: 100%; min-height: 24px; margin: 0; padding: 2px 0; border: 0; background: none;
-  color: var(--muted); font-family: inherit; font-size: 11.5px; font-weight: 600; line-height: 1.3; text-align: left; cursor: pointer;
+:is(.document-margin, .note-sheet, .document-margin-notes) .note-child-toggle:is(:hover, :focus-visible) { opacity: 1; color: var(--ink); }
+.note-child-toggle svg { transform: rotate(90deg); transition: transform 120ms ease; }
+.note-child.is-folded > .note-child-toggle svg { transform: none; }
+:is(.document-margin, .note-sheet, .document-margin-notes) .note-child-folded {
+  display: flex; align-items: baseline; gap: 6px; width: 100%; min-width: 0; margin: 0; padding: 1px 0; border: 0; background: none;
+  color: var(--muted); font: inherit; font-size: 12.5px; line-height: 1.45; text-align: left; cursor: pointer;
 }
-:is(.document-margin, .note-sheet) .note-margin-unfolded-head:is(:hover, :focus-visible) { color: var(--ink); }
-.note-margin-unfolded-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.note-margin-mark-dot.is-pending { animation: margin-bubble-thinking 1.2s ease-in-out infinite; }
-@media (prefers-reduced-motion: reduce) { .note-margin-mark.is-pending .note-margin-mark-dot { animation: none; } }
-@media (pointer: coarse) { .note-margin-column { flex-basis: 96px; } :is(.document-margin, .note-sheet) .note-margin-mark { min-height: 36px; font-size: 12.5px; } }
+.note-child-folded-text { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.note-child-count { flex: 0 0 auto; font-size: 11px; opacity: .8; }
+/* A note inside a note is just its text: no frame, card or padding of its own. */
+.note-child .document-body { padding: 0 0 0 12px; }
+.note-child .rich-document-editor { padding-bottom: 4px; }
+/* Its ⋮ and side-document button stay out of the way until the pointer is on that note (not one inside it). */
+.note-child .document-header :is(.document-header-menu-trigger, .note-open-beside-button) { opacity: 0 !important; transition: opacity 120ms ease; }
+.note-child:is(:hover, :focus-within):not(:has(.note-child:is(:hover, :focus-within))) > .margin-document-family > .margin-document-frame > .document-panel > .document-header :is(.document-header-menu-trigger, .note-open-beside-button),
+.note-child .document-header :is(.document-header-menu-trigger, .note-open-beside-button):is(:focus-visible, [aria-expanded="true"]) { opacity: 1 !important; }
+@media (hover: none) { .note-child .document-header :is(.document-header-menu-trigger, .note-open-beside-button) { opacity: .6 !important; } }
+/* A note inside a note shows "Write here" only while you are writing in it. */
+.note-child .cm-editor:not(.cm-focused) .cm-lp-placeholder::before { content: none; }
+.note-children { min-width: 0; contain: inline-size; }
+.note-child-folded { overflow: hidden; }
+.note-child > .margin-document-family > .margin-document-frame { width: 100% !important; border: 0; background: none; box-shadow: none; }
+.note-child > .margin-document-family > .margin-document-frame > .document-panel { border-color: transparent; background: transparent; box-shadow: none; }
+.note-child.is-pending > .note-child-toggle { animation: margin-bubble-thinking 1.2s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .note-child.is-pending > .note-child-toggle { animation: none; } }
+@media (pointer: coarse) { :is(.document-margin, .note-sheet, .document-margin-notes) .note-child-toggle { width: 28px; height: 28px; top: -3px; left: calc(-1 * var(--note-indent) - 8px); } }
 @media (pointer: coarse) { :is(.document-margin, .note-sheet) .note-stack-strip { padding: 8px 12px; font-size: 12.5px; } }
