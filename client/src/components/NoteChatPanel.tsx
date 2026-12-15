@@ -5,6 +5,7 @@ import { renderObsidianMarkdownToHtml } from "../lib/markdown";
 import { renderMermaidBlocksIn } from "../lib/mermaidDiagrams";
 import { PLAY_STARTERS, splitTryNext, TRY_NEXT_HEADING } from "../lib/noteChat";
 import { loadTextDraft, saveTextDraft } from "../lib/textDrafts";
+import { SideDocumentIcon } from "./DocumentNewButtons";
 import "./NoteChatPanel.css";
 
 const STARTERS = ["What is the main claim here, in one line?", "Where is the evidence thinnest?", "What should I find out next?"];
@@ -23,23 +24,38 @@ export interface NoteChatPanelProps {
   settings?: ReactNode;
   /** Play: asking about a game or exercise on screen, so the panel offers a tutor's questions and the AI sees the screen. */
   play?: boolean;
+  /** Summarize the whole page into a new side document beside it. Absent where AI can't write one. */
+  onSummarize?: () => void;
+  /** Keep one answer as a side document of the page; returns the new document's id. */
+  onSaveAnswer?: (question: string, answer: string) => string | null;
+  /** Opens a side document an answer was saved as. */
+  onOpenSaved?: (documentId: string) => void;
   /** Switch to asking the whole vault instead, under the title. */
   scopeSwitch?: ReactNode;
 }
 
-function Answer({ content }: { content: string }) {
+function Answer({ content, onSave, savedId, onOpenSaved }: { content: string; onSave?: () => void; savedId?: string; onOpenSaved?: (id: string) => void }) {
   const { body } = useMemo(() => splitTryNext(content), [content]);
   const html = useMemo(() => renderObsidianMarkdownToHtml(body), [body]);
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => { if (ref.current) void renderMermaidBlocksIn(ref.current); }, [html]);
-  return <div ref={ref} className="note-chat-answer message-content is-markdown" dangerouslySetInnerHTML={{ __html: html }} />;
+  return <div className="note-chat-answer-wrap">
+    <div ref={ref} className="note-chat-answer message-content is-markdown" dangerouslySetInnerHTML={{ __html: html }} />
+    {onSave && body.trim() ? <div className="note-chat-answer-actions">
+      {savedId
+        ? <button type="button" className="note-chat-answer-action is-saved" onClick={() => onOpenSaved?.(savedId)} title="Open the side document this answer was saved as">
+          <SideDocumentIcon size={14} /><span>Saved as side doc · Open</span></button>
+        : <button type="button" className="note-chat-answer-action" onClick={onSave} title="Keep this answer as a side document beside the page">
+          <SideDocumentIcon size={14} /><span>Save as side doc</span></button>}
+    </div> : null}
+  </div>;
 }
 
-function TryNext({ items, onPick, label = TRY_NEXT_HEADING }: { items: string[]; onPick: (item: string) => void; label?: string }) {
+function TryNext({ items, onPick, label = TRY_NEXT_HEADING, lead }: { items: string[]; onPick: (item: string) => void; label?: string; lead?: ReactNode }) {
   if (!items.length) return null;
   return <section className="note-chat-try-next" aria-label={label}>
     <h3>{label}</h3>
-    <ul>{items.map((item) => <li key={item}><button type="button" onClick={() => onPick(item)} title="Put this in the question box">{item}</button></li>)}</ul>
+    <ul>{lead ? <li>{lead}</li> : null}{items.map((item) => <li key={item}><button type="button" onClick={() => onPick(item)} title="Put this in the question box">{item}</button></li>)}</ul>
   </section>;
 }
 
@@ -47,7 +63,9 @@ function TryNext({ items, onPick, label = TRY_NEXT_HEADING }: { items: string[];
  * Ask: a quiet panel at the right of the page. Answers use the whole note, quote
  * the passages they lean on, and end with a short "Try next" list; picking one puts it in the box.
  */
-export default function NoteChatPanel({ open, title, messages, pending, onAsk, onStop, onClose, draftKey, settings, play = false, scopeSwitch }: NoteChatPanelProps) {
+export default function NoteChatPanel({ open, title, messages, pending, onAsk, onStop, onClose, draftKey, settings, play = false, scopeSwitch, onSummarize, onSaveAnswer, onOpenSaved }: NoteChatPanelProps) {
+  // Answers already kept as side documents, by message id, so the button says where it went.
+  const [saved, setSaved] = useState<Record<string, string>>({});
   const [draft, setDraftText] = useState(() => draftKey ? loadTextDraft(draftKey) : "");
   const setDraft = (text: string) => {
     setDraftText(text);
@@ -108,16 +126,25 @@ export default function NoteChatPanel({ open, title, messages, pending, onAsk, o
     </header>
     {settings ? <div className="note-chat-settings">{settings}</div> : null}
     <div ref={logRef} className="note-chat-log" aria-live="polite">
-      {turns.length ? turns.map((message) => message.role === "user"
-        ? <p key={message.id} className="note-chat-question">{message.content}</p>
-        : <Answer key={message.id} content={message.content} />) : <>
+      {turns.length ? turns.map((message, index) => {
+        if (message.role === "user") return <p key={message.id} className="note-chat-question">{message.content}</p>;
+        const streaming = pending && message === last;
+        const question = turns[index - 1]?.role === "user" ? turns[index - 1].content : "";
+        return <Answer key={message.id} content={message.content} savedId={saved[message.id]} onOpenSaved={onOpenSaved}
+          onSave={onSaveAnswer && !streaming ? () => {
+            const id = onSaveAnswer(question, message.content);
+            if (id) setSaved((current) => ({ ...current, [message.id]: id }));
+          } : undefined} />;
+      }) : <>
         {play ? <>
           <p className="note-chat-intro">Ask about what's on screen. The AI sees the page as it looks now, what you typed into it and your notes on it.</p>
           {/* A tutor's questions are asked straight away: a hint is wanted now, not edited first. */}
           <TryNext items={PLAY_STARTERS} onPick={(item) => { if (!pending) onAsk(item); }} label="Start with" />
         </> : <>
           <p className="note-chat-intro">Ask anything about this note. Answers use the whole note and quote the passages they lean on.</p>
-          <TryNext items={STARTERS} onPick={pick} label="Start with" />
+          <TryNext items={STARTERS} onPick={pick} label="Start with" lead={onSummarize ? <button type="button" className="note-chat-summarize"
+            onClick={onSummarize} disabled={pending} title="Write a summary of this page into a new side document beside it">
+            <SideDocumentIcon size={15} /><span>Summarize into a side doc</span></button> : undefined} />
         </>}
       </>}
       {waiting ? <p className="note-chat-thinking" role="status">{play ? "Looking at the screen…" : "Reading the note…"}</p> : null}

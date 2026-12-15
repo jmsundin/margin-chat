@@ -88,7 +88,7 @@ import VaultAnswerPanel, { type VaultAnswerState } from "./components/VaultAnswe
 import AskScopeSwitch from "./components/AskScopeSwitch";
 import { askScopeToOpen, readAskScope, writeAskScope, type AskScope } from "./lib/askScope";
 import { changedAnswerSources, createVaultAnswerDocument, findSavedAnswer, isVaultAnswer, markCitedPassages, updateVaultAnswerDocument, vaultAnswerMessages, vaultAnswerSettings } from "./lib/vaultAnswer";
-import { buildNoteChatMessage, buildPlayChatMessage, findNoteChat } from "./lib/noteChat";
+import { answerSideDocContent, buildNoteChatMessage, buildPlayChatMessage, findNoteChat, SUMMARY_SIDE_DOC_PROMPT, summarySideDocTitle } from "./lib/noteChat";
 import { momentNoteContent, readHtmlScreen, screenExcerpt } from "./lib/htmlScreens";
 import { decodePlaySources, encodePlaySources, playQuestions, playSourcesPath, setPlayContent } from "./lib/playContent";
 import { QUIZ_RUN_FILE_NAME, QUIZ_RUN_HTML } from "./lib/quizRunGame";
@@ -3604,7 +3604,9 @@ function WorkspaceAppContent({
       if(!mapped){setDocumentErrors((current)=>({...current,[conversationId]:"The passage changed while the prompt was open. Select it again to choose the insertion point."}));return;}
       request={...request,from:mapped.from,to:mapped.to};
     }
-    if (!rerun && (!sourceBlock || request.from < 0 || request.to < request.from || request.to > sourceBlock.content.length)) {
+    // A side document about the whole page (Summarize into a side doc) needs no place in it: a PDF has no paragraphs to point at.
+    const wholePage = request.destination === "side" && !request.quote?.trim() && !request.blockId;
+    if (!rerun && !wholePage && (!sourceBlock || request.from < 0 || request.to < request.from || request.to > sourceBlock.content.length)) {
       setDocumentErrors((current) => ({ ...current, [conversationId]: "That insertion point changed. Place the cursor again and retry." }));
       return;
     }
@@ -3630,7 +3632,7 @@ function WorkspaceAppContent({
         document: { ...note.document!, blocks: [] } };
     } else if (request.destination === "side") {
       target = {
-        id: createId("conversation"), kind: "chat", title: excerpt(request.prompt.trim(), 52), parentId: source.id,
+        id: createId("conversation"), kind: "chat", title: request.title?.trim() || excerpt(request.prompt.trim(), 52), parentId: source.id,
         serviceId: source.serviceId, modelId: source.modelId, ai: source.ai, documents: [...(source.documents ?? [])],
         branchAnchor: selectedQuote && sourceBlock ? { id: createId("anchor"), sourceConversationId: source.id,
           sourceMessageId: sourceBlock.sourceMessageId ?? `document:${sourceBlock.id}`, sourceBlockId: sourceBlock.id,
@@ -3657,7 +3659,7 @@ function WorkspaceAppContent({
       document: { ...getEditableDocument(target), prompts: [...getEditableDocument(target).prompts, promptRecord], generations: [...getEditableDocument(target).generations, generation] } };
     if (!rerun) prepared = insertDocumentBlock(prepared, { id: outputBlockId, kind: "markdown", content: "", authorship: "ai", createdAt: now, updatedAt: now, sourceMessageId: messageId, generationId }, insertion, now);
     const targetId = prepared.id;
-    if (request.destination !== "margin" && (prepared.title !== target.title || request.destination === "side")) provisionalDocumentTitles.current.set(targetId, prepared.title);
+    if (request.destination !== "margin" && !request.title && (prepared.title !== target.title || request.destination === "side")) provisionalDocumentTitles.current.set(targetId, prepared.title);
     setDocumentErrors((current) => ({...current,[conversationId]:"",[targetId]:""}));
     setState((current) => {
       const sourceSnapshot = sourceBlock && !sourceBlock.sourceMessageId && sourceBlock.content.trim() && !source.messages.some((message)=>message.id===`document:${sourceBlock.id}`)
@@ -4951,6 +4953,37 @@ function WorkspaceAppContent({
       .map((note) => ({ title: note.title, text: excerpt(getEditableDocumentText(note), 2_000) }))
       .filter((note) => note.text.trim())
       .slice(-20);
+  }
+
+  /** Summarize into a side doc (Ask panel): the AI writes a summary of the whole page into a new side document beside it. */
+  function handleSummarizeIntoSideDocument(documentId: string) {
+    const source = currentStateRef.current.conversations[documentId];
+    if (!source) return;
+    handleDocumentSubmit(documentId, { blockId: "", from: 0, to: 0, prompt: SUMMARY_SIDE_DOC_PROMPT, destination: "side",
+      title: summarySideDocTitle(source.title) });
+  }
+
+  /** Save as side doc (Ask panel): one answer kept as a side document of the page, under the question it answers. */
+  function handleSaveAnswerAsSideDocument(documentId: string, question: string, answer: string) {
+    const source = currentStateRef.current.conversations[documentId];
+    const content = answerSideDocContent(question, answer);
+    if (!source || !content.trim()) return null;
+    const now = new Date().toISOString();
+    const sideDocument: Conversation = {
+      id: createId("conversation"), kind: "chat", title: excerpt(question.replace(/\s+/g, " ").trim(), 52) || "Answer", parentId: source.id,
+      serviceId: source.serviceId, modelId: source.modelId, ...(source.ai ? { ai: structuredClone(source.ai) } : {}),
+      documents: [...(source.documents ?? [])], branchAnchor: null,
+      childIds: [], messages: [], notes: [], createdAt: now, updatedAt: now,
+      document: { schemaVersion: 1, prompts: [], generations: [], blocks: [{ id: createId("block"), kind: "markdown", content,
+        authorship: "ai", createdAt: now, updatedAt: now }] },
+    };
+    setState((current) => {
+      if (!current.conversations[source.id]) return current;
+      const next = addChildConversation(current, sideDocument, { activate: true });
+      currentStateRef.current = next;
+      return next;
+    });
+    return sideDocument.id;
   }
 
   /** Asks about a page; on a played page the question carries what its screen shows now. */
@@ -8853,6 +8886,10 @@ function WorkspaceAppContent({
               pending={Boolean(chat && (pendingConversationIds[chat.id] || chatExecutions.has(chat.id)))}
               onAsk={(question) => void handleAskAboutPage(noteChatFor, question)}
               play={isPlayPage(state.conversations[noteChatFor])}
+              onSummarize={isPlayPage(state.conversations[noteChatFor]) || isHiddenFromAI(state.conversations[noteChatFor]) ? undefined
+                : () => { handleSummarizeIntoSideDocument(noteChatFor); closeNoteChat(); }}
+              onSaveAnswer={(question, answer) => handleSaveAnswerAsSideDocument(noteChatFor, question, answer)}
+              onOpenSaved={(id) => handleSelectConversation(id, { nextViewMode: "chat" })}
               onStop={chat ? () => chatExecutions.abort([chat.id]) : undefined}
               settings={state.conversations[noteChatFor].vaultFile ? undefined : <>
                 <AIInstructionLine value={state.conversations[noteChatFor].aiInstruction} inherited={inheritedAIInstruction(state.conversations[noteChatFor])}

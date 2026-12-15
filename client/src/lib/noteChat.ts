@@ -58,6 +58,22 @@ export function splitTryNext(answer: string): { body: string; tryNext: string[] 
   return { body: answer.slice(0, heading.index).trimEnd(), tryNext };
 }
 
+/** What "Summarize into a side doc" asks: an overview, the key points and what's left open, written as a page to keep. */
+export const SUMMARY_SIDE_DOC_PROMPT = "Summarize this document as a page I can keep: start with two or three sentences on what it is and its main point, then the key points as short bullets (with numbers or results where it gives them), then any open questions or limits it admits. Don't add a title.";
+
+/** The summary's title: "Summary: " and the page's name without a file extension. */
+export function summarySideDocTitle(title: string) {
+  const name = title.replace(/\.(pdf|html?|md|txt)$/iu, "").replace(/[_]+/g, " ").replace(/\s+/g, " ").trim();
+  return `Summary: ${name || "Untitled document"}`;
+}
+
+/** An Ask answer kept as a side document: its body, without the "Try next" list, under the question it answers. */
+export function answerSideDocContent(question: string, answer: string) {
+  const body = splitTryNext(answer).body.trim();
+  const asked = question.replace(/\s+/g, " ").trim();
+  return asked ? `> ${asked}\n\n${body}` : body;
+}
+
 /** Questions Play's Ask panel offers before the first one: a tutor's, not a reviewer's. */
 export const PLAY_STARTERS = ["Give me a hint, not the answer", "Why was my answer wrong?", "Explain what's on screen"];
 

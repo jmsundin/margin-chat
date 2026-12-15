@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { buildNoteChatMessage, findNoteChat, splitTryNext } from "../client/src/lib/noteChat";
+import { answerSideDocContent, buildNoteChatMessage, findNoteChat, splitTryNext, summarySideDocTitle } from "../client/src/lib/noteChat";
 import type { Conversation } from "../client/src/types";
 
 const base = { serviceId: "backend-services", modelId: "smart-routing", branchAnchor: null, messages: [], notes: [], documents: [], createdAt: "2026-11-07T00:00:00.000Z", updatedAt: "2026-11-07T00:00:00.000Z" } as const;
@@ -29,5 +29,16 @@ describe("Ask about this note", () => {
     expect(splitTryNext("Answer.\n\n### Try next\n\n- First\n* **Second**\n1. Third")).toEqual({ body: "Answer.", tryNext: ["First", "Second", "Third"] });
     expect(splitTryNext("No list here.")).toEqual({ body: "No list here.", tryNext: [] });
     expect(splitTryNext("Answer.\n\n## Try next\n\nnothing listed")).toEqual({ body: "Answer.\n\n## Try next\n\nnothing listed", tryNext: [] });
+  });
+
+  test("names a summary side doc after the page, without its file extension", () => {
+    expect(summarySideDocTitle("language_understanding_paper.pdf")).toBe("Summary: language understanding paper");
+    expect(summarySideDocTitle("Rapamycin")).toBe("Summary: Rapamycin");
+    expect(summarySideDocTitle("  ")).toBe("Summary: Untitled document");
+  });
+
+  test("keeps a saved answer's body under its question, without the Try next list", () => {
+    expect(answerSideDocContent("Is it  proven?", "Not in humans.\n\n### Try next\n\n- Ask about dosing")).toBe("> Is it proven?\n\nNot in humans.");
+    expect(answerSideDocContent("", "Just this.")).toBe("Just this.");
   });
 });

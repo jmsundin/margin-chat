@@ -17,6 +17,8 @@ export interface DocumentAIRequest extends DocumentInsertion {
   /** Inline into this document, a new side document, or a new margin note beside the passage. */
   destination: "inline" | "side" | "margin";
   replaceSelection?: boolean;
+  /** A new side document's title, kept as given rather than named later from its text. */
+  title?: string;
   rerunGenerationId?: string;
   /** The prompt answers the question an agent run stopped with, asked about `request`. */
   agentAnswer?: { question: string; request: string };
