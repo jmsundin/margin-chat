@@ -337,14 +337,20 @@
    their left side, and an arrow in front that folds each to one line and back, at any depth. */
 .note-children { --note-indent: 12px; display: flex; flex-direction: column; gap: 4px; margin: 4px 0 6px; padding-left: var(--note-indent); min-width: 0; contain: inline-size; }
 .note-child { position: relative; min-width: 0; border-left: 1px solid color-mix(in srgb, var(--line, rgba(128,128,128,.3)) 70%, transparent); }
+/* The arrow's middle sits level with the note's first line. Where the note shows its dot (phones, see
+   quiet-page.css: top 19px + half of 7px) it sits level with the dot instead, so the two read as one row. */
+.note-child { --note-dot-y: 15.5px; }
+@media (pointer: coarse), (max-width: 700px) { .note-child { --note-dot-y: 22.5px; } }
 :is(.document-margin, .note-sheet, .document-margin-notes) .note-child-toggle {
-  position: absolute; top: 2px; left: calc(-1 * var(--note-indent) - 5px); width: 16px; height: 18px; display: grid; place-items: center;
+  position: absolute; top: calc(var(--note-dot-y) - 9px); left: calc(-1 * var(--note-indent) - 5px); width: 16px; height: 18px; display: grid; place-items: center;
   margin: 0; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--muted); opacity: .45; cursor: pointer;
 }
 .note-child:hover > .note-child-toggle, .note-child.is-folded > .note-child-toggle { opacity: .8; }
 :is(.document-margin, .note-sheet, .document-margin-notes) .note-child-toggle:is(:hover, :focus-visible) { opacity: 1; color: var(--ink); }
 .note-child-toggle svg { transform: rotate(90deg); transition: transform 120ms ease; }
 .note-child.is-folded > .note-child-toggle svg { transform: none; }
+/* Folded, there is no dot: the arrow sits level with the one-line summary instead. */
+:is(.document-margin, .note-sheet, .document-margin-notes) .note-child.is-folded > .note-child-toggle { top: 2px; }
 :is(.document-margin, .note-sheet, .document-margin-notes) .note-child-folded {
   display: flex; align-items: baseline; gap: 6px; width: 100%; min-width: 0; overflow: hidden; margin: 0; padding: 1px 0 1px 10px; border: 0; background: none;
   color: var(--muted); font: inherit; font-size: 12.5px; line-height: 1.45; text-align: left; cursor: pointer;
@@ -385,5 +391,6 @@
 .note-child .document-header :is(.document-header-menu-trigger, .note-open-beside-button):is(:focus-visible, [aria-expanded="true"]) { opacity: 1 !important; }
 .note-child.is-pending > .note-child-toggle { animation: margin-bubble-thinking 1.2s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) { .note-child.is-pending > .note-child-toggle { animation: none; } }
-@media (pointer: coarse) { :is(.document-margin, .note-sheet, .document-margin-notes) .note-child-toggle { width: 28px; height: 28px; top: -3px; left: calc(-1 * var(--note-indent) - 8px); } }
+@media (pointer: coarse) { :is(.document-margin, .note-sheet, .document-margin-notes) .note-child-toggle { width: 28px; height: 28px; top: calc(var(--note-dot-y) - 14px); left: calc(-1 * var(--note-indent) - 8px); } }
+@media (pointer: coarse) { :is(.document-margin, .note-sheet, .document-margin-notes) .note-child.is-folded > .note-child-toggle { top: -3px; } }
 @media (pointer: coarse) { :is(.document-margin, .note-sheet) .note-stack-strip { padding: 8px 12px; font-size: 12.5px; } }
