@@ -19,6 +19,9 @@ export interface PdfSidebarProps {
   onClose: () => void;
   /** The Contents tab's button that turns the contents into a roadmap, when this PDF can have one. */
   roadmap?: PdfRoadmapButton;
+  /** For a PDF without bookmarks: whether contents were found in the table of contents printed in it. */
+  printedContents?: "none" | "busy" | "found" | "missing";
+  onFindContents?: () => void;
 }
 
 export interface PdfRoadmapButton {
@@ -38,13 +41,13 @@ export default function PdfSidebar(props: PdfSidebarProps) {
     </div>
     {props.tab === "thumbnails"
       ? <Thumbnails {...props} />
-      : <PdfContents inTab outline={props.outline} currentPage={props.currentPage} labels={props.labels} onJump={props.onJump} />}
+      : <PdfContents inTab outline={props.outline} currentPage={props.currentPage} labels={props.labels} onJump={props.onJump}
+        printedContents={props.printedContents} onFindContents={props.onFindContents} />}
     {props.tab === "contents" && props.roadmap && props.outline !== null ? <div className="vault-pdf-roadmap">
       <button type="button" disabled={props.roadmap.busy} onClick={props.roadmap.onClick}
         title={props.roadmap.exists ? "Open the roadmap made from this PDF"
-          : props.outline.length ? "A roadmap with a step for each part of these contents, each opening the PDF at its page"
-          : "This PDF has no contents list of its own, so AI reads the table of contents on its first pages"}>
-        {props.roadmap.exists ? "Open roadmap" : props.roadmap.busy ? "Reading pages…" : props.outline.length ? "Make a roadmap" : "Draft a roadmap with AI"}
+          : "A roadmap with a step for each part of these contents, each opening the PDF at its page"}>
+        {props.roadmap.exists ? "Open roadmap" : props.roadmap.busy ? "Reading pages…" : "Make a roadmap"}
       </button>
     </div> : null}
   </aside>;
@@ -154,7 +157,8 @@ function Thumbnail(props: { pdf: PDFDocumentProxy; number: number; size: PageSiz
 /* ---------- Contents ---------- */
 
 /** The PDF's bookmarks as a tree that follows the reader. Also shown in the left panel's Outline. */
-export function PdfContents(props: { outline: PdfOutlineEntry[] | null; currentPage: number; labels: string[] | null; onJump: (page: number, top?: number | null) => void; inTab?: boolean }) {
+export function PdfContents(props: { outline: PdfOutlineEntry[] | null; currentPage: number; labels: string[] | null; onJump: (page: number, top?: number | null) => void; inTab?: boolean;
+  printedContents?: "none" | "busy" | "found" | "missing"; onFindContents?: () => void }) {
   const current = useMemo(() => props.outline ? currentPdfOutlineEntry(props.outline, props.currentPage) : null, [props.outline, props.currentPage]);
   const [open, setOpen] = useState<Set<string>>(() => new Set());
   const listRef = useRef<HTMLDivElement>(null);
@@ -175,7 +179,12 @@ export function PdfContents(props: { outline: PdfOutlineEntry[] | null; currentP
 
   if (props.outline === null) return <div className="vault-pdf-outline-empty" role="tabpanel" aria-label="Contents">Reading contents…</div>;
   if (!props.outline.length) return <div className="vault-pdf-outline-empty" role="tabpanel" aria-label="Contents">
-    This PDF has no table of contents. Use Thumbnails to jump to a page.
+    {props.printedContents === "busy" ? "Reading the contents pages…"
+      : props.printedContents === "missing" ? "No table of contents could be found in this PDF's pages. Use Thumbnails to jump to a page."
+      : props.onFindContents ? "This PDF has no bookmarks. Its printed table of contents can be read and linked to its pages."
+      : "This PDF has no table of contents. Use Thumbnails to jump to a page."}
+    {props.onFindContents && props.printedContents !== "busy" && props.printedContents !== "missing"
+      ? <button type="button" className="vault-pdf-find-contents" onClick={props.onFindContents}>Find contents in the pages</button> : null}
   </div>;
 
   const toggle = (id: string) => setOpen((was) => {
@@ -205,5 +214,8 @@ export function PdfContents(props: { outline: PdfOutlineEntry[] | null; currentP
       </li>;
     })}
   </ul>;
-  return <div className="vault-pdf-outline" ref={listRef} role={props.inTab ? "tabpanel" : undefined} aria-label={props.inTab ? "Contents" : undefined}>{render(props.outline, 0)}</div>;
+  return <div className="vault-pdf-outline" ref={listRef} role={props.inTab ? "tabpanel" : undefined} aria-label={props.inTab ? "Contents" : undefined}>
+    {props.printedContents === "found" ? <p className="vault-pdf-outline-source">From the table of contents printed in the book</p> : null}
+    {render(props.outline, 0)}
+  </div>;
 }
