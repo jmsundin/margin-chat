@@ -573,6 +573,20 @@ export default function DocumentMargin({ bodyRef, documentId, label, items, widt
     return () => window.removeEventListener("resize", measure);
   }, [marks, widening, sheet, wantWidth, width]);
   useEffect(() => { onWidenChange?.(widenBy); }, [widenBy]);
+  // Shown notes hang past the margin into the room on the right. The document's right resize edge moves out past
+  // them (--margin-note-overhang on its frame), so it never sits across a note's words, grabbing clicks meant for them.
+  useLayoutEffect(() => {
+    const aside = asideRef.current;
+    const frame = aside?.closest<HTMLElement>(".conversation-tree-expanded");
+    if (!aside || !frame) return;
+    if (!allOpen) { frame.style.removeProperty("--margin-note-overhang"); return; }
+    const right = aside.getBoundingClientRect().right;
+    const notes = [...aside.querySelectorAll<HTMLElement>(".document-margin-mark-note.is-shown")];
+    const overhang = Math.max(0, ...notes.map((note) => Math.ceil(note.getBoundingClientRect().right - right)));
+    if (overhang) frame.style.setProperty("--margin-note-overhang", `${overhang}px`);
+    else frame.style.removeProperty("--margin-note-overhang");
+    return () => { frame.style.removeProperty("--margin-note-overhang"); };
+  }, [allOpen, openNoteWidth, wantWidth, widenBy, width, itemKey]);
   // The open note grows as you write in it (and when you resize it): lay out again so the page can scroll to its end.
   useEffect(() => {
     if (!marks || !openId || allOpen || sheet || typeof ResizeObserver === "undefined") return;

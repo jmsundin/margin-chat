@@ -111,8 +111,14 @@
 .document-margin-mark-note.is-shown .live-document-editor { padding-bottom: 0; }
 .document-margin-mark-note.is-shown .document-body { padding-bottom: 2px; }
 .document-margin-mark-note.is-shown .cm-content { padding-bottom: 0; }
-/* Every note shows at once, so the "Write here…" prompt shows only in the note you're writing in. */
-.document-margin-mark-note.is-shown .cm-editor:not(.cm-focused) .cm-line.cm-lp-placeholder { display: none; }
+/* Every note shows at once, so the "Write here…" prompt shows only in the note you're writing in. The line's
+   own editor decides (child combinators): a note inside a note sits inside its parent's editor, and the parent
+   being unfocused used to hide the line the caret was on in the child, so the caret jumped to its first word. */
+.document-margin-mark-note.is-shown .cm-editor:not(.cm-focused) > .cm-scroller > .cm-content > .cm-line.cm-lp-placeholder { display: none; }
+/* Clicking into a note's words doesn't grow it by that empty line (and push every note below it down): it
+   shows once the caret goes there (Enter at the end, ↓ from the last line, ⌘↓).
+   It keeps a line box of no height (not display: none), so the editor can still put the caret there. */
+:is(.document-margin-mark-note.is-shown, .note-child) .cm-content > .cm-line.is-resting-end { height: 0; min-height: 0; padding-block: 0; overflow: hidden; }
 .document-margin-mark-note > .margin-document-family { min-width: 0; }
 
 /* A note the user clicked opens up to half again as wide, into the room right of the page; the
@@ -156,8 +162,10 @@
 /* A bubble being pointed at, or opened, reaches past the page's frame too. */
 .chat-panel.document-panel:has(> .document-panel-content > .document-margin.is-marks :is(.document-margin-mark:is(:hover, :focus-visible, .is-pointed), .document-margin-mark-slot.is-open)) { overflow: visible; }
 /* A note keeps its place and its words' left edge when it becomes the one you're in: the active
-   panel's gap above and the wider pane's side padding would push its text down and over. */
-.document-margin-item > .margin-document-family > .margin-document-frame > .chat-panel.document-panel.is-compact-document.is-active { margin-block: 0; }
+   panel's gap above and the wider pane's side padding would push its text down and over. That holds for every
+   note in the margin, the note sheet and a note inside a note: the gap appeared between the press and the click,
+   so the note jumped down 8px and the caret landed on its first character instead of where you clicked. */
+.margin-document-frame > .chat-panel.document-panel.is-compact-document.is-active { margin-block: 0; }
 .document-margin-item .rich-document-editor { padding-inline: 0; }
 
 /* ---- Phones: an open note is a sheet from the bottom ----
@@ -337,10 +345,11 @@
    their left side, and an arrow in front that folds each to one line and back, at any depth. */
 .note-children { --note-indent: 12px; display: flex; flex-direction: column; gap: 4px; margin: 4px 0 6px; padding-left: var(--note-indent); min-width: 0; contain: inline-size; }
 .note-child { position: relative; min-width: 0; border-left: 1px solid color-mix(in srgb, var(--line, rgba(128,128,128,.3)) 70%, transparent); }
-/* The arrow's middle sits level with the note's first line. Where the note shows its dot (phones, see
-   quiet-page.css: top 19px + half of 7px) it sits level with the dot instead, so the two read as one row. */
+/* The arrow, the note's dot (phones) and the middle of the note's first line sit on one row. The dot moves up
+   to the words (a note inside a note has no top padding, so quiet-page.css's 19px put it half a line low). */
 .note-child { --note-dot-y: 15.5px; }
-@media (pointer: coarse), (max-width: 700px) { .note-child { --note-dot-y: 22.5px; } }
+@media (pointer: coarse), (max-width: 700px) { .note-child { --note-dot-y: 15px; } }
+.is-quiet-page .note-child > .margin-document-family > .margin-document-frame::before { top: calc(var(--note-dot-y) - 3.5px); }
 :is(.document-margin, .note-sheet, .document-margin-notes) .note-child-toggle {
   position: absolute; top: calc(var(--note-dot-y) - 9px); left: calc(-1 * var(--note-indent) - 5px); width: 16px; height: 18px; display: grid; place-items: center;
   margin: 0; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--muted); opacity: .45; cursor: pointer;
@@ -367,7 +376,7 @@
 .note-child .live-document-host .live-document-block[data-authorship="ai"] { font-size: 14.5px !important; line-height: 1.45 !important; }
 .note-child .live-document-host .cm-content .cm-line.is-block-end { padding-bottom: 2px; }
 /* Its empty last line (where you write next) shows only while you are writing in that note. */
-.note-child .cm-editor:not(.cm-focused) .cm-line.cm-lp-placeholder { display: none; }
+.note-child .cm-editor:not(.cm-focused) > .cm-scroller > .cm-content > .cm-line.cm-lp-placeholder { display: none; }
 /* An open note grows to hold its notes instead of scrolling inside a box of its own. */
 :is(.document-margin-mark-note, .note-sheet) .margin-document-frame.is-fit-content:not(.is-capped) { max-height: none !important; }
 .note-sheet .margin-document-frame.is-fit-content, .note-child .margin-document-frame.is-fit-content { max-height: none !important; }
