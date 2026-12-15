@@ -243,8 +243,24 @@ async function request(path: string, init?: RequestInit) {
   return response;
 }
 
+/** When the cloud first received each file, by path, from a manifest or a list of changes. */
+export function readVaultFileAddedDates(files: unknown): Record<string, string> {
+  const dates: Record<string, string> = {};
+  if (!isRecord(files)) return dates;
+  for (const [path, entry] of Object.entries(files)) {
+    if (!isRecord(entry) || entry.deleted !== false || typeof entry.addedAt !== "string" || entry.addedAt.length > 40) continue;
+    if (validVaultPath(path) && Number.isFinite(Date.parse(entry.addedAt))) dates[path] = entry.addedAt;
+  }
+  return dates;
+}
+
 export function createVaultTransport(userId?: string, onProjectionStatus?: (status: "pending" | "ready") => void,
-  onUploadProgress?: (progress: VaultUploadProgress) => void): VaultTransport {
+  onUploadProgress?: (progress: VaultUploadProgress) => void, onFileDates?: (dates: Record<string, string>) => void): VaultTransport {
+  const reportFileDates = (files: unknown) => {
+    if (!onFileDates) return;
+    const dates = readVaultFileAddedDates(files);
+    if (Object.keys(dates).length) onFileDates(dates);
+  };
   const accountRequest = (path: string, init?: RequestInit) => request(path, {
     ...init,
     headers: { ...Object.fromEntries(new Headers(init?.headers)), ...(userId ? { "X-Margin-Vault-User": userId } : {}) },
@@ -291,6 +307,7 @@ export function createVaultTransport(userId?: string, onProjectionStatus?: (stat
       const payload = await (await accountRequest("/api/vault")).json();
       if (payload?.configured === false) throw new Error("Cloud vault storage has not been configured. Your files are saved on this device.");
       const manifest = readManifest(payload?.manifest);
+      reportFileDates(payload?.manifest?.files);
       reportProjection(payload?.projection);
       return manifest;
     },
@@ -298,6 +315,7 @@ export function createVaultTransport(userId?: string, onProjectionStatus?: (stat
       const payload = await (await accountRequest(`/api/vault/changes?${new URLSearchParams({ since: String(since) })}`)).json();
       if (payload?.configured === false) throw new Error("Cloud vault storage has not been configured. Your files are saved on this device.");
       const changes = readManifest({ schemaVersion: 1, revision: payload?.revision, files: payload?.files });
+      reportFileDates(payload?.files);
       reportProjection(payload?.projection);
       return changes;
     },

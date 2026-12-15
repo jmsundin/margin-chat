@@ -334,10 +334,15 @@ export function createVaultService({ database, env = process.env, storage = crea
           touched.get(id)[path] = entry.changedAt === undefined ? { ...entry, changedAt: current.revision } : entry;
         }
       }
+      // When each file first arrived, so a PDF or picture added on one device is listed as new on the others.
+      // An edit keeps the date; files saved before dates were recorded have none.
+      const now = new Date().toISOString();
       for (const change of effective) {
         const id = shardOf(change.path);
         if (!touched.has(id)) touched.set(id, { ...(current.shards?.[id] ? await loadShard(userId, id, current.shards[id]) : {}) });
-        touched.get(id)[change.path] = { ...change.entry, changedAt: revision };
+        const before = existing[change.path];
+        const addedAt = change.entry.deleted ? undefined : before && !before.deleted ? before.addedAt : now;
+        touched.get(id)[change.path] = { ...change.entry, changedAt: revision, ...(addedAt ? { addedAt } : {}) };
       }
       const shards = { ...(current.shards ?? {}) };
       const writes = [];

@@ -22,7 +22,7 @@ import { recordDocumentHistory } from "./documentHistory";
 import { WORKING_SET_IDLE_MS, claimWorkingSetCheck, loadOpenedDocuments, recordOpenedDocuments, workspaceReferenceIds } from "./vaultWorkingSet";
 import { createVaultFileRenderer, hasSameAuthoredState, normalizeVaultMarkdownIdentities, stateToVaultFiles, vaultFileListings, vaultToState, workspaceFromVault } from "./vaultWorkspace";
 import {
-  vaultFileDocumentPaths, loadAddedVaultFileDates, recordAddedVaultFileDates, vaultFileContentType, vaultFileDocumentId, withAddedVaultFileDates,
+  vaultFileDocumentPaths, loadAddedVaultFileDates, recordAddedVaultFileDates, recordCloudVaultFileDates, vaultFileContentType, vaultFileDocumentId, withAddedVaultFileDates,
   withoutUntouchedVaultFileDocuments, type VaultFileListing,
 } from "./vaultFileDocuments";
 import { describeVaultUpload, planVaultUpload } from "./vaultUpload";
@@ -148,7 +148,7 @@ export function useMarkdownVault(args: {
       const percent = progress.total ? Math.floor(progress.loaded / progress.total * 100) : 0;
       return current?.path === progress.path && current.percent === percent ? current : { path: progress.path, percent };
     });
-  }));
+  }, (dates) => recordCloudVaultFileDates(storageUserId, dates)));
   const engine = engineRef.current;
   engine.keepEditVersions = true;
   engine.onDownload = (progress) => {
