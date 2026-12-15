@@ -4,6 +4,7 @@ import type { PDFDocumentProxy, PDFPageProxy, RenderTask } from "pdfjs-dist";
 import type { Conversation, MessageAnchorLink, SelectionDraft, VaultFileReference } from "../types";
 import { useVaultMedia } from "../lib/vaultMedia";
 import { useFrameEdgeSwipes } from "../lib/frameEdgeSwipe";
+import { markZoomScroll } from "../lib/usePhoneHeaderTuck";
 import { htmlPageTheme, useAppTheme, useHtmlPageLayout, useHtmlPagePrefs, useSmallScreen } from "../lib/htmlPagePrefs";
 import HtmlPageMenu, { type HtmlPlayActions } from "./HtmlPageMenu";
 import { htmlAssetContentType, htmlAssetPath, htmlPageHasAssets, inlineHtmlAssets } from "../lib/htmlAssets";
@@ -455,23 +456,91 @@ function PdfView(props: VaultFileViewerProps & { blob: Blob }) {
     }
   }
 
-  // Two fingers zoom the pages, not the app. The pages stretch under the fingers while they move,
-  // then draw again at the new size with the same spot of the page still under them.
+  // Two fingers (or a trackpad pinch) zoom the pages, not the app. The pages stretch under the
+  // fingers while they move, then draw again at the new size with the same spot of the page still
+  // under them.
   const shownScaleRef = useRef(shownScale);
   shownScaleRef.current = shownScale;
   const pinchAnchor = useRef<{ page: number; x: number; y: number; clientX: number; clientY: number } | null>(null);
+  /**
+   * Remembers the page point now at (`x`, `y`), as a share of its page, so that once the pages are
+   * drawn at a new size it is scrolled to (`clientX`, `clientY`).
+   */
+  function holdPagePoint(x: number, y: number, clientX = x, clientY = y) {
+    const frame = frameRef.current;
+    if (!frame) return;
+    let nearest: { element: HTMLElement; rect: DOMRect; gap: number } | null = null;
+    for (const element of frame.querySelectorAll<HTMLElement>("[data-pdf-page]")) {
+      const rect = element.getBoundingClientRect();
+      const gap = y < rect.top ? rect.top - y : y > rect.bottom ? y - rect.bottom : 0;
+      if (!nearest || gap < nearest.gap) nearest = { element, rect, gap };
+      if (gap === 0) break;
+    }
+    if (!nearest) return;
+    const { element, rect } = nearest;
+    const share = (value: number) => Math.min(1, Math.max(0, value));
+    pinchAnchor.current = { page: Number(element.dataset.pdfPage), x: share((x - rect.left) / rect.width), y: share((y - rect.top) / rect.height), clientX, clientY };
+  }
+  /** The middle of the part of the pages that shows on screen. */
+  function shownMiddle() {
+    const frame = frameRef.current;
+    if (!frame) return null;
+    const box = frame.getBoundingClientRect();
+    const view = frame.closest<HTMLElement>(".document-body")?.getBoundingClientRect();
+    const top = Math.max(box.top, view?.top ?? 0, 0);
+    const bottom = Math.min(box.bottom, view?.bottom ?? window.innerHeight, window.innerHeight);
+    const left = Math.max(box.left, 0);
+    const right = Math.min(box.right, window.innerWidth);
+    return { x: (left + right) / 2, y: (top + bottom) / 2 };
+  }
+  /** Zoom from the toolbar (+, −, a typed size, Fit), keeping the middle of the screen where it is. */
+  function zoomFromToolbar(next: { fit: true } | { scale: number }) {
+    const middle = shownMiddle();
+    const target = "fit" in next ? fitScale : next.scale;
+    if (middle && target && target !== shownScale) holdPagePoint(middle.x, middle.y);
+    if ("fit" in next) setFit(true);
+    else { setFit(false); setScale(next.scale); }
+  }
   useEffect(() => {
     const frame = frameRef.current;
     if (!frame || !pdf) return;
-    let pinch: { distance: number; base: number; ratio: number; clientX: number; clientY: number } | null = null;
+    // `left`/`top` is where the frame sat when the pinch began and `startX`/`startY` the point the
+    // fingers began on. Both are read once, before the frame is stretched: a stretched frame's own
+    // box no longer says where its untouched pages are.
+    type Pinch = { base: number; ratio: number; left: number; top: number; startX: number; startY: number; clientX: number; clientY: number };
+    let pinch: (Pinch & { distance: number }) | null = null;
+    let wheel: Pinch | null = null;
+    let wheelTimer = 0;
     const spread = (touches: TouchList) => Math.hypot(touches[0].clientX - touches[1].clientX, touches[0].clientY - touches[1].clientY);
     const middle = (touches: TouchList) => ({ clientX: (touches[0].clientX + touches[1].clientX) / 2, clientY: (touches[0].clientY + touches[1].clientY) / 2 });
+    const begin = (base: number, clientX: number, clientY: number): Pinch => {
+      const rect = frame.getBoundingClientRect();
+      return { base, ratio: 1, left: rect.left, top: rect.top, startX: clientX, startY: clientY, clientX, clientY };
+    };
+    // Stretch the frame so the page point first under the fingers stays under them as they move.
+    const preview = (gesture: Pinch) => {
+      const x = gesture.clientX - gesture.left - (gesture.startX - gesture.left) * gesture.ratio;
+      const y = gesture.clientY - gesture.top - (gesture.startY - gesture.top) * gesture.ratio;
+      frame.style.transformOrigin = "0 0";
+      frame.style.transform = `translate(${x}px, ${y}px) scale(${gesture.ratio})`;
+    };
+    const commit = (gesture: Pinch) => {
+      frame.style.transform = "";
+      frame.style.transformOrigin = "";
+      const { base, ratio, startX, startY, clientX, clientY } = gesture;
+      if (Math.abs(ratio - 1) < 0.02) return;
+      // The page point first under the fingers goes back under where they ended.
+      holdPagePoint(startX, startY, clientX, clientY);
+      setFit(false);
+      setScale(clampScale(base * ratio));
+    };
     const start = (event: TouchEvent) => {
       const base = shownScaleRef.current;
       if (event.touches.length !== 2 || !base) { if (pinch) finish(); return; }
       const distance = spread(event.touches);
       if (distance < 10) return;
-      pinch = { distance, base, ratio: 1, ...middle(event.touches) };
+      const { clientX, clientY } = middle(event.touches);
+      pinch = { ...begin(base, clientX, clientY), distance };
       window.getSelection()?.removeAllRanges();
     };
     const move = (event: TouchEvent) => {
@@ -479,37 +548,48 @@ function PdfView(props: VaultFileViewerProps & { blob: Blob }) {
       event.preventDefault();
       const ratio = clampScale(pinch.base * spread(event.touches) / pinch.distance) / pinch.base;
       Object.assign(pinch, { ratio }, middle(event.touches));
-      const origin = frame.getBoundingClientRect();
-      frame.style.transformOrigin = `${pinch.clientX - origin.left}px ${pinch.clientY - origin.top}px`;
-      frame.style.transform = `scale(${ratio})`;
+      preview(pinch);
     };
     const finish = () => {
       if (!pinch) return;
-      const { base, ratio, clientX, clientY } = pinch;
+      const gesture = pinch;
       pinch = null;
-      frame.style.transform = "";
-      frame.style.transformOrigin = "";
-      if (Math.abs(ratio - 1) < 0.02) return;
-      // The page point under the fingers, as a share of that page, to scroll back under them.
-      for (const element of frame.querySelectorAll<HTMLElement>("[data-pdf-page]")) {
-        const rect = element.getBoundingClientRect();
-        if (clientY < rect.top || clientY > rect.bottom) continue;
-        pinchAnchor.current = { page: Number(element.dataset.pdfPage), x: (clientX - rect.left) / rect.width, y: (clientY - rect.top) / rect.height, clientX, clientY };
-        break;
-      }
-      setFit(false);
-      setScale(clampScale(base * ratio));
+      commit(gesture);
     };
     const end = (event: TouchEvent) => { if (pinch && event.touches.length < 2) finish(); };
+    // A trackpad pinch arrives as wheel events with Ctrl held (Ctrl + mouse wheel too): zoom around
+    // the pointer, drawing the pages again once the pinch pauses.
+    const onWheel = (event: WheelEvent) => {
+      if (!event.ctrlKey || pinch) return;
+      const base = shownScaleRef.current;
+      if (!base) return;
+      event.preventDefault();
+      wheel ??= begin(base, event.clientX, event.clientY);
+      const delta = event.deltaMode === 1 ? event.deltaY * 16 : event.deltaY;
+      const ratio = clampScale(wheel.base * wheel.ratio * Math.exp(-delta / 100)) / wheel.base;
+      Object.assign(wheel, { ratio, clientX: event.clientX, clientY: event.clientY });
+      preview(wheel);
+      window.clearTimeout(wheelTimer);
+      wheelTimer = window.setTimeout(() => {
+        const gesture = wheel;
+        wheel = null;
+        if (gesture) commit(gesture);
+      }, 180);
+    };
     frame.addEventListener("touchstart", start, { passive: true });
     frame.addEventListener("touchmove", move, { passive: false });
     frame.addEventListener("touchend", end, { passive: true });
     frame.addEventListener("touchcancel", end, { passive: true });
+    frame.addEventListener("wheel", onWheel, { passive: false });
     return () => {
+      window.clearTimeout(wheelTimer);
+      frame.style.transform = "";
+      frame.style.transformOrigin = "";
       frame.removeEventListener("touchstart", start);
       frame.removeEventListener("touchmove", move);
       frame.removeEventListener("touchend", end);
       frame.removeEventListener("touchcancel", end);
+      frame.removeEventListener("wheel", onWheel);
     };
   }, [pdf]);
   useLayoutEffect(() => {
@@ -519,6 +599,8 @@ function PdfView(props: VaultFileViewerProps & { blob: Blob }) {
     const element = anchor && frame?.querySelector<HTMLElement>(`[data-pdf-page="${anchor.page}"]`);
     const scroller = frame?.closest<HTMLElement>(".document-body");
     if (!anchor || !frame || !element || !scroller) return;
+    // The jump is the zoom's, not the reader scrolling down, so the phone header stays put.
+    markZoomScroll(scroller);
     const rect = element.getBoundingClientRect();
     scroller.scrollTop += rect.top + anchor.y * rect.height - anchor.clientY;
     frame.scrollLeft += rect.left + anchor.x * rect.width - anchor.clientX;
@@ -583,7 +665,7 @@ function PdfView(props: VaultFileViewerProps & { blob: Blob }) {
   return <section className={`vault-file-viewer vault-file-pdf${sidebar.open && pdf ? " has-sidebar" : ""}${overlay ? " is-narrow" : ""}`}
     ref={viewerRef} aria-label={`PDF: ${props.file.path}`}
     style={viewportHeight ? { ["--vault-pdf-sidebar-height" as string]: `${viewportHeight}px` } : undefined}>
-    <ZoomBar label="PDF" target={props.toolbarTarget} scale={shownScale} fit={fit} onFit={() => setFit(true)} onScale={(next) => { setFit(false); setScale(next); }}>
+    <ZoomBar label="PDF" target={props.toolbarTarget} scale={shownScale} fit={fit} onFit={() => zoomFromToolbar({ fit: true })} onScale={(scale) => zoomFromToolbar({ scale })}>
       <button type="button" className="vault-pdf-sidebar-toggle" aria-pressed={sidebar.open} disabled={!pdf}
         aria-label={sidebar.open ? "Hide thumbnails and contents" : "Show thumbnails and contents"} title={sidebar.open ? "Hide thumbnails and contents" : "Show thumbnails and contents"}
         onClick={() => changeSidebar({ ...sidebar, open: !sidebar.open })}>

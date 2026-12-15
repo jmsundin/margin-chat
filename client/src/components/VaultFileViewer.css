@@ -12,6 +12,9 @@
 /* Auto margins center a page but, unlike centering the column, never push a zoomed page's left side out of reach. */
 .vault-file-frame > * { margin-inline: auto; }
 
+/* A PDF's pages carry their own margins, so the app adds none beside them, in full screen too; only the zoom bar keeps a little room. */
+.document-panel .document-body.is-pdf, .app-shell.is-document-maximized .is-maximized-document > .document-panel .document-body.is-pdf { padding-left: 0; padding-right: 0; }
+.document-body.is-pdf > .vault-file-pdf > .vault-file-toolbar { padding-inline: 8px; }
 .vault-pdf-page { position: relative; flex: none; background: #fff; box-shadow: 0 1px 3px rgb(0 0 0 / .18), 0 0 0 1px rgb(0 0 0 / .06); border-radius: 2px; overflow: hidden; }
 .vault-pdf-page canvas { position: absolute; inset: 0; display: block; }
 .vault-pdf-page-placeholder { position: absolute; inset: 0; display: grid; place-items: center; color: #8a8a8a; font-size: .8rem; }

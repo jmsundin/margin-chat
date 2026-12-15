@@ -7,6 +7,16 @@ const SHOW_NEAR_TOP = 80;
 /** Small scrolls (a finger settling, CodeMirror re-measuring lines) don't move the header. */
 const MIN_MOVE = 12;
 export const PHONE_HEADER_ATTRIBUTE = "data-phone-header";
+/** Document bodies whose next scroll comes from zooming, not from the reader. */
+const zoomScrolls = new WeakSet<HTMLElement>();
+
+/**
+ * Call just before moving `scroller` to keep a zoomed spot in place: that jump neither tucks
+ * the header away nor brings it back, which would shift the page out from under the fingers.
+ */
+export function markZoomScroll(scroller: HTMLElement) {
+  zoomScrolls.add(scroller);
+}
 
 /**
  * On phones the document header slides away while the reader scrolls down a page and comes
@@ -27,7 +37,7 @@ export function usePhoneHeaderTuck(resetKey: string) {
       if (!phone.matches || !(target instanceof HTMLElement) || !target.classList.contains("document-body")) return;
       const top = target.scrollTop;
       const previous = last.get(target);
-      if (previous === undefined) { last.set(target, top); return; }
+      if (zoomScrolls.delete(target) || previous === undefined) { last.set(target, top); return; }
       if (top < SHOW_NEAR_TOP) { last.set(target, top); show(); return; }
       if (Math.abs(top - previous) < MIN_MOVE) return;
       last.set(target, top);
