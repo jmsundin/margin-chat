@@ -1,4 +1,5 @@
 import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { fitPanelHeight } from "./DismissibleDetails";
 import { createPortal } from "react-dom";
 import { useProgressiveList } from "../lib/useProgressiveList";
 import { useSuggestedDocumentTitle } from "../lib/documentTitleSuggestion";
@@ -527,6 +528,8 @@ export default function ThreadSidebar({
 
   useEffect(() => {
     if (!sortMenuOpen) return;
+    // In the phone sidebar the list ends above the vault footer, which would cut off the menu's last filters.
+    if (sortMenuRef.current) fitPanelHeight(sortMenuRef.current);
     sortMenuRef.current?.querySelector<HTMLButtonElement>("[aria-checked='true']:not(:disabled), button:not(:disabled)")?.focus();
     const outside = (event: Event) => {
       if (event.target instanceof Node && !sortMenuRef.current?.contains(event.target) && !sortTriggerRef.current?.contains(event.target)) setSortMenuOpen(false);
