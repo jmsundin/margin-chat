@@ -80,7 +80,8 @@
 .document-margin.is-marks .document-margin-mark-note .margin-document-frame { width: 100% !important; }
 /* The name above says what the dot used to; the resize corner, the + and the Ask AI chips under the caret go. */
 .document-margin.is-marks .document-margin-mark-note .margin-document-frame::before,
-:is(.document-margin-mark-note, .note-sheet) .margin-document-frame > .margin-document-resize,
+.note-sheet .margin-document-frame > .margin-document-resize,
+.note-child .margin-document-frame > .margin-document-resize,
 :is(.document-margin-mark-note, .note-sheet) .live-document-insert,
 :is(.document-margin-mark-note, .note-sheet) .live-document-ask-group,
 .document-margin.is-marks .document-margin-mark-note .live-document-modes { display: none !important; }
@@ -353,7 +354,16 @@
 /* Its empty last line (where you write next) shows only while you are writing in that note. */
 .note-child .cm-editor:not(.cm-focused) .cm-line.cm-lp-placeholder { display: none; }
 /* An open note grows to hold its notes instead of scrolling inside a box of its own. */
-:is(.document-margin-mark-note, .note-sheet) .margin-document-frame.is-fit-content { max-height: none !important; }
+:is(.document-margin-mark-note, .note-sheet) .margin-document-frame.is-fit-content:not(.is-capped) { max-height: none !important; }
+.note-sheet .margin-document-frame.is-fit-content, .note-child .margin-document-frame.is-fit-content { max-height: none !important; }
+/* The open note's corner grip: drag to make it wider or shorter (it then scrolls inside), double-click to fit
+   its lines again. Quiet until you point at the note. */
+.document-margin.is-marks .document-margin-mark-note > .margin-document-family > .margin-document-frame > .margin-document-resize {
+  bottom: -6px; right: -6px; width: 20px; height: 20px; padding: 2px; border-radius: 6px; background: transparent; opacity: 0; transition: opacity .15s ease; }
+.document-margin.is-marks .document-margin-mark-note:is(:hover, :focus-within) > .margin-document-family > .margin-document-frame > .margin-document-resize,
+.document-margin.is-marks .document-margin-mark-note .margin-document-frame.is-resizing > .margin-document-resize { opacity: 1; }
+@media (hover: none) { .document-margin.is-marks .document-margin-mark-note > .margin-document-family > .margin-document-frame > .margin-document-resize { opacity: .7; } }
+.document-margin.is-marks .document-margin-mark-note .margin-document-frame.is-capped > .chat-panel.document-panel .document-body { overflow-y: auto; overscroll-behavior: contain; }
 /* A line with a note under it: the note right below already says so, so its underline is faint. */
 :is(.document-margin-mark-note, .note-sheet) .live-document-host .message-anchor,
 .is-quiet-page :is(.document-margin-mark-note, .note-sheet) .live-document-host .message-anchor {

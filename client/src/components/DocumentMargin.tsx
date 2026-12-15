@@ -34,6 +34,8 @@ export interface DocumentMarginItem {
   stack?: { id: string; label: string; onOpen: () => void }[];
   /** Room the open note needs beyond the usual note width: the narrow margin for its own notes. */
   extraWidth?: number;
+  /** The width this note was resized to (drag its corner); unset, it opens at the margin's usual note width. */
+  width?: number;
 }
 
 interface Props {
@@ -405,12 +407,17 @@ export default function DocumentMargin({ bodyRef, documentId, label, items, widt
       next[item.id] = { top, anchorTop: item.anchorTop, line: item.line };
       cursor = top + item.height + (marks ? BUBBLE_GAP : gap);
     }
-    const end = Math.max(cursor, leftCursor);
+    let end = Math.max(cursor, leftCursor);
+    // An open note hangs below its bubble, out of the flow: the page must still scroll to its last line.
+    if (marks) for (const [id, placement] of Object.entries(next)) {
+      const note = itemRefs.current[id]?.parentElement?.querySelector<HTMLElement>(":scope > .document-margin-mark-note");
+      if (note) end = Math.max(end, placement.top + note.offsetTop + note.offsetHeight + GAP);
+    }
     setPlacements((current) => JSON.stringify(current) === JSON.stringify(next) ? current : next);
     setLeft((current) => JSON.stringify(current) === JSON.stringify(column) ? current : column);
     setHeight((current) => current === end ? current : end);
     syncScroll();
-  }, [bodyRef, itemKey, foldedKey, syncScroll, marks, width]);
+  }, [bodyRef, itemKey, foldedKey, syncScroll, marks, width, openId]);
 
   const schedule = useCallback(() => {
     window.cancelAnimationFrame(frame.current);
@@ -541,7 +548,8 @@ export default function DocumentMargin({ bodyRef, documentId, label, items, widt
   const [widenBy, setWidenBy] = useState(0);
   const widenRef = useRef(0);
   const [openNoteWidth, setOpenNoteWidth] = useState(noteWidth);
-  const wantWidth = noteWidth + (items.find((item) => item.id === openId)?.extraWidth ?? 0);
+  const openItem = items.find((item) => item.id === openId);
+  const wantWidth = (openItem?.width ?? noteWidth) + (openItem?.extraWidth ?? 0);
   useLayoutEffect(() => {
     const aside = asideRef.current;
     if (!marks || !openId || sheet || !aside) { widenRef.current = 0; setWidenBy(0); setOpenNoteWidth(wantWidth); return; }
@@ -559,6 +567,15 @@ export default function DocumentMargin({ bodyRef, documentId, label, items, widt
     return () => window.removeEventListener("resize", measure);
   }, [marks, openId, sheet, wantWidth, width]);
   useEffect(() => { onWidenChange?.(widenBy); }, [widenBy]);
+  // The open note grows as you write in it (and when you resize it): lay out again so the page can scroll to its end.
+  useEffect(() => {
+    if (!marks || !openId || sheet || typeof ResizeObserver === "undefined") return;
+    const note = itemRefs.current[openId]?.parentElement?.querySelector<HTMLElement>(":scope > .document-margin-mark-note");
+    if (!note) return;
+    const observer = new ResizeObserver(schedule);
+    observer.observe(note);
+    return () => observer.disconnect();
+  }, [marks, openId, sheet, schedule]);
   // Marks mode: a note chosen elsewhere (Children menu, search, a new question) opens from its dot.
   useEffect(() => { if (marks && activeId && items.some((item) => item.id === activeId)) setOpenId(activeId); }, [marks, activeId, itemKey]);
   useEffect(() => { if (!marks) setOpenId(null); }, [marks]);

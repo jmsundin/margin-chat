@@ -7848,6 +7848,8 @@ function WorkspaceAppContent({
       return { id: note.id, anchored: Boolean(note.branchAnchor), node: renderMarginFamily(note, view, true), foldable: true,
         label: getEditableDocumentText(note).trim().split(/\r?\n/)[0]?.slice(0, 80) || note.title,
         title: noteTitle(note), createdAt: note.createdAt,
+        // Dragging the open note's corner sets its own width (shown live while dragging).
+        width: (() => { const size = marginResizePreviews[note.id] ?? note.document?.marginNote?.size; return size ? getMarginDocumentSize(size).width : undefined; })(),
         ai: Boolean(note.document?.blocks.length) && note.document!.blocks.every((block) => block.authorship === "ai" || !block.content.trim()),
         pending: Boolean(note.document?.generations.some((generation) => generation.status === "streaming")) };
     });

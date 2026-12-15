@@ -226,14 +226,18 @@ try {
     resize.dispatchEvent(new browser.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
   });
   await settle();
+  // Only wider: the note still grows with its lines (no height cap).
+  assert.deepEqual(latest.conversations[noteId].document!.marginNote!.size, { width: 300, height: 1000 });
+  assert.equal(notePane(noteId).style.width, '300px');
+  assert.equal(notePane(noteId).style.maxHeight, 'none');
   await act(async () => {
-    resize.dispatchEvent(new browser.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, shiftKey: true }));
+    resize.dispatchEvent(new browser.KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, shiftKey: true }));
   });
   await settle();
-  assert.deepEqual(latest.conversations[noteId].document!.marginNote!.size, { width: 300, height: 460 });
-  assert.equal(notePane(noteId).style.width, '300px');
-  // In the margin a note is as tall as its text, up to its saved height.
-  assert.equal(notePane(noteId).style.maxHeight, '460px');
+  // Made shorter, it keeps that height and scrolls inside.
+  assert.deepEqual(latest.conversations[noteId].document!.marginNote!.size, { width: 300, height: 920 });
+  assert.equal(notePane(noteId).style.maxHeight, '920px');
+  assert(notePane(noteId).classList.contains('is-capped'));
   assert.deepEqual(latest.conversations[noteId].document!.blocks, edited);
   checks.push('compact notes resize both dimensions and save their size without changing their content');
 
