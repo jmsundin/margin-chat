@@ -18,6 +18,7 @@ const { createRoot } = await import("react-dom/client");
 const { EditorView, runScopeHandlers } = await import("@codemirror/view");
 const { EditorSelection } = await import("@codemirror/state");
 const { default: LiveDocumentEditor } = await import("../../client/src/components/LiveDocumentEditor");
+const { TYPING_SEND_PAUSE_MS } = await import("../../client/src/lib/typingBatch");
 
 const now = "2026-10-15T00:00:00.000Z";
 const block = (id: string, content: string, extra: Partial<DocumentBlock> = {}): DocumentBlock => ({ id, kind: "markdown", content, createdAt: now, updatedAt: now, authorship: "user", ...extra });
@@ -79,6 +80,8 @@ async function type(value: string) {
     const handled = view.state.facet(EditorView.inputHandler).some((handler) => handler(view, from, to, value, () => view.state.update({ changes: { from, to, insert: value } })));
     if (!handled) view.dispatch({ changes: { from, to, insert: value }, selection: { anchor: from + value.length }, userEvent: "input.type" });
   });
+  // Letters typed inside a line reach the app after a short pause.
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, TYPING_SEND_PAUSE_MS + 30)); });
 }
 async function select(anchor: number, head = anchor) {
   await act(async () => { view.focus(); view.dispatch({ selection: EditorSelection.single(anchor, head) }); });
@@ -87,7 +90,12 @@ async function select(anchor: number, head = anchor) {
 // Typing in a block changes only that block.
 const bodyStart = text().indexOf("Some");
 await select(bodyStart + 4);
-await type(" more");
+// Typing inside a line waits for a pause before the app hears of it, so a key repaints only the editor.
+const changesBefore = changes.length;
+await act(async () => { view.dispatch({ changes: { from: bodyStart + 4, insert: " mo" }, selection: { anchor: bodyStart + 7 }, userEvent: "input.type" }); });
+assert.equal(changes.length, changesBefore, "typing inside a line is not sent on every key");
+await select(bodyStart + 7);
+await type("re");
 assert.equal(latest[1].id, "body");
 assert.equal(latest[1].content, "Some more **bold** words and a [[Link]].");
 assert.equal(latest[0], changes.at(-1)![0], "untouched blocks keep their objects");

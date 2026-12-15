@@ -11,6 +11,23 @@ export function phoneTypingAids(platform: VisitorPlatform = detectVisitorPlatfor
   return platform === "ios" || platform === "android";
 }
 
+/** Our own double-space period (see doubleSpacePeriod); it is the iPhone's habit, not a correction to offer back. */
+export const PERIOD_EVENT = "input.type.period";
+
+/**
+ * The iPhone's "." shortcut: a second space right after a word turns the first into ". ", so the next
+ * word starts a sentence. iOS doesn't always do this itself in a web editor, so on iOS we do it.
+ * `before` is the text of the line before the caret. Returns the change to make instead of the space.
+ */
+export function doubleSpacePeriod(before: string, text: string): { back: number; insert: string } | null {
+  if (text !== " ") return null;
+  // A word (or a number), maybe closed by a quote or bracket, then the one space typed just before.
+  if (!/[\p{L}\p{N}][)\]"'”’»]?[ \u00a0]$/u.test(before)) return null;
+  // Two spaces in a row before it means the writer is spacing on purpose.
+  if (/[ \u00a0]{2}$/u.test(before)) return null;
+  return { back: 1, insert: ". " };
+}
+
 export function typingAidAttributes(on: boolean, inCode: boolean): Record<string, string> {
   if (!on) return {};
   return inCode
@@ -37,7 +54,7 @@ export const REVERT_EVENT = "input.revert";
  * letters added or taken off, which is how ordinary typing and an Android keyboard's composing word look.
  */
 export function detectAutoChange(tr: Transaction): AutoChange | null {
-  if (!tr.docChanged || !tr.isUserEvent("input") || tr.isUserEvent("input.paste") || tr.isUserEvent("input.drop") || tr.isUserEvent("input.complete") || tr.isUserEvent(REVERT_EVENT)) return null;
+  if (!tr.docChanged || !tr.isUserEvent("input") || tr.isUserEvent("input.paste") || tr.isUserEvent("input.drop") || tr.isUserEvent("input.complete") || tr.isUserEvent(REVERT_EVENT) || tr.isUserEvent(PERIOD_EVENT)) return null;
   const before = tr.startState.selection.main;
   let found: AutoChange | null = null;
   let count = 0;

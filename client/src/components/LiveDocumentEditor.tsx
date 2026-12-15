@@ -7,7 +7,7 @@ import { syntaxTree } from "@codemirror/language";
 import { indentFolding } from "../lib/indentFolding";
 import { GFM } from "@lezer/markdown";
 import { lazy, Suspense, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { createPortal } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import { getDocumentBlockAuthorship, type DocumentBlock } from "@margin-chat/workspace-contracts";
 import type { RichDocumentAuthorship, RichDocumentEditorProps, RichDocumentInvocation, RichDocumentRect, RichDocumentSelection } from "./RichDocumentEditor";
 import { describeAge, describeRun } from "../lib/documentAuthorship";
@@ -27,7 +27,9 @@ import type { DocumentEditFocus, DocumentEditOptions } from "../lib/documentEdit
 import { useMobileKeyboard } from "./MobileKeyboard";
 import { filterSlashCommands, findSlashQuery, SLASH_LINE_PREFIX, slashSnippet, withLinePrefix, type SlashCommand } from "../lib/slashCommands";
 import SlashCommandMenu, { type SlashMenuState } from "./SlashCommandMenu";
-import { autoChangeLabel, detectAutoChange, revertedText, phoneTypingAids, REVERT_EVENT, typingAidAttributes, type AutoChange } from "../lib/typingAids";
+import { detectVisitorPlatform } from "../lib/platform";
+import { TYPING_SEND_MAX_MS, TYPING_SEND_PAUSE_MS, typedInPlace, withTypedBlocks } from "../lib/typingBatch";
+import { autoChangeLabel, detectAutoChange, doubleSpacePeriod, revertedText, phoneTypingAids, PERIOD_EVENT, REVERT_EVENT, typingAidAttributes, type AutoChange } from "../lib/typingAids";
 import { MicIcon, useDictationButton } from "./DictationButton";
 import { dictationShortcutLabel, requestDictation } from "../lib/dictation";
 import DocumentMedia, { MediaInsertForm } from "./DocumentMedia";
@@ -579,6 +581,7 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
   const autoChangeRef = useRef<AutoChange | null>(null);
   const autoChangeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const typingAids = useMemo(() => phoneTypingAids(), []);
+  const iPhonePeriod = useMemo(() => detectVisitorPlatform() === "ios", []);
   // The list of documents that opens after `[[`.
   const [linkMenu, setLinkMenuState] = useState<WikiLinkMenuState | null>(null);
   const linkMenuRef = useRef<WikiLinkMenuState | null>(null);
@@ -623,6 +626,7 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
   const placeholderText = "Write here, or type / for commands…";
 
   function emit(next: DocumentBlock[], edit?: DocumentEditOptions) {
+    sendTyping();
     if (sameBlockList(latest.current.blocks, next)) return;
     latest.current.onChangeBlocks?.(next, edit);
     sent(next);
@@ -632,6 +636,7 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
     return { id: freshDocumentBlockId(), kind: "markdown", content, createdAt: now, updatedAt: now, authorship: "user" };
   }
   function setBlockContent(id: string, markdown: string) {
+    sendTyping();
     const blocks = latest.current.blocks;
     if (isDraftBlockId(id)) { if (markdown) emit([...blocks, fresh(markdown)]); return; }
     const existing = blocks.find((block) => block.id === id);
@@ -641,6 +646,7 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
   }
   /** New blocks after `afterId`; an empty line is replaced by the first of them. */
   function insertAfter(afterId: string, markdowns: string[]) {
+    sendTyping();
     const blocks = [...latest.current.blocks];
     const index = blocks.findIndex((block) => block.id === afterId);
     const added = markdowns.map(fresh);
@@ -671,21 +677,64 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
   }
 
   /** The editor's blocks become the saved block list. Unchanged blocks keep their objects. */
+  /** Typing not yet sent to the app: where it started, the lines typed in, and the timer that sends it. */
+  const pendingTyping = useRef<{ startState: EditorState; group?: string; since: number; ids: Set<string>; timer?: ReturnType<typeof setTimeout> } | null>(null);
+
+  /**
+   * Sends the typing that waits for a pause, as of `upTo` (by default what the editor shows now).
+   * `now` renders the app at once, for a tap, shortcut or leaving the page that reads the document next.
+   */
+  function sendTyping(options: { upTo?: EditorState; now?: boolean } = {}) {
+    const pending = pendingTyping.current;
+    if (!pending) return;
+    pendingTyping.current = null;
+    clearTimeout(pending.timer);
+    const view = viewRef.current;
+    const current = latest.current;
+    const state = options.upTo ?? view?.state;
+    if (!state || !current.onChangeBlocks) return;
+    const live = state.field(liveField);
+    const typed = new Map<string, string>();
+    for (const block of live.layout) if (pending.ids.has(block.id)) typed.set(block.id, state.doc.sliceString(block.from, block.to));
+    const next = withTypedBlocks(current.blocks, typed, current.sourceMessages);
+    if (sameBlockList(current.blocks, next)) return;
+    const send = () => current.onChangeBlocks!(next, { group: pending.group, beforeFocus: bookmark(pending.startState), afterFocus: bookmark(state) });
+    if (options.now) flushSync(send); else send();
+    sent(next);
+  }
+  const sendTypingRef = useRef(sendTyping);
+  sendTypingRef.current = sendTyping;
+
   function commit(update: ViewUpdate) {
     const current = latest.current;
     if (!current.onChangeBlocks) return;
     const live = update.state.field(liveField);
-    const byId = new Map(current.blocks.map((block) => [block.id, block]));
+    const startLive = update.startState.field(liveField);
+    const typed = update.transactions.find((tr) => tr.docChanged);
+    const head = live.layout.length ? live.layout[blockIndexAt(live.layout, update.state.selection.main.head)]?.id : undefined;
+    const group = typed && head ? typed.isUserEvent("input.type") ? `${head}:typing` : typed.isUserEvent("delete") ? `${head}:deleting` : undefined : undefined;
+    // Letters typed inside a line wait for a pause, so a key repaints only the editor, not the whole app.
+    const inPlace = group ? typedInPlace({ transactions: update.transactions, startDoc: update.startState.doc, doc: update.state.doc,
+      startLayout: startLive.layout, layout: live.layout, busy: (id) => busyIn(live, id) }) : null;
+    if (inPlace) {
+      if (pendingTyping.current && pendingTyping.current.group !== group) sendTyping({ upTo: update.startState });
+      const pending = pendingTyping.current ?? (pendingTyping.current = { startState: update.startState, group, since: Date.now(), ids: new Set() });
+      for (const id of inPlace) pending.ids.add(id);
+      clearTimeout(pending.timer);
+      pending.timer = setTimeout(() => sendTypingRef.current(), Date.now() - pending.since >= TYPING_SEND_MAX_MS ? 0 : TYPING_SEND_PAUSE_MS);
+      return;
+    }
+    // Typing that was waiting goes first, as its own edit.
+    if (pendingTyping.current) sendTyping({ upTo: update.startState });
+    const after = latest.current;
+    const byId = new Map(after.blocks.map((block) => [block.id, block]));
     const items = live.layout.map((block) => {
       const markdown = update.state.doc.sliceString(block.from, block.to);
       return { id: block.id, splitFrom: block.splitFrom, markdown, changed: byId.get(block.id)?.content !== markdown };
     });
-    const next = reconcileDocumentBlocks(current.blocks, items, current.sourceMessages);
-    if (sameBlockList(current.blocks, next)) return;
-    const typed = update.transactions.find((tr) => tr.docChanged);
-    const head = live.layout.length ? live.layout[blockIndexAt(live.layout, update.state.selection.main.head)]?.id : undefined;
-    const group = typed && head ? typed.isUserEvent("input.type") ? `${head}:typing` : typed.isUserEvent("delete") ? `${head}:deleting` : undefined : undefined;
-    current.onChangeBlocks(next, { group, beforeFocus: bookmark(update.startState), afterFocus: bookmark(update.state) });
+    const next = reconcileDocumentBlocks(after.blocks, items, after.sourceMessages);
+    if (sameBlockList(after.blocks, next)) return;
+    after.onChangeBlocks!(next, { group, beforeFocus: bookmark(update.startState), afterFocus: bookmark(update.state) });
     sent(next);
   }
 
@@ -787,6 +836,7 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
   }
 
   function invoke(view: EditorView, blockId?: string, afterBlock = false, quickAsk?: RichDocumentInvocation["quickAsk"]) {
+    sendTyping();
     const current = latest.current;
     if (!current.onInvokeAI) return false;
     const live = stateOf(view);
@@ -1489,6 +1539,17 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
         // The keyboard's autocorrect, capitals and double-space period, but not inside code.
         EditorView.contentAttributes.compute(["selection", "doc"], (current) => typingAidAttributes(typingAids, inCode(current, current.selection.main.head))),
         EditorView.updateListener.of((update) => proxy.current.followAutoChange(update)),
+        // Two spaces after a word make ". ", as everywhere else on an iPhone.
+        EditorView.inputHandler.of((view, from, to, text) => {
+          const main = view.state.selection.main;
+          if (!iPhonePeriod || from !== to || !main.empty || main.head !== from || view.state.readOnly || inCode(view.state, from)) return false;
+          const line = view.state.doc.lineAt(from);
+          const period = doubleSpacePeriod(line.text.slice(0, from - line.from), text);
+          if (!period) return false;
+          view.dispatch({ changes: { from: from - period.back, to: from, insert: period.insert }, selection: EditorSelection.cursor(from - period.back + period.insert.length),
+            userEvent: PERIOD_EVENT, scrollIntoView: true });
+          return true;
+        }),
         drawSelection(),
         markdown({ extensions: [GFM], addKeymap: false }),
         EditorView.lineWrapping,
@@ -1641,6 +1702,19 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
     // On the window, ahead of the menu's own outside-press listener on the document.
     const notePress = () => { caretMenuOpenAtPress.current = Boolean(document.querySelector("[data-testid='caret-actions']")); };
     window.addEventListener("pointerdown", notePress, true);
+    // Typing waiting for a pause reaches the app before anything else can read the document: a tap anywhere, a
+    // shortcut, leaving the editor, or the page going to the background (where a phone may close it).
+    const sendNow = () => sendTypingRef.current({ now: true });
+    const sendBeforeKey = (event: KeyboardEvent) => {
+      if (event.metaKey || event.ctrlKey || event.altKey || (event.key.length > 1 && !["Backspace", "Delete", "Shift", "Unidentified", "Process", "Dead"].includes(event.key))) sendNow();
+    };
+    const sendWhenHidden = () => { if (document.visibilityState === "hidden") sendNow(); };
+    window.addEventListener("pointerdown", sendNow, true);
+    window.addEventListener("keydown", sendBeforeKey, true);
+    window.addEventListener("pagehide", sendNow, true);
+    window.addEventListener("visibilitychange", sendWhenHidden, true);
+    window.addEventListener("freeze", sendNow, true);
+    view.contentDOM.addEventListener("blur", sendNow);
     const stopLongPress = watchLongPress(pressArea, {
       enabled: (target) => {
         if (!mobileRef.current || !latest.current.onCaretMenu) return false;
@@ -1658,6 +1732,13 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
       stopCommands();
       stopLongPress();
       window.removeEventListener("pointerdown", notePress, true);
+      window.removeEventListener("pointerdown", sendNow, true);
+      window.removeEventListener("keydown", sendBeforeKey, true);
+      window.removeEventListener("pagehide", sendNow, true);
+      window.removeEventListener("visibilitychange", sendWhenHidden, true);
+      window.removeEventListener("freeze", sendNow, true);
+      view.contentDOM.removeEventListener("blur", sendNow);
+      sendTypingRef.current();
       widgets.view = null;
       viewRef.current = null;
       clearTimeout(typingTimer.current);
@@ -1733,9 +1814,18 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
   // On a phone, typing elsewhere hides it too, so a second "Write here…" doesn't sit under the line being written.
   const placeholderId = (askShown || (mobileKeyboard.mobile && editorFocused && focusedBlockId)) && emptyBlockId !== focusedBlockId ? undefined : emptyBlockId;
   const [syncRetry, setSyncRetry] = useState(0);
+  /** The saved blocks the editor last took in; typing that waits for a pause is ahead of them. */
+  const syncedBlocks = useRef<DocumentBlock[] | null>(null);
   useLayoutEffect(() => {
     const view = viewRef.current;
     if (!view) return;
+    if (pendingTyping.current) {
+      // The editor holds typing the app hasn't seen yet. Saved blocks from elsewhere wait until it has, then come in
+      // on the render that follows, so they never put back what was just typed.
+      if (props.blocks !== syncedBlocks.current) sendTyping();
+      return;
+    }
+    syncedBlocks.current = props.blocks;
     const live = view.state.field(liveField);
     const doc = view.state.doc;
     const blocks = visibleBlocks;
@@ -1964,6 +2054,7 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
       documentId: props.conversationId,
       offset: offset < 0 ? codeCellList.length : offset,
       save: readOnly ? undefined : (index, previous, next) => {
+        sendTyping();
         const current = latest.current.blocks.find((block) => block.id === id);
         if (!current) return false;
         const content = writeFenceSource(current.content, partFrom, index, previous, next);
@@ -2025,6 +2116,8 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
       event.preventDefault();
       event.stopPropagation();
       pendingFocus.current = null;
+      // Undo starts from everything typed, including what waits for a pause.
+      sendTyping({ now: true });
       const focus = props.onHistory(event.shiftKey ? "redo" : "undo");
       if (focus) { pendingHistoryFocus.current = focus; setHistoryRevision((revision) => revision + 1); setAnnouncement(event.shiftKey ? "Edit redone." : "Edit undone."); }
     }}>
