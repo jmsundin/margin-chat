@@ -5,6 +5,10 @@ export type MarginDocumentSize = { width: number; height: number };
 const DEFAULT_SIZE = { width: 280, height: 380 };
 const MIN_SIZE = { width: 220, height: 180 };
 const MAX_SIZE = { width: 640, height: 1000 };
+/** A note that fits its content and was never made shorter grows with every line (no height cap). */
+export function capsHeight(size?: MarginDocumentSize) {
+  return Boolean(size && Number.isFinite(size.height) && size.height < MAX_SIZE.height);
+}
 
 export function getMarginDocumentSize(size?: MarginDocumentSize): MarginDocumentSize {
   return {
@@ -28,10 +32,14 @@ export default function MarginDocumentFrame({ size, label = "margin note", onRes
   const instructionsId = useId();
   const [preview, setPreview] = useState<MarginDocumentSize | null>(null);
   const renderedSize = preview ?? getMarginDocumentSize(size);
+  // Fitting its content, a note has no height cap until someone drags it shorter.
+  const capped = preview ? preview.height < MAX_SIZE.height : capsHeight(size);
   const callbacks = useRef({ onResize, onResizePreview });
   callbacks.current = { onResize, onResizePreview };
   const drag = useRef<{
     pointerId: number; x: number; y: number; start: MarginDocumentSize; next: MarginDocumentSize;
+    /** Fitting its content with no cap: a drag only sideways keeps it growing with its lines. */
+    grows: boolean;
     element: HTMLButtonElement; cursor: string; userSelect: string;
   } | null>(null);
 
@@ -43,7 +51,8 @@ export default function MarginDocumentFrame({ size, label = "margin note", onRes
       if (current.element.hasPointerCapture?.(current.pointerId)) current.element.releasePointerCapture(current.pointerId);
       document.body.style.cursor = current.cursor;
       document.body.style.userSelect = current.userSelect;
-      if (commit && (current.next.width !== current.start.width || current.next.height !== current.start.height)) callbacks.current.onResize(current.next);
+      const next = current.grows && Math.abs(current.next.height - current.start.height) < 12 ? { ...current.next, height: MAX_SIZE.height } : current.next;
+      if (commit && (current.next.width !== current.start.width || current.next.height !== current.start.height)) callbacks.current.onResize(next);
       callbacks.current.onResizePreview?.(null);
       setPreview(null);
     };
@@ -79,8 +88,8 @@ export default function MarginDocumentFrame({ size, label = "margin note", onRes
     if (!onOpen || event.defaultPrevented || event.key !== "Enter" || !(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey || event.nativeEvent.isComposing) return;
     event.preventDefault();
     onOpen();
-  }} className={`margin-document margin-document-frame${preview ? " is-resizing" : ""}${fitContent ? " is-fit-content" : ""}${className ? ` ${className}` : ""}`}
-    style={{ ...style, width: renderedSize.width, ...(fitContent && !preview ? { height: "auto", maxHeight: renderedSize.height } : { height: renderedSize.height, maxHeight: "none" }) }}>
+  }} className={`margin-document margin-document-frame${preview ? " is-resizing" : ""}${fitContent ? " is-fit-content" : ""}${fitContent && capped ? " is-capped" : ""}${className ? ` ${className}` : ""}`}
+    style={{ ...style, width: renderedSize.width, ...(fitContent && !preview ? { height: "auto", maxHeight: capped ? renderedSize.height : "none" } : { height: renderedSize.height, maxHeight: "none" }) }}>
     {children}
     <button type="button" className="margin-document-resize" aria-label={`Resize ${label}`} aria-describedby={instructionsId}
       title="Drag to resize. Use arrow keys for width and height, Shift for larger steps. Double-click to reset."
@@ -90,10 +99,10 @@ export default function MarginDocumentFrame({ size, label = "margin note", onRes
         event.stopPropagation();
         event.currentTarget.focus({ preventScroll: true });
         event.currentTarget.setPointerCapture?.(event.pointerId);
-        // A note that fits its content starts the drag from the height it shows.
-        const shown = event.currentTarget.parentElement?.offsetHeight;
-        const start = fitContent && shown ? getMarginDocumentSize({ ...renderedSize, height: Math.min(renderedSize.height, shown) }) : renderedSize;
-        drag.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, start, next: start, element: event.currentTarget, cursor: document.body.style.cursor, userSelect: document.body.style.userSelect };
+        // A note that fits its content starts the drag from the size it shows.
+        const frame = event.currentTarget.parentElement;
+        const start = fitContent && frame ? getMarginDocumentSize({ width: frame.offsetWidth || renderedSize.width, height: frame.offsetHeight || renderedSize.height }) : renderedSize;
+        drag.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, start, next: start, grows: fitContent && !capped, element: event.currentTarget, cursor: document.body.style.cursor, userSelect: document.body.style.userSelect };
         document.body.style.cursor = "nwse-resize";
         document.body.style.userSelect = "none";
         setPreview(start);
@@ -103,13 +112,17 @@ export default function MarginDocumentFrame({ size, label = "margin note", onRes
         event.preventDefault();
         event.stopPropagation();
         const step = event.shiftKey ? 80 : 20;
+        // A note growing with its lines keeps growing when only its width changes.
+        const tall = fitContent && !capped ? MAX_SIZE.height : renderedSize.height;
+        const shown = event.currentTarget.parentElement?.offsetHeight || renderedSize.height;
         const next = event.key === "Home" ? MIN_SIZE : event.key === "End" ? MAX_SIZE : {
           width: renderedSize.width + (event.key === "ArrowRight" ? step : event.key === "ArrowLeft" ? -step : 0),
-          height: renderedSize.height + (event.key === "ArrowDown" ? step : event.key === "ArrowUp" ? -step : 0),
+          height: event.key === "ArrowDown" ? Math.min(tall, shown) + step : event.key === "ArrowUp" ? Math.min(tall, shown) - step : tall,
         };
         onResize(getMarginDocumentSize(next));
       }}
-      onDoubleClick={(event) => { event.preventDefault(); event.stopPropagation(); onResize({ ...DEFAULT_SIZE }); }}>
+      // Double-click resets: a note that fits its content grows with its lines again.
+      onDoubleClick={(event) => { event.preventDefault(); event.stopPropagation(); onResize(fitContent ? { width: DEFAULT_SIZE.width, height: MAX_SIZE.height } : { ...DEFAULT_SIZE }); }}>
       <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 13 13 5M10 13l3-3" /></svg>
     </button>
     <span id={instructionsId} className="margin-document-resize-instructions">{renderedSize.width} pixels wide, {renderedSize.height} pixels tall. Drag or use arrow keys to resize. Hold Shift for larger steps. Home sets the minimum size; End sets the maximum.</span>
