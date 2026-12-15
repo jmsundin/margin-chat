@@ -1,5 +1,5 @@
-import { JAVASCRIPT_WORKER, JAVA_FILE_SHIM, PYTHON_WORKER, SQL_WORKER } from "./workers";
-import { javaProgram, type CodeLanguage } from "./languages";
+import { CLANG_WORKER, JAVASCRIPT_WORKER, JAVA_FILE_SHIM, PYTHON_WORKER, RUST_WORKER, SQL_WORKER } from "./workers";
+import { cProgram, javaProgram, rustDiagnostics, rustProgram, type CodeLanguage } from "./languages";
 
 /**
  * Runs code cells. Code never runs in the app's page: a hidden frame with a
@@ -11,10 +11,12 @@ import { javaProgram, type CodeLanguage } from "./languages";
 declare const __CODE_RUNNER_ASSETS__: { sqlGlue: string; sqlWasm: string; typescript: string; javaWorker: string; javaFiles: string };
 
 const PYODIDE_URL = "https://cdn.jsdelivr.net/pyodide/v0.29.3/full/";
-type Runtime = "javascript" | "sql" | "python" | "java";
-const RUNTIME: Record<Exclude<CodeLanguage, "html" | "css">, Runtime> = { javascript: "javascript", typescript: "javascript", sql: "sql", python: "python", java: "java" };
-/** Seconds a run may take once its language is loaded. */
-const TIME_LIMIT_S: Record<Runtime, number> = { javascript: 10, sql: 10, python: 20, java: 20 };
+/** Clang for WebAssembly (C and C++). Its files are too big to ship with the app, so they come from the CDN. */
+const CLANG_URL = "https://cdn.jsdelivr.net/npm/@yowasp/clang@22.0.0-git20695-13/gen/bundle.js";
+type Runtime = "javascript" | "sql" | "python" | "java" | "clang" | "rust";
+const RUNTIME: Record<Exclude<CodeLanguage, "html" | "css">, Runtime> = { javascript: "javascript", typescript: "javascript", sql: "sql", python: "python", java: "java", c: "clang", cpp: "clang", rust: "rust" };
+/** Seconds a run may take once its language is loaded. Rust includes the round trip to the Rust Playground. */
+const TIME_LIMIT_S: Record<Runtime, number> = { javascript: 10, sql: 10, python: 20, java: 20, clang: 20, rust: 40 };
 
 export type RunEvent =
   | { type: "status"; text: string }
@@ -136,7 +138,7 @@ function startRuntime(runtime: Runtime, status: (text: string) => void): Promise
       await loaded;
       return;
     }
-    const source = runtime === "javascript" ? JAVASCRIPT_WORKER : runtime === "sql" ? SQL_WORKER : PYTHON_WORKER;
+    const source = { javascript: JAVASCRIPT_WORKER, sql: SQL_WORKER, python: PYTHON_WORKER, clang: CLANG_WORKER, rust: RUST_WORKER }[runtime];
     const loaded = nextMessage(runtime, (message) => message.type === "loaded" ? true : undefined);
     host.contentWindow?.postMessage({ type: "start", runtime, source }, "*");
     await loaded;
@@ -150,6 +152,14 @@ function startRuntime(runtime: Runtime, status: (text: string) => void): Promise
       status("Loading Python (about 10 MB the first time)…");
       const initialized = nextMessage(runtime, (message) => message.type === "ready" ? true : undefined);
       post(runtime, { type: "init", indexURL: PYODIDE_URL });
+      await initialized;
+    } else if (runtime === "clang") {
+      status("Loading the C and C++ compiler (about 20 MB the first time)…");
+      const initialized = nextMessage(runtime, (message) => {
+        if (message.type === "progress") { status(`Loading the C and C++ compiler (about 20 MB the first time)… ${String(message.percent)}%`); return undefined; }
+        return message.type === "ready" ? true : undefined;
+      });
+      post(runtime, { type: "init", url: CLANG_URL });
       await initialized;
     }
   })();
@@ -201,7 +211,7 @@ async function runNow(runtime: Runtime, language: CodeLanguage, code: string, { 
     if (signal?.aborted) return { ok: false, stopped: true, ms: performance.now() - started };
     return { ok: false, error: error instanceof Error ? error.message : String(error), ms: performance.now() - started };
   }
-  status("Running…");
+  status(runtime === "rust" ? "Building and running on the Rust Playground…" : runtime === "clang" ? "Compiling…" : "Running…");
   const id = `run-${++runCount}`;
   const began = performance.now();
   return new Promise<RunResult>((resolve) => {
@@ -233,11 +243,21 @@ async function runNow(runtime: Runtime, language: CodeLanguage, code: string, { 
         return;
       }
       if (message.id !== id) return;
+      if (runtime === "rust" && message.type === "result") {
+        const stdout = String(message.stdout ?? "").replace(/\n$/u, "");
+        const diagnostics = rustDiagnostics(String(message.stderr ?? ""));
+        if (stdout) onEvent({ type: "out", stream: "stdout", text: stdout });
+        if (message.success) { if (diagnostics) onEvent({ type: "out", stream: "stderr", text: diagnostics }); finish({ ok: true }); }
+        else finish({ ok: false, error: diagnostics || String(message.error ?? message.exitDetail ?? "The program failed.") });
+        return;
+      }
       if (message.type === "out") onEvent({ type: "out", stream: message.stream === "stderr" ? "stderr" : "stdout", text: String(message.text) });
       else if (message.type === "table") onEvent({ type: "table", columns: message.columns as string[], rows: message.rows as unknown[][], note: String(message.note ?? "") });
       else if (message.type === "done") finish({ ok: Boolean(message.ok), error: message.error ? String(message.error) : undefined });
     });
     if (runtime === "java") post(runtime, { cmd: "run", source: javaProgram(code), input: "", platform: "posix" });
+    else if (runtime === "clang") post(runtime, { type: "run", id, language, code: cProgram(code, language as "c" | "cpp") });
+    else if (runtime === "rust") post(runtime, { type: "run", id, code: rustProgram(code) });
     else post(runtime, { type: "run", id, code, typescript: language === "typescript", setup });
   });
 }

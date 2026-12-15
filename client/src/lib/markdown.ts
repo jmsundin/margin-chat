@@ -158,7 +158,7 @@ const renderer: RendererObject = {
     const languageAttribute = language
       ? ` data-language="${escapeAttribute(language)}"`
       : "";
-    // Code a document can run (SQL, Python, JS, TS, Java, HTML, CSS) is marked for MarkdownMessage to turn into a code cell.
+    // Code a document can run (SQL, Python, JS, TS, Java, C, C++, Rust, HTML, CSS) is marked for MarkdownMessage to turn into a code cell.
     const runnable = runnableLanguage(token.lang);
     const runnableAttribute = runnable ? ` data-runnable="${runnable}"` : "";
 

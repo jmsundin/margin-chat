@@ -111,7 +111,7 @@ export function isTableBlock(content: string) {
 /** Why Markdown shows rendered rather than as styled text, or null. */
 function renderedReason(content: string) {
   if (isTableBlock(content)) return "Table";
-  // Runnable code (SQL, Python, JS, TS, Java, HTML, CSS) shows as a code cell with its own editor.
+  // Runnable code (SQL, Python, JS, TS, Java, C, C++, Rust, HTML, CSS) shows as a code cell with its own editor.
   if (findRunnableFences(content).length) return "Code";
   const math = readBlockLatex(content.trim());
   const reason = math && !math.trailing.trim() ? "Math" : getRichDocumentFallbackReason(content);

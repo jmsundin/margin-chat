@@ -9,6 +9,9 @@ export const CODE_KEYS_ATTRIBUTE = "data-code-keys";
 const BRACES = ["{", "}", "(", ")", ";", "=", "\"", "[", "]", "<", ">", "'", ":", ",", ".", "!", "&", "|", "+", "-", "*", "/", "_"];
 const SYMBOLS: Record<CodeLanguage, string[]> = {
   java: BRACES,
+  c: [...BRACES, "#", "%"],
+  cpp: [...BRACES, "#", "%"],
+  rust: [...BRACES, "#"],
   javascript: BRACES,
   typescript: BRACES,
   python: [":", "(", ")", "[", "]", "{", "}", "=", "\"", "'", "_", "#", ",", ".", "<", ">", "+", "-", "*", "/", "%"],

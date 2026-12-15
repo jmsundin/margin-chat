@@ -1,9 +1,12 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { createRequire } from "node:module";
 import { Window } from "happy-dom";
-import { findRunnableFences, javaProgram, previewDocument, previewPage, replaceFenceSource, runnableLanguage, sqlSetup, writeFenceSource } from "../client/src/lib/codeRunner/languages";
-import { JAVASCRIPT_WORKER, SQL_WORKER } from "../client/src/lib/codeRunner/workers";
+import { cProgram, findRunnableFences, javaProgram, rustDiagnostics, rustProgram, previewDocument, previewPage, replaceFenceSource, runnableLanguage, sqlSetup, writeFenceSource } from "../client/src/lib/codeRunner/languages";
+import { CLANG_WORKER, JAVASCRIPT_WORKER, RUST_WORKER, SQL_WORKER } from "../client/src/lib/codeRunner/workers";
 
 // The Markdown renderer sanitizes with DOMPurify, which needs a window when it loads.
 // Non-database test files share one process in CI, so keep window writable and put
@@ -111,6 +114,36 @@ describe("cells that use the cells around them", () => {
     expect(previewDocument("", ["</style><script>"], false)).not.toContain("</style><script>");
   });
 
+  test("C, C++ and Rust fences run under their usual names", () => {
+    expect(["c", "C", "cpp", "c++", "cc", "cxx", "rust", "rs"].map(runnableLanguage)).toEqual(["c", "c", "cpp", "cpp", "cpp", "cpp", "rust", "rust"]);
+    expect(runnableLanguage("h")).toBeNull();
+  });
+
+  test("C and C++ statements get a main function; programs with main are left alone", () => {
+    const wrapped = cProgram('#include <ctype.h>\nprintf("%d\\n", toupper(97));', "c");
+    expect(wrapped).toContain("#include <stdio.h>");
+    expect(wrapped).toContain("#include <ctype.h>");
+    expect(wrapped).toContain('int main(void) {\n    printf("%d\\n", toupper(97));\n    return 0;\n}');
+    const cpp = cProgram("using namespace std;\ncout << 1 + 2 << endl;", "cpp");
+    expect(cpp).toContain("#include <iostream>");
+    expect(cpp.indexOf("using namespace std;")).toBeLessThan(cpp.indexOf("int main() {"));
+    const full = "#include <stdio.h>\nint main(void) { return 0; }";
+    expect(cProgram(full, "c")).toBe(full);
+  });
+
+  test("Rust statements get fn main; `use` lines stay on top", () => {
+    const wrapped = rustProgram("use std::collections::HashMap;\nlet mut m = HashMap::new();\nm.insert(1, 2);\nprintln!(\"{:?}\", m);");
+    expect(wrapped.startsWith("use std::collections::HashMap;\n\nfn main() {\n    let mut m")).toBe(true);
+    const full = "fn main() {\n    println!(\"hi\");\n}";
+    expect(rustProgram(full)).toBe(full);
+  });
+
+  test("the Rust Playground's Cargo lines are dropped, compiler messages kept", () => {
+    const stderr = "   Compiling playground v0.0.1 (/playground)\nerror[E0425]: cannot find value `x` in this scope\n --> src/main.rs:2:20\n\nerror: could not compile `playground` (bin \"playground\") due to 1 previous error\n";
+    expect(rustDiagnostics(stderr)).toBe("error[E0425]: cannot find value `x` in this scope\n --> src/main.rs:2:20");
+    expect(rustDiagnostics("    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.50s\n     Running `target/debug/playground`\n")).toBe("");
+  });
+
   test("Java statements get a main method; full classes are left alone", () => {
     const wrapped = javaProgram("import java.time.*;\nSystem.out.println(1 + 2);");
     expect(wrapped).toContain("public class Main");
@@ -204,4 +237,62 @@ describe("runners", () => {
     expect(failed.ok).toBe(false);
     expect(String(failed.error)).toContain("no such table");
   }, 30000);
+
+  test("C and C++: compiler messages come back, and the program runs with what it prints and its exit code", async () => {
+    // A stand-in for Clang: it "compiles" any code to a small WASI program built from
+    // printf("hello %d\n", 6 * 7); fprintf(stderr, "warn\n"); return 3;
+    // and fails code that says BROKEN, as a compile error would.
+    Object.assign(globalThis, { __fakeClang: {
+      runClang: (args: string[], files: Record<string, string>, options: { stderr?: (bytes: Uint8Array | null) => void }) => {
+        if (args[0] === "clang" && args[1] === "--version") return {};
+        const code = Object.values(files)[0];
+        if (code.includes("BROKEN")) { options.stderr?.(new TextEncoder().encode("main.c:1:1: error: unknown type name 'BROKEN'\n")); throw new Error("Exited with status 1"); }
+        if (code.includes("throw")) { options.stderr?.(new TextEncoder().encode("main.cpp:1:1: error: cannot use 'throw' with exceptions disabled\n")); throw new Error("Exited with status 1"); }
+        return { "main.wasm": new Uint8Array(readFileSync(new URL("./fixtures/hello-wasi.wasm", import.meta.url))) };
+      },
+    } });
+    const worker = startWorker(CLANG_WORKER);
+    await worker.until((message) => message.type === "loaded");
+    const fake = join(mkdtempSync(join(tmpdir(), "fake-clang-")), "bundle.mjs");
+    writeFileSync(fake, "export const runClang = (...a) => globalThis.__fakeClang.runClang(...a);\n");
+    await worker.send({ type: "init", url: pathToFileURL(fake).href });
+    const started = await worker.until((message) => message.type === "ready" || message.type === "failed");
+    expect(started.error).toBeUndefined();
+    await worker.send({ type: "run", id: "c", language: "c", code: "int main(void) { return 3; }" });
+    const done = await worker.until((message) => message.id === "c" && message.type === "done");
+    expect(worker.messages.filter((message) => message.id === "c" && message.type === "out").map((message) => [message.stream, message.text]))
+      .toEqual([["stdout", "hello 42"], ["stderr", "warn"]]);
+    expect(done.ok).toBe(false);
+    expect(done.error).toBe("Exited with code 3.");
+    await worker.send({ type: "run", id: "bad", language: "c", code: "BROKEN" });
+    const bad = await worker.until((message) => message.id === "bad" && message.type === "done");
+    expect(bad.ok).toBe(false);
+    expect(String(bad.error)).toContain("unknown type name 'BROKEN'");
+    await worker.send({ type: "run", id: "ex", language: "cpp", code: "throw 1;" });
+    const exception = await worker.until((message) => message.id === "ex" && message.type === "done");
+    expect(String(exception.error)).toContain("exceptions (try, throw) can't run");
+  });
+
+  test("Rust sends the code to the Rust Playground and passes its answer on", async () => {
+    const realFetch = globalThis.fetch;
+    const sent: Array<{ url: string; body: Record<string, unknown> }> = [];
+    globalThis.fetch = (async (url: string, init: RequestInit) => {
+      sent.push({ url, body: JSON.parse(String(init.body)) });
+      return new Response(JSON.stringify({ success: true, stdout: "3\n", stderr: "   Compiling playground\n" }), { headers: { "Content-Type": "application/json" } });
+    }) as typeof fetch;
+    try {
+      const worker = startWorker(RUST_WORKER);
+      await worker.until((message) => message.type === "loaded");
+      await worker.send({ type: "run", id: "r", code: "fn main() { println!(\"{}\", 1 + 2); }" });
+      const result = await worker.until((message) => message.id === "r");
+      expect(result).toMatchObject({ type: "result", success: true, stdout: "3\n" });
+      expect(sent[0].url).toBe("https://play.rust-lang.org/execute");
+      expect(sent[0].body).toMatchObject({ channel: "stable", edition: "2024", crateType: "bin", code: "fn main() { println!(\"{}\", 1 + 2); }" });
+      globalThis.fetch = (async () => { throw new TypeError("offline"); }) as unknown as typeof fetch;
+      await worker.send({ type: "run", id: "o", code: "fn main() {}" });
+      const offline = await worker.until((message) => message.id === "o");
+      expect(offline).toMatchObject({ type: "done", ok: false });
+      expect(String(offline.error)).toContain("internet");
+    } finally { globalThis.fetch = realFetch; }
+  });
 });

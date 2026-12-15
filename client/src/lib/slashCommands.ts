@@ -31,7 +31,7 @@ export const SLASH_COMMANDS: ReadonlyArray<SlashCommand> = [
   { id: "numbered", label: "Numbered list", hint: "1. 2. 3.", group: "Format", keywords: ["list", "ordered", "ol", "numbers"] },
   { id: "todo", label: "To-do list", hint: "Tick boxes", group: "Format", keywords: ["todo", "task", "checkbox", "check"] },
   { id: "quote", label: "Quote", hint: "Quoted passage", group: "Format", keywords: ["blockquote", "cite", ">"] },
-  { id: "code", label: "Code block", hint: "Runnable for SQL, Python, JS…", group: "Format", keywords: ["code", "fence", "snippet", "```"] },
+  { id: "code", label: "Code block", hint: "Runnable for Python, JS, C, Rust…", group: "Format", keywords: ["code", "fence", "snippet", "```"] },
   { id: "table", label: "Table", hint: "Two columns to start", group: "Insert", keywords: ["table", "grid", "columns"] },
   { id: "divider", label: "Divider", hint: "A line across the page", group: "Insert", keywords: ["divider", "rule", "hr", "line", "---"] },
   { id: "link", label: "Link to a document", hint: "Same as typing [[", group: "Insert", keywords: ["link", "wiki", "page", "[["] },
