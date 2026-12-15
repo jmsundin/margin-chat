@@ -11,7 +11,10 @@ import type { ChatOutlineItem } from "../lib/chatOutline";
 import ChatOutline from "./ChatOutline";
 import { sortDocumentsByCreation } from "../lib/sidebarThreads";
 import type { ConversationGroup, MainViewMode, ThreadSummary } from "../types";
-import { SIDEBAR_DOCUMENT_SORTS, groupByDate, type SidebarDateSection, type SidebarDocumentSort } from "../lib/sidebarDocumentOrder";
+import {
+  NO_SIDEBAR_FILTERS, SIDEBAR_DOCUMENT_SORTS, SIDEBAR_FILTER_KINDS, SIDEBAR_FILTER_TIMES, countSidebarFilters, groupByDate,
+  type SidebarDateSection, type SidebarDocumentFilters, type SidebarDocumentSort,
+} from "../lib/sidebarDocumentOrder";
 import type { SidebarDocumentOrder } from "../lib/useSidebarDocumentOrder";
 import "./ThreadSidebar.css";
 
@@ -36,6 +39,9 @@ interface ThreadSidebarProps {
   documentOrder?: SidebarDocumentOrder;
   documentSort?: SidebarDocumentSort;
   onDocumentSortChange?: (sort: SidebarDocumentSort) => void;
+  /** Type and time filters for the Documents list, picked in the sort menu. */
+  documentFilters?: SidebarDocumentFilters;
+  onDocumentFiltersChange?: (filters: SidebarDocumentFilters) => void;
   /** Documents that are still only in the cloud vault, listed after this device's documents. */
   cloudIndex?: ReactNode;
   /** Shown above the document list while documents download. */
@@ -219,6 +225,15 @@ function DocumentIcon() {
     >
       <path d="M6 3.5h8.5L19 8v12.5H6z" />
       <path d="M14.5 3.5V8H19M9 12h7M9 15.5h5" />
+    </svg>
+  );
+}
+
+function FilterIcon() {
+  return (
+    <svg aria-hidden="true" className="sidebar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.8">
+      <path d="M4 5h16l-6.2 7.4v5.8l-3.6 1.8v-7.6z" />
     </svg>
   );
 }
@@ -412,6 +427,8 @@ export default function ThreadSidebar({
   cloudIndex,
   fetchIndicator,
   arrivingThreadIds,
+  documentFilters = NO_SIDEBAR_FILTERS,
+  onDocumentFiltersChange,
 }: ThreadSidebarProps) {
   const [openMenuState, setOpenMenuState] = useState<{
     left: number;
@@ -752,38 +769,101 @@ export default function ThreadSidebar({
     </>;
   }
 
+  const filterCount = countSidebarFilters(documentFilters);
+
+  function toggleFilter<K extends keyof SidebarDocumentFilters>(group: K, id: SidebarDocumentFilters[K][number]) {
+    if (!onDocumentFiltersChange) return;
+    const current = documentFilters[group] as string[];
+    const next = current.includes(id) ? current.filter((value) => value !== id) : [...current, id];
+    onDocumentFiltersChange({ ...documentFilters, [group]: next });
+  }
+
+  function renderFilterChips<K extends keyof SidebarDocumentFilters>(group: K, label: string,
+    options: ReadonlyArray<{ id: SidebarDocumentFilters[K][number]; label: string }>) {
+    const picked = documentFilters[group] as string[];
+    return (
+      <div className="sidebar-filter-group" role="group" aria-label={label}>
+        <span className="sidebar-filter-group-label">{label}</span>
+        <div className="sidebar-filter-chips">
+          {options.map((option) => {
+            const on = picked.includes(option.id);
+            return (
+              <button key={option.id} type="button" className="sidebar-filter-chip" aria-pressed={on}
+                onClick={() => toggleFilter(group, option.id)}>
+                {on ? <span aria-hidden="true" className="sidebar-filter-chip-check">✓</span> : null}{option.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    );
+  }
+
   function renderSortControl() {
     if (!onDocumentSortChange || sidebarContent !== "documents") return null;
     const unavailable = documentOrder?.meaningUnavailable ?? null;
+    const filtering = !!onDocumentFiltersChange;
+    const triggerLabel = filterCount ? `Sort and filter documents: ${sortLabel}, ${filterCount} filter${filterCount === 1 ? "" : "s"} on`
+      : `${filtering ? "Sort and filter" : "Sort"} documents: ${sortLabel}`;
     return (
       <div className="sidebar-sort">
-        <button ref={sortTriggerRef} type="button" className="sidebar-sort-trigger" aria-haspopup="menu" aria-expanded={sortMenuOpen}
-          aria-controls={sortMenuOpen ? "sidebar-sort-menu" : undefined} aria-label={`Sort documents: ${sortLabel}`}
-          title={`Sort: ${sortLabel}`} onClick={() => { setOpenMenuState(null); setSortMenuOpen((value) => !value); }}>
-          <SortIcon />
+        <button ref={sortTriggerRef} type="button" className={`sidebar-sort-trigger${filterCount ? " is-filtering" : ""}`} aria-haspopup="dialog"
+          aria-expanded={sortMenuOpen} aria-controls={sortMenuOpen ? "sidebar-sort-menu" : undefined} aria-label={triggerLabel}
+          title={filterCount ? `Sort: ${sortLabel} · ${filterCount} filter${filterCount === 1 ? "" : "s"}` : `Sort${filtering ? " and filter" : ""}: ${sortLabel}`}
+          onClick={() => { setOpenMenuState(null); setSortMenuOpen((value) => !value); }}>
+          {filterCount ? <FilterIcon /> : <SortIcon />}
+          {filterCount ? <span className="sidebar-sort-badge" aria-hidden="true">{filterCount}</span> : null}
         </button>
         {sortMenuOpen ? (
-          <div ref={sortMenuRef} id="sidebar-sort-menu" className="sidebar-sort-menu" role="menu" aria-label="Sort documents">
-            {SIDEBAR_DOCUMENT_SORTS.map((sort) => {
-              const needsMeaning = sort.id === "semantic" || sort.id === "category";
-              const disabled = needsMeaning && !!unavailable;
-              return (
-                <button key={sort.id} type="button" role="menuitemradio" aria-checked={documentSort === sort.id} disabled={disabled}
-                  className="sidebar-sort-option" onClick={() => {
-                    onDocumentSortChange(sort.id);
-                    setSortMenuOpen(false);
-                    sortTriggerRef.current?.focus();
-                  }}>
-                  <span className="sidebar-sort-check" aria-hidden="true">{documentSort === sort.id ? "✓" : ""}</span>
-                  <span className="sidebar-sort-text">
-                    <span>{sort.label}</span>
-                    <small>{disabled ? unavailable : sort.hint}</small>
-                  </span>
-                </button>
-              );
-            })}
+          // Stays open while picking: close it by clicking outside or with Escape.
+          <div ref={sortMenuRef} id="sidebar-sort-menu" className="sidebar-sort-menu" role="dialog"
+            aria-label={filtering ? "Sort and filter documents" : "Sort documents"}>
+            {filtering ? <span className="sidebar-filter-group-label">Sort</span> : null}
+            <div role="radiogroup" aria-label="Sort documents" className="sidebar-sort-options">
+              {SIDEBAR_DOCUMENT_SORTS.map((sort) => {
+                const needsMeaning = sort.id === "semantic" || sort.id === "category";
+                const disabled = needsMeaning && !!unavailable;
+                return (
+                  <button key={sort.id} type="button" role="radio" aria-checked={documentSort === sort.id} disabled={disabled}
+                    className="sidebar-sort-option" onClick={() => onDocumentSortChange(sort.id)}>
+                    <span className="sidebar-sort-check" aria-hidden="true">{documentSort === sort.id ? "✓" : ""}</span>
+                    <span className="sidebar-sort-text">
+                      <span>{sort.label}</span>
+                      <small>{disabled ? unavailable : sort.hint}</small>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+            {filtering ? <div className="sidebar-filter-section">
+              <div className="sidebar-filter-heading">
+                <span className="sidebar-filter-group-label">Filter</span>
+                {filterCount ? <button type="button" className="sidebar-filter-clear"
+                  onClick={() => onDocumentFiltersChange(NO_SIDEBAR_FILTERS)}>Clear</button> : null}
+              </div>
+              {renderFilterChips("kinds", "Type", SIDEBAR_FILTER_KINDS)}
+              {renderFilterChips("times", "Last opened or added", SIDEBAR_FILTER_TIMES)}
+              <small className="sidebar-filter-hint">Pick as many as you like. A document has to match every row you pick from.</small>
+            </div> : null}
           </div>
         ) : null}
+      </div>
+    );
+  }
+
+  function renderFilterStatus() {
+    if (!filterCount || !onDocumentFiltersChange || documentOrder?.unfilteredCount === undefined) return null;
+    const picked = [
+      ...SIDEBAR_FILTER_KINDS.filter((kind) => documentFilters.kinds.includes(kind.id)),
+      ...SIDEBAR_FILTER_TIMES.filter((time) => documentFilters.times.includes(time.id)),
+    ].map((option) => option.label);
+    const shown = documentOrder.threads.length;
+    return (
+      <div className="sidebar-filter-status" aria-live="polite">
+        <span title={picked.join(", ")}>
+          {shown ? `${shown} of ${documentOrder.unfilteredCount}` : "No documents match"} · {picked.join(", ")}
+        </span>
+        <button type="button" onClick={() => onDocumentFiltersChange(NO_SIDEBAR_FILTERS)}>Clear</button>
       </div>
     );
   }
@@ -1110,6 +1190,7 @@ export default function ThreadSidebar({
           </div>
           {fetchIndicator}
           <div className="thread-list" ref={listRef} id="sidebar-document-list" hidden={sidebarContent === "outline"}>
+            {renderFilterStatus()}
             {documentOrder?.meaningLoading ? <p className="sidebar-sort-status" aria-live="polite">Sorting by meaning…</p>
               : documentOrder?.note ? <p className="sidebar-sort-status">{documentOrder.note}</p> : null}
             {renderDocumentList()}
