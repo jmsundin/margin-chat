@@ -57,6 +57,17 @@ describe("Thinks with you: a question after Enter", () => {
     expect(passage.quote).toBe(text);
   });
 
+  test("Enter on an empty line below a pasted paragraph questions that paragraph", () => {
+    // Pasted text that ended in a blank line leaves the caret in an empty line of its own.
+    const conversation = doc([block("p", LONG, 4), block("e", "", 4)]);
+    const passage = pickProactivePassage(conversation, new Set(), [], { blockId: "e", offset: 0 })!;
+    expect(passage.blockId).toBe("p");
+    expect(passage.quote).toBe(LONG);
+    // Not when the paragraph above is the AI's, and not on an empty page.
+    expect(pickProactivePassage(doc([block("p", LONG, 4, "ai"), block("e", "", 4)]), new Set(), [], { blockId: "e", offset: 0 })).toBeNull();
+    expect(pickProactivePassage(doc([block("e", "", 4)]), new Set(), [], { blockId: "e", offset: 0 })).toBeNull();
+  });
+
   test("leans the question the way the user chose", () => {
     expect(stanceQuestionPrompt("Ask.", "neutral")).toBe("Ask.");
     expect(stanceQuestionPrompt("Ask.", "antagonistic")).toContain("sceptic");
