@@ -6710,6 +6710,29 @@ function WorkspaceAppContent({
     }
   }
 
+  /**
+   * One plain AI answer writing out the table of contents printed in a PDF, for when its text
+   * can't be read line by line. Null when the PDF is hidden from AI or the answer fails.
+   */
+  async function readPdfContentsWithAI(pdfId: string, text: string): Promise<string | null> {
+    const pdf = currentStateRef.current.conversations[pdfId];
+    if (!pdf || isHiddenFromAI(pdf)) return null;
+    const prompt: Message = { id: createId("message"), role: "user", content: text, createdAt: new Date().toISOString() };
+    try {
+      const { reply } = await requestChatReply({
+        ai: withJevConsent({ ...normalizeAISettings(pdf.ai), agent: false }, jevEnabled), expectedUserId: user.id,
+        conversation: { id: pdf.id, title: pdf.title, parentId: null, ancestorContext: [], branchAnchor: null, documents: [] }, messages: [prompt], modelId: pdf.modelId, serviceId: pdf.serviceId,
+      });
+      return reply;
+    } catch (error) {
+      if (isApiErrorStatus(error, 401)) onAuthExpired();
+      else if (isApiErrorStatus(error, 402)) onBillingRequired(getErrorText(error, "Add money to continue using hosted AI."));
+      return null;
+    } finally {
+      void onRefreshBilling();
+    }
+  }
+
   /** Ask Agent mode to change this roadmap as the user describes; the change goes in when the run ends, with Undo. */
   function handleReviseRoadmap(conversationId: string, request: string): string | null {
     const conversation = currentStateRef.current.conversations[conversationId];
@@ -7648,7 +7671,7 @@ function WorkspaceAppContent({
       resolveWikiLink={(target) => resolveWikiLinkDocument(target, state.conversations, vault.cloudDocuments)}
       onOpenWikiLink={(document) => handleOpenWikiLink(conversation.id, document)}
       pdfRoadmap={conversation.vaultFile?.kind === "pdf" ? { exists: Boolean(pdfRoadmapOf(state.conversations, conversation.id)),
-        onMake: (source) => handleMakePdfRoadmap(conversation.id, source) } : undefined}
+        onMake: (source) => handleMakePdfRoadmap(conversation.id, source), onReadContents: (prompt) => readPdfContentsWithAI(conversation.id, prompt) } : undefined}
       isActive={conversation.id === activeConversation.id} isSubmitting={Boolean(pendingConversationIds[conversation.id])}
       aiControls={<AIControls conversation={conversation} conversations={state.conversations} disabled={Boolean(pendingConversationIds[conversation.id])} onChange={(settings) => handleAISettingsChange(conversation.id, settings)}
         onApplyPreset={(preset) => handleApplyAIPreset(conversation.id, preset)} usage={aiUsage} />}
