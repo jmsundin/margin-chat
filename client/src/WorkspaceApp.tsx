@@ -85,6 +85,8 @@ import NotebookCustomise from "./components/NotebookCustomise";
 import NoteChatPanel from "./components/NoteChatPanel";
 import type { MapSpotlight } from "./lib/mapSpotlight";
 import VaultAnswerPanel, { type VaultAnswerState } from "./components/VaultAnswerPanel";
+import AskScopeSwitch from "./components/AskScopeSwitch";
+import { askScopeToOpen, readAskScope, writeAskScope, type AskScope } from "./lib/askScope";
 import { changedAnswerSources, createVaultAnswerDocument, findSavedAnswer, isVaultAnswer, markCitedPassages, updateVaultAnswerDocument, vaultAnswerMessages, vaultAnswerSettings } from "./lib/vaultAnswer";
 import { buildNoteChatMessage, buildPlayChatMessage, findNoteChat } from "./lib/noteChat";
 import { momentNoteContent, readHtmlScreen, screenExcerpt } from "./lib/htmlScreens";
@@ -2063,6 +2065,10 @@ function WorkspaceAppContent({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [playPages, playSources, flashcards.scheduled, state.conversations, documentFamilyIds]);
   const [vaultAnswer, setVaultAnswer] = useState<VaultAnswerState | null>(null);
+  const vaultAnswerRef = useRef<VaultAnswerState | null>(null);
+  vaultAnswerRef.current = vaultAnswer;
+  const closeVaultAnswerRef = useRef<() => void>(() => undefined);
+  const [askScope, setAskScope] = useState<AskScope>(readAskScope);
   const [mapSpotlight, setMapSpotlight] = useState<MapSpotlight | null>(null);
   /** Show on Map: lights these documents on the Map, brightest the strongest match. */
   const showOnMap = (label: string, scores: Record<string, number>) => {
@@ -2071,7 +2077,8 @@ function WorkspaceAppContent({
     handleSetMainViewMode("graph");
   };
   const vaultAnswerAbortRef = useRef<AbortController | null>(null);
-  const closeNoteChat = useCallback(() => setNoteChatFor(null), []);
+  // Closing Ask closes it whichever way it was asking; the vault's answer stops with it.
+  const closeNoteChat = useCallback(() => { setNoteChatFor(null); closeVaultAnswerRef.current(); }, []);
   /**
    * Thinks with you: pressing Enter after a line or paragraph of the user's own sends it, with the
    * rest of the note, and the AI's question lands in the margin beside it. Once per paragraph.
@@ -2588,6 +2595,18 @@ function WorkspaceAppContent({
     }
     document.addEventListener("keydown", handleSearchShortcut, true);
     return () => document.removeEventListener("keydown", handleSearchShortcut, true);
+  }, []);
+
+  // ⌘J opens Ask at the right the way it was last used (this document or the whole vault), or closes it.
+  useEffect(() => {
+    function handleAskShortcut(event: KeyboardEvent) {
+      if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey || event.isComposing || event.key.toLowerCase() !== "j") return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat) toggleAskFromShortcut();
+    }
+    document.addEventListener("keydown", handleAskShortcut, true);
+    return () => document.removeEventListener("keydown", handleAskShortcut, true);
   }, []);
 
   // Ctrl+Alt+arrows walk the graph: up to the parent, down to the first child, sideways to siblings.
@@ -5008,18 +5027,24 @@ function WorkspaceAppContent({
    * Answer from my vault: the search answered from the vault's own passages, cited,
    * in a panel. It runs only when the user asks, and nothing is saved until they save it.
    */
-  function handleAnswerFromVault(question: string, options: { existingId?: string } = {}) {
+  function handleAnswerFromVault(question: string, options: { existingId?: string; followUp?: boolean; retry?: boolean } = {}) {
     const asked = question.trim();
     if (!asked) return;
+    rememberAskScope("vault");
+    // A follow-up keeps the questions and answers before it, shown above and sent along.
+    const shown = vaultAnswerRef.current;
+    const before = options.followUp ? shown?.earlier ?? [] : [];
+    const earlier = options.followUp && !options.retry && shown?.question && shown.answer.trim()
+      ? [...before, { question: shown.question, answer: shown.answer }] : before;
     vaultAnswerAbortRef.current?.abort();
     const controller = new AbortController();
     vaultAnswerAbortRef.current = controller;
     handleCloseSearch();
     setNoteChatFor(null);
     const current = currentStateRef.current;
-    const earlier = options.existingId ? current.conversations[options.existingId] : findSavedAnswer(current.conversations, asked);
+    const saved = options.existingId ? current.conversations[options.existingId] : findSavedAnswer(current.conversations, asked);
     setVaultAnswer({ question: asked, status: "answering", answer: "", retrieval: null,
-      ...(earlier ? { existing: { id: earlier.id, title: earlier.title } } : {}) });
+      ...(saved ? { existing: { id: saved.id, title: saved.title } } : {}), ...(earlier.length ? { earlier } : {}) });
     const from = current.activeConversationId ? current.conversations[current.activeConversationId] : null;
     const request = createMainConversation({ id: createId("conversation"), createdAt: new Date().toISOString(),
       serviceId: from?.serviceId ?? current.defaultServiceId, modelId: from?.modelId ?? current.defaultModelId });
@@ -5032,7 +5057,7 @@ function WorkspaceAppContent({
       // Only the server's vault passages, which it cites as [Vault N]; hidden documents never reach them.
       ai: withJevConsent(request.ai, jevEnabled), workspaceContext: [], workspaceContextTruncated: false,
       expectedUserId: user.id, conversation: getConversationRequestPayload({}, request),
-      messages: vaultAnswerMessages(asked, undefined, createId), modelId: request.modelId, serviceId: request.serviceId, signal: controller.signal,
+      messages: vaultAnswerMessages(asked, undefined, createId, earlier), modelId: request.modelId, serviceId: request.serviceId, signal: controller.signal,
       onDelta: (delta) => update((answer) => ({ ...answer, answer: answer.answer + delta })),
       onMetadata: (metadata) => {
         streamedRetrieval = metadata?.execution?.retrieval ?? streamedRetrieval;
@@ -5107,6 +5132,42 @@ function WorkspaceAppContent({
     vaultAnswerAbortRef.current?.abort();
     vaultAnswerAbortRef.current = null;
     setVaultAnswer(null);
+  }
+  closeVaultAnswerRef.current = closeVaultAnswer;
+
+  function rememberAskScope(scope: AskScope) {
+    setAskScope(scope);
+    writeAskScope(scope);
+  }
+
+  /** The document Ask can answer about now: the one being read, unless it is hidden from AI. */
+  const askNoteTarget = askableConversation && !isHiddenFromAI(askableConversation) ? askableConversation : null;
+  const canAskVault = Boolean(vault.searchCloud);
+
+  /**
+   * Opens Ask at the right, about the open document or the whole vault. Switching keeps the
+   * other side's conversation until Ask is closed, so flipping back finds it where it was.
+   */
+  function openAsk(scope: AskScope) {
+    rememberAskScope(scope);
+    if (scope === "note") {
+      if (askNoteTarget) setNoteChatFor(askNoteTarget.id);
+      return;
+    }
+    setNoteChatFor(null);
+    setVaultAnswer((answer) => answer ?? { question: "", status: "idle", answer: "", retrieval: null });
+  }
+
+  const toggleAskFromShortcut = useEffectEvent(() => {
+    if (noteChatFor || vaultAnswer) { closeNoteChat(); return; }
+    const scope = askScopeToOpen(askScope, { note: Boolean(askNoteTarget), vault: canAskVault });
+    if (scope) openAsk(scope);
+  });
+
+  function renderAskScopeSwitch(scope: AskScope) {
+    return <AskScopeSwitch scope={scope} onChange={openAsk}
+      noteUnavailable={askNoteTarget ? undefined : askableConversation ? "This document is hidden from AI" : "Open a document to ask about it"}
+      vaultUnavailable={canAskVault ? undefined : "Asking the whole vault needs a Cloud plan"} />;
   }
 
   /** Visualize: the AI draws the passage as a diagram you step through, placed under its paragraph. */
@@ -7423,7 +7484,7 @@ function WorkspaceAppContent({
         onNewMarginNote={isCompactDocument(conversation) || conversation.nodeType === "board" ? handleNewMarginNote : undefined}
         onNewSideDocument={isCompactDocument(conversation) || conversation.nodeType === "board" ? handleNewSideDocument : undefined}
         // On a played page this is the phone's way to ask about what the game shows; the question carries its screen.
-        onAskAboutNote={conversation.document || conversation.kind === "note" || isPlayPage(conversation) && !isHiddenFromAI(conversation) ? (id) => setNoteChatFor(id) : undefined}
+        onAskAboutNote={conversation.document || conversation.kind === "note" || isPlayPage(conversation) && !isHiddenFromAI(conversation) ? (id) => { rememberAskScope("note"); setNoteChatFor(id); } : undefined}
         onMoveToMargin={canMoveToMargin(conversation, state.conversations) ? handleMoveSideDocumentToMargin : undefined}
         onMoveToSideDocument={canTurnIntoSideDocument(conversation) ? handleTurnNoteIntoSideDocument : undefined}
         onPutBackInMargin={notesBesideSet.has(conversation.id) ? handlePutNoteBack : undefined}
@@ -8768,12 +8829,15 @@ function WorkspaceAppContent({
                   onChange={(text) => handleSetAIInstruction(noteChatFor, text)} />
                 {renderNotebookStanceButton()}
               </>}
+              scopeSwitch={renderAskScopeSwitch("note")}
               onClose={closeNoteChat} />;
           })() : null}
-          {vaultAnswer ? <VaultAnswerPanel answer={vaultAnswer} onClose={closeVaultAnswer}
+          {vaultAnswer && !(noteChatFor && state.conversations[noteChatFor]) ? <VaultAnswerPanel answer={vaultAnswer} onClose={closeVaultAnswer}
+            onAsk={(question) => handleAnswerFromVault(question, { followUp: vaultAnswer.status !== "idle" })}
+            scopeSwitch={renderAskScopeSwitch("vault")} draftKey={`${storageUserId}:ask-vault`}
             onOpenSource={handleOpenVaultAnswerSource} onSave={handleSaveVaultAnswer}
             onOpenSaved={(id) => handleSelectConversation(id, { nextViewMode: "chat" })}
-            onStop={() => vaultAnswerAbortRef.current?.abort()} onRetry={() => handleAnswerFromVault(vaultAnswer.question)}
+            onStop={() => vaultAnswerAbortRef.current?.abort()} onRetry={() => handleAnswerFromVault(vaultAnswer.question, { followUp: true, retry: true })}
             onShowOnMap={(scores) => showOnMap(`Sources for “${vaultAnswer.question}”`, scores)} /> : null}
           <NotebookCustomise open={customiseOpen} prefs={notebookPrefs} theme={theme} quietPage={quietPage}
             onChange={saveNotebookPrefs} onThemeChange={(next) => onSetTheme(() => next)} onQuietPageChange={saveQuietPage}
@@ -8794,6 +8858,7 @@ function WorkspaceAppContent({
             onAskAboutDocument={askableConversation ? (question) => {
               const id = askableConversation.id;
               handleCloseSearch();
+              rememberAskScope("note");
               setNoteChatFor(id);
               if (question) void handleAskAboutPage(id, question);
             } : undefined}

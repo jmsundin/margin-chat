@@ -23,6 +23,8 @@ export interface NoteChatPanelProps {
   settings?: ReactNode;
   /** Play: asking about a game or exercise on screen, so the panel offers a tutor's questions and the AI sees the screen. */
   play?: boolean;
+  /** Switch to asking the whole vault instead, under the title. */
+  scopeSwitch?: ReactNode;
 }
 
 function Answer({ content }: { content: string }) {
@@ -45,7 +47,7 @@ function TryNext({ items, onPick, label = TRY_NEXT_HEADING }: { items: string[];
  * Ask: a quiet panel at the right of the page. Answers use the whole note, quote
  * the passages they lean on, and end with a short "Try next" list; picking one puts it in the box.
  */
-export default function NoteChatPanel({ open, title, messages, pending, onAsk, onStop, onClose, draftKey, settings, play = false }: NoteChatPanelProps) {
+export default function NoteChatPanel({ open, title, messages, pending, onAsk, onStop, onClose, draftKey, settings, play = false, scopeSwitch }: NoteChatPanelProps) {
   const [draft, setDraftText] = useState(() => draftKey ? loadTextDraft(draftKey) : "");
   const setDraft = (text: string) => {
     setDraftText(text);
@@ -100,6 +102,7 @@ export default function NoteChatPanel({ open, title, messages, pending, onAsk, o
       <div>
         <h2 id={titleId}>Ask</h2>
         <p className="note-chat-subtitle">{title}</p>
+        {scopeSwitch}
       </div>
       <button type="button" className="note-chat-close" aria-label="Close Ask" onClick={onClose}>×</button>
     </header>

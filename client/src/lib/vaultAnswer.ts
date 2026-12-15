@@ -44,9 +44,19 @@ export function vaultAnswerSettings(ai: AISettings | undefined): AISettings {
   return { ...base, mode: ANSWER_MODE, contextScope: "workspace", agent: false, agentAuto: false, selectedConversationIds: [], outsideSources: true };
 }
 
-export function vaultAnswerMessages(question: string, now = new Date().toISOString(), createId: (prefix: string) => string): Message[] {
+/**
+ * The request for one question. Earlier questions and answers in the same Ask go first so a
+ * follow-up ("and in 2024?") is read against them; their [Vault N] marks are dropped, because
+ * the numbers belong to the passages sent with that earlier answer, not this one.
+ */
+export function vaultAnswerMessages(question: string, now = new Date().toISOString(), createId: (prefix: string) => string,
+  earlier: ReadonlyArray<{ question: string; answer: string }> = []): Message[] {
   return [
     { id: createId("message"), role: "system", content: VAULT_ANSWER_INSTRUCTION, createdAt: now },
+    ...earlier.slice(-4).flatMap((turn): Message[] => [
+      { id: createId("message"), role: "user", content: turn.question.trim(), createdAt: now },
+      { id: createId("message"), role: "assistant", content: turn.answer.replace(SPACED_CITATION, "").trim(), createdAt: now },
+    ]),
     { id: createId("message"), role: "user", content: question.trim(), createdAt: now },
   ];
 }

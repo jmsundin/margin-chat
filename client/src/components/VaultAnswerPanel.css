@@ -23,3 +23,7 @@
 .vault-answer-sources-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
 .vault-answer-sources-head h3 { margin-bottom: 6px; }
 .vault-answer-sources-head .vault-answer-secondary { width: auto; min-height: 0; display: inline; padding: 2px 4px; font-size: .76rem; color: var(--accent, #0b8f70); background: transparent; }
+/* The question box under an answer's actions: one band, not two ruled ones. */
+.vault-answer-actions + .vault-answer-ask { border-top: 0; padding-top: 4px; }
+.vault-answer-turn { display: flex; flex-direction: column; gap: 14px; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
+.vault-answer-turn .note-chat-question, .vault-answer .note-chat-log > .note-chat-question { align-self: flex-end; }
