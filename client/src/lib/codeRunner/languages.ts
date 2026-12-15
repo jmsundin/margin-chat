@@ -4,7 +4,7 @@
  * written back to exactly one fence.
  */
 
-export type CodeLanguage = "sql" | "python" | "javascript" | "typescript" | "java" | "c" | "cpp" | "rust" | "html" | "css";
+export type CodeLanguage = "sql" | "python" | "javascript" | "typescript" | "java" | "c" | "c89" | "cpp" | "rust" | "html" | "css";
 
 /** How a language shows its result: run on demand with output, or rendered live as a page. */
 export type CodeCellKind = "run" | "preview";
@@ -16,6 +16,7 @@ const ALIASES: Record<string, CodeLanguage> = {
   typescript: "typescript", ts: "typescript",
   java: "java",
   c: "c",
+  c89: "c89", c90: "c89", ansic: "c89", "ansi-c": "c89",
   cpp: "cpp", "c++": "cpp", cc: "cpp", cxx: "cpp",
   rust: "rust", rs: "rust",
   html: "html", htm: "html",
@@ -23,7 +24,7 @@ const ALIASES: Record<string, CodeLanguage> = {
 };
 
 export const CODE_LANGUAGE_LABELS: Record<CodeLanguage, string> = {
-  sql: "SQL", python: "Python", javascript: "JavaScript", typescript: "TypeScript", java: "Java", c: "C", cpp: "C++", rust: "Rust", html: "HTML", css: "CSS",
+  sql: "SQL", python: "Python", javascript: "JavaScript", typescript: "TypeScript", java: "Java", c: "C", c89: "C89", cpp: "C++", rust: "Rust", html: "HTML", css: "CSS",
 };
 
 /** The runnable language a fence's info string names (its first word), or null. */
@@ -163,7 +164,7 @@ function hasMain(source: string) {
  * the top, adds the usual headers, and wraps the rest in main, so
  * `printf("%d\\n", 1 + 2);` runs. Programs with main are left alone.
  */
-export function cProgram(source: string, language: "c" | "cpp"): string {
+export function cProgram(source: string, language: "c" | "c89" | "cpp"): string {
   if (hasMain(source)) return source;
   const includes: string[] = [];
   const body = source.split("\n").filter((line) => {
@@ -172,9 +173,11 @@ export function cProgram(source: string, language: "c" | "cpp"): string {
   });
   const usual = language === "c"
     ? ["#include <stdio.h>", "#include <stdlib.h>", "#include <string.h>", "#include <math.h>", "#include <stdbool.h>"]
+    : language === "c89"
+    ? ["#include <stdio.h>", "#include <stdlib.h>", "#include <string.h>", "#include <math.h>"]
     : ["#include <iostream>", "#include <string>", "#include <vector>", "#include <map>", "#include <algorithm>", "#include <cmath>"];
   return [...new Set([...usual, ...includes])].join("\n")
-    + `\n\nint main(${language === "c" ? "void" : ""}) {\n`
+    + `\n\nint main(${language !== "cpp" ? "void" : ""}) {\n`
     + body.map((line) => (line.trim() ? `    ${line}` : "")).join("\n")
     + "\n    return 0;\n}\n";
 }

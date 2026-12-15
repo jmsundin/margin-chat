@@ -14,7 +14,7 @@ const PYODIDE_URL = "https://cdn.jsdelivr.net/pyodide/v0.29.3/full/";
 /** Clang for WebAssembly (C and C++). Its files are too big to ship with the app, so they come from the CDN. */
 const CLANG_URL = "https://cdn.jsdelivr.net/npm/@yowasp/clang@22.0.0-git20695-13/gen/bundle.js";
 type Runtime = "javascript" | "sql" | "python" | "java" | "clang" | "rust";
-const RUNTIME: Record<Exclude<CodeLanguage, "html" | "css">, Runtime> = { javascript: "javascript", typescript: "javascript", sql: "sql", python: "python", java: "java", c: "clang", cpp: "clang", rust: "rust" };
+const RUNTIME: Record<Exclude<CodeLanguage, "html" | "css">, Runtime> = { javascript: "javascript", typescript: "javascript", sql: "sql", python: "python", java: "java", c: "clang", c89: "clang", cpp: "clang", rust: "rust" };
 /** Seconds a run may take once its language is loaded. Rust includes the round trip to the Rust Playground. */
 const TIME_LIMIT_S: Record<Runtime, number> = { javascript: 10, sql: 10, python: 20, java: 20, clang: 20, rust: 40 };
 
@@ -256,7 +256,7 @@ async function runNow(runtime: Runtime, language: CodeLanguage, code: string, { 
       else if (message.type === "done") finish({ ok: Boolean(message.ok), error: message.error ? String(message.error) : undefined });
     });
     if (runtime === "java") post(runtime, { cmd: "run", source: javaProgram(code), input: "", platform: "posix" });
-    else if (runtime === "clang") post(runtime, { type: "run", id, language, code: cProgram(code, language as "c" | "cpp") });
+    else if (runtime === "clang") post(runtime, { type: "run", id, language, code: cProgram(code, language as "c" | "c89" | "cpp") });
     else if (runtime === "rust") post(runtime, { type: "run", id, code: rustProgram(code) });
     else post(runtime, { type: "run", id, code, typescript: language === "typescript", setup });
   });
