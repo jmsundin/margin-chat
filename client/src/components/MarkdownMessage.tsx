@@ -33,7 +33,7 @@ const RUNNABLE_BLOCK = /<pre class="message-code-block"[^>]*\sdata-runnable="[a-
 interface MarkdownMessageProps {
   anchors: MessageAnchorLink[];
   className?: string;
-  /** Show SQL, Python, JS, TS, Java, HTML and CSS code blocks as runnable cells (documents). */
+  /** Show SQL, Python, JS, TS, Java, C, C++, Rust, HTML and CSS code blocks as runnable cells (documents). */
   codeCells?: boolean;
   content: string;
   conversationId: string;

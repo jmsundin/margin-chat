@@ -4,7 +4,7 @@
  * written back to exactly one fence.
  */
 
-export type CodeLanguage = "sql" | "python" | "javascript" | "typescript" | "java" | "html" | "css";
+export type CodeLanguage = "sql" | "python" | "javascript" | "typescript" | "java" | "c" | "cpp" | "rust" | "html" | "css";
 
 /** How a language shows its result: run on demand with output, or rendered live as a page. */
 export type CodeCellKind = "run" | "preview";
@@ -15,12 +15,15 @@ const ALIASES: Record<string, CodeLanguage> = {
   javascript: "javascript", js: "javascript", mjs: "javascript",
   typescript: "typescript", ts: "typescript",
   java: "java",
+  c: "c",
+  cpp: "cpp", "c++": "cpp", cc: "cpp", cxx: "cpp",
+  rust: "rust", rs: "rust",
   html: "html", htm: "html",
   css: "css",
 };
 
 export const CODE_LANGUAGE_LABELS: Record<CodeLanguage, string> = {
-  sql: "SQL", python: "Python", javascript: "JavaScript", typescript: "TypeScript", java: "Java", html: "HTML", css: "CSS",
+  sql: "SQL", python: "Python", javascript: "JavaScript", typescript: "TypeScript", java: "Java", c: "C", cpp: "C++", rust: "Rust", html: "HTML", css: "CSS",
 };
 
 /** The runnable language a fence's info string names (its first word), or null. */
@@ -148,4 +151,55 @@ export function javaProgram(source: string): string {
     + "\n\npublic class Main {\n    public static void main(String[] args) throws Exception {\n"
     + body.map((line) => (line.trim() ? `        ${line}` : "")).join("\n")
     + "\n    }\n}\n";
+}
+
+/** Whether C or C++ source already has a main function. */
+function hasMain(source: string) {
+  return /\bmain\s*\(/u.test(source);
+}
+
+/**
+ * For C and C++ snippets without a main function: keeps the #include lines at
+ * the top, adds the usual headers, and wraps the rest in main, so
+ * `printf("%d\\n", 1 + 2);` runs. Programs with main are left alone.
+ */
+export function cProgram(source: string, language: "c" | "cpp"): string {
+  if (hasMain(source)) return source;
+  const includes: string[] = [];
+  const body = source.split("\n").filter((line) => {
+    if (/^\s*#\s*include\b/u.test(line) || /^\s*using\s+namespace\s+[\w:]+\s*;\s*$/u.test(line)) { includes.push(line.trim()); return false; }
+    return true;
+  });
+  const usual = language === "c"
+    ? ["#include <stdio.h>", "#include <stdlib.h>", "#include <string.h>", "#include <math.h>", "#include <stdbool.h>"]
+    : ["#include <iostream>", "#include <string>", "#include <vector>", "#include <map>", "#include <algorithm>", "#include <cmath>"];
+  return [...new Set([...usual, ...includes])].join("\n")
+    + `\n\nint main(${language === "c" ? "void" : ""}) {\n`
+    + body.map((line) => (line.trim() ? `    ${line}` : "")).join("\n")
+    + "\n    return 0;\n}\n";
+}
+
+/**
+ * For Rust snippets without `fn main`: keeps `use` lines at the top and wraps
+ * the rest in main, so `println!("{}", 1 + 2);` runs. Functions and structs
+ * may sit inside main in Rust, so a snippet that defines them still builds.
+ */
+export function rustProgram(source: string): string {
+  if (/\bfn\s+main\s*\(/u.test(source)) return source;
+  const uses: string[] = [];
+  const body = source.split("\n").filter((line) => {
+    if (/^\s*use\s+[^;]+;\s*$/u.test(line)) { uses.push(line.trim()); return false; }
+    return true;
+  });
+  return (uses.length ? `${[...new Set(uses)].join("\n")}\n\n` : "")
+    + "fn main() {\n"
+    + body.map((line) => (line.trim() ? `    ${line}` : "")).join("\n")
+    + "\n}\n";
+}
+
+/** Drops Cargo's own progress lines from the Rust Playground's output, keeping the compiler's messages. */
+export function rustDiagnostics(stderr: string): string {
+  return stderr.split("\n")
+    .filter((line) => !/^\s*(?:Compiling|Finished|Running|Blocking|Updating|Downloaded|Downloading)\b/u.test(line) && !/^\s*warning: `playground` \(bin "playground"\) generated/u.test(line) && !/could not compile `playground`/u.test(line))
+    .join("\n").replace(/^\n+|\n+$/gu, "");
 }

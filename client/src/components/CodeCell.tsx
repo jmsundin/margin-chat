@@ -10,6 +10,8 @@ import { sql, SQLite } from "@codemirror/lang-sql";
 import { python } from "@codemirror/lang-python";
 import { javascript } from "@codemirror/lang-javascript";
 import { java } from "@codemirror/lang-java";
+import { cpp } from "@codemirror/lang-cpp";
+import { rust } from "@codemirror/lang-rust";
 import { html } from "@codemirror/lang-html";
 import { css } from "@codemirror/lang-css";
 import { CODE_LANGUAGE_LABELS, codeCellKind, previewDocument, previewPage, sqlSetup, type CodeLanguage } from "../lib/codeRunner/languages";
@@ -26,8 +28,8 @@ import "./CodeCell.css";
 
 /**
  * A code block in a document as a small editor: SQL, Python, JavaScript,
- * TypeScript and Java run with ▶ Run (or ⌘/Ctrl+Enter) and show what they
- * print; HTML and CSS show the page they make, updating as you type. Edits
+ * TypeScript, Java, C, C++ and Rust run with ▶ Run (or ⌘/Ctrl+Enter) and show
+ * what they print; HTML and CSS show the page they make, updating as you type. Edits
  * are saved back into the block's Markdown fence.
  */
 
@@ -51,6 +53,8 @@ function languageExtension(language: CodeLanguage): Extension {
     case "javascript": return javascript();
     case "typescript": return javascript({ typescript: true });
     case "java": return java();
+    case "c": case "cpp": return cpp();
+    case "rust": return rust();
     case "html": return html();
     case "css": return css();
   }
@@ -130,7 +134,7 @@ export default function CodeCell({ language, source, index, dark }: CodeCellProp
             context: () => ({ cells: latest.current.scope?.cells ?? [], own: (latest.current.scope?.offset ?? 0) + latest.current.index }),
             onError: stopSuggestionsOn,
           })] : []),
-          EditorState.tabSize.of(language === "python" || language === "java" ? 4 : 2),
+          EditorState.tabSize.of(language === "python" || language === "java" || language === "c" || language === "cpp" || language === "rust" ? 4 : 2),
           EditorState.readOnly.of(!editable), EditorView.editable.of(editable),
           editorPlaceholder(kind === "preview" ? `Write ${CODE_LANGUAGE_LABELS[language]} here` : `Write ${CODE_LANGUAGE_LABELS[language]} here, then Run`),
           EditorView.contentAttributes.of({ "aria-labelledby": labelId, spellcheck: "false", autocorrect: "off", autocapitalize: "off", ...(editable ? { [CODE_KEYS_ATTRIBUTE]: language } : {}) }),
