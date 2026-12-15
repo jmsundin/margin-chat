@@ -3,8 +3,9 @@ import type { Conversation, ThreadSummary } from "../types";
 import { getGraphAnalysisEdges } from "./graphAnalysis";
 import { finishSubjectClusters, groupSubjects, type GravityCluster, type SubjectCluster } from "./gravityClusters";
 import {
+  NO_SIDEBAR_FILTERS, countSidebarFilters, filterDocuments,
   groupByDate, groupIntoCategories, recentlyViewedAt, sortAlphabetically, sortByRecentlyViewed, sortBySimilarity,
-  type SidebarDateSection, type SidebarDocumentCategory, type SidebarDocumentSort,
+  type SidebarDateSection, type SidebarDocumentCategory, type SidebarDocumentFilters, type SidebarDocumentSort,
 } from "./sidebarDocumentOrder";
 import { useClusterLabels } from "./useClusterLabels";
 import { useSubjectCategories } from "./useSubjectCategories";
@@ -24,6 +25,8 @@ export interface SidebarDocumentOrder {
   meaningLoading: boolean;
   /** A short note when the chosen sort falls back to recently viewed. */
   note: string | null;
+  /** How many documents there are before filters, when filters are on. */
+  unfilteredCount?: number;
 }
 
 /**
@@ -31,13 +34,15 @@ export interface SidebarDocumentOrder {
  * embeddings, moves and category names as Clusters on the map, so a document
  * sits in the same category in both places.
  */
-export function useSidebarDocumentOrder({ userId, storageUserId, jevEnabled, cloudSync, sort, threads, conversations, activeId, ready, shown = true }: {
+export function useSidebarDocumentOrder({ userId, storageUserId, jevEnabled, cloudSync, sort, filters = NO_SIDEBAR_FILTERS, threads, conversations, activeId, ready, shown = true }: {
   userId: string;
   storageUserId: string;
   jevEnabled: boolean;
   /** Embeddings are made by the cloud vault, which needs a paid plan. */
   cloudSync: boolean;
   sort: SidebarDocumentSort;
+  /** Narrow the list by type and time; the order and sections stay as the sort makes them. */
+  filters?: SidebarDocumentFilters;
   threads: ThreadSummary[];
   conversations: Record<string, Conversation>;
   activeId: string;
@@ -94,7 +99,7 @@ export function useSidebarDocumentOrder({ userId, storageUserId, jevEnabled, clo
     ...Object.fromEntries(clusters.flatMap((cluster) => cluster.name ? [[cluster.id, { label: cluster.name, generated: true }]] : [])),
   } }), [clusterLabels, categoryNames.loading, clusters]);
 
-  return useMemo(() => {
+  const ordered = useMemo<SidebarDocumentOrder>(() => {
     const meaningLoading = wantsMeaning && topics.loading;
     const fallbackNote = wantsMeaning && meaningUnavailable && !meaningLoading ? `${meaningUnavailable} Showing recently viewed.` : null;
     if (sort === "alphabetical") return { threads: sortAlphabetically(threads), categories: null, meaningUnavailable, meaningLoading: false, note: null };
@@ -113,4 +118,16 @@ export function useSidebarDocumentOrder({ userId, storageUserId, jevEnabled, clo
     return { threads: recent, categories: null, dateSections, meaningUnavailable, meaningLoading, note: fallbackNote };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sort, threads, recent, openedAt, activeId, meaningReady, meaningUnavailable, clusters, labels, topics.loading, topics.revision, wantsMeaning]);
+
+  return useMemo<SidebarDocumentOrder>(() => {
+    if (!countSidebarFilters(filters)) return ordered;
+    const timeOf = (thread: ThreadSummary) => recentlyViewedAt(thread, openedAt);
+    const keep = (list: ThreadSummary[]) => filterDocuments(list, filters, timeOf);
+    const categories = ordered.categories?.map((category) => ({ ...category, threads: keep(category.threads) }))
+      .filter((category) => category.threads.length) ?? null;
+    const kept = categories ? categories.flatMap((category) => category.threads) : keep(ordered.threads);
+    return { ...ordered, threads: kept, categories,
+      dateSections: ordered.dateSections ? groupByDate(kept, timeOf) : ordered.dateSections,
+      unfilteredCount: ordered.threads.length };
+  }, [ordered, filters, openedAt]);
 }

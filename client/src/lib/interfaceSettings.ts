@@ -27,7 +27,7 @@ export const SYNCED_SETTINGS = [
   "margin-chat:explore-layout", "margin-chat:public-map-layout", "margin-chat:explore-source", "margin-chat:explore-around-layout",
   "margin-chat:ai-presets",
   "margin-chat:rediscover", "margin-chat:rediscover-log",
-  "margin-chat:sidebar-document-sort",
+  "margin-chat:sidebar-document-sort", "margin-chat:sidebar-document-filters",
   "margin-chat:keep-reading-wikipedia",
   "margin-chat:document-menu-usage",
   "margin-chat:ask-scope",

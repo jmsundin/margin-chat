@@ -135,12 +135,8 @@ const DATE_SECTIONS: ReadonlyArray<Pick<SidebarDateSection, "id" | "label">> = [
   { id: "older", label: "Older" },
 ];
 
-/**
- * Splits a newest-first list under Today, Yesterday, This week, This month and
- * Older, counted in local calendar days. Keeps the list's order; empty
- * sections are left out.
- */
-export function groupByDate(threads: ThreadSummary[], timeOf: (thread: ThreadSummary) => number, now = Date.now()): SidebarDateSection[] {
+/** Start of each date section, newest first, counted in local calendar days. */
+function dateSectionStarts(now: number) {
   const today = new Date(now);
   today.setHours(0, 0, 0, 0);
   const dayStart = (daysAgo: number) => {
@@ -148,11 +144,92 @@ export function groupByDate(threads: ThreadSummary[], timeOf: (thread: ThreadSum
     day.setDate(day.getDate() - daysAgo);
     return day.getTime();
   };
-  const starts = [dayStart(0), dayStart(1), dayStart(6), dayStart(29), -Infinity];
+  return [dayStart(0), dayStart(1), dayStart(6), dayStart(29), -Infinity];
+}
+
+/**
+ * Splits a newest-first list under Today, Yesterday, This week, This month and
+ * Older, counted in local calendar days. Keeps the list's order; empty
+ * sections are left out.
+ */
+export function groupByDate(threads: ThreadSummary[], timeOf: (thread: ThreadSummary) => number, now = Date.now()): SidebarDateSection[] {
+  const starts = dateSectionStarts(now);
   const sections = DATE_SECTIONS.map((section) => ({ ...section, threads: [] as ThreadSummary[] }));
   for (const thread of threads) {
     const at = timeOf(thread);
     sections[starts.findIndex((start) => at >= start)].threads.push(thread);
   }
   return sections.filter((section) => section.threads.length);
+}
+
+/* ---------- Filters ---------- */
+
+export type SidebarDocumentKind = "note" | "pdf" | "image" | "html" | "file";
+export type SidebarDocumentTime = SidebarDateSection["id"];
+
+/** What the Documents list is narrowed to. An empty list in a group means that group doesn't filter. */
+export interface SidebarDocumentFilters {
+  kinds: SidebarDocumentKind[];
+  times: SidebarDocumentTime[];
+}
+
+export const NO_SIDEBAR_FILTERS: SidebarDocumentFilters = { kinds: [], times: [] };
+
+export const SIDEBAR_FILTER_KINDS: ReadonlyArray<{ id: SidebarDocumentKind; label: string }> = [
+  { id: "note", label: "Notes" },
+  { id: "pdf", label: "PDFs" },
+  { id: "image", label: "Images" },
+  { id: "html", label: "HTML pages" },
+  { id: "file", label: "Other files" },
+];
+
+/** The same spans as the list's date headings. */
+export const SIDEBAR_FILTER_TIMES: ReadonlyArray<{ id: SidebarDocumentTime; label: string }> = DATE_SECTIONS;
+
+export const SIDEBAR_DOCUMENT_FILTERS_SETTING = "margin-chat:sidebar-document-filters";
+
+const KIND_IDS = new Set<string>(SIDEBAR_FILTER_KINDS.map((kind) => kind.id));
+const TIME_IDS = new Set<string>(DATE_SECTIONS.map((time) => time.id));
+
+export function loadSidebarDocumentFilters(): SidebarDocumentFilters {
+  try {
+    const stored = JSON.parse(localStorage.getItem(SIDEBAR_DOCUMENT_FILTERS_SETTING) ?? "null");
+    if (stored && typeof stored === "object") {
+      const pick = <T extends string>(values: unknown, allowed: Set<string>) =>
+        Array.isArray(values) ? values.filter((value): value is T => typeof value === "string" && allowed.has(value)) : [];
+      return { kinds: pick<SidebarDocumentKind>(stored.kinds, KIND_IDS), times: pick<SidebarDocumentTime>(stored.times, TIME_IDS) };
+    }
+  } catch { /* Unreadable or unavailable storage: no filters. */ }
+  return NO_SIDEBAR_FILTERS;
+}
+
+export function saveSidebarDocumentFilters(filters: SidebarDocumentFilters) {
+  writeSyncedSetting(SIDEBAR_DOCUMENT_FILTERS_SETTING, JSON.stringify(filters));
+}
+
+export function countSidebarFilters(filters: SidebarDocumentFilters) {
+  return filters.kinds.length + filters.times.length;
+}
+
+export const documentKindOf = (thread: Pick<ThreadSummary, "fileKind">): SidebarDocumentKind => thread.fileKind ?? "note";
+
+/**
+ * Keeps the documents that match every group that has picks (AND across groups).
+ * Inside a group a document can only be one thing (one type, one time span), so
+ * picks there widen the group: PDFs + Images shows both.
+ */
+export function filterDocuments<T extends Pick<ThreadSummary, "fileKind">>(threads: T[], filters: SidebarDocumentFilters,
+  timeOf: (thread: T) => number, now = Date.now()): T[] {
+  if (!countSidebarFilters(filters)) return threads;
+  const kinds = new Set(filters.kinds);
+  const times = new Set(filters.times);
+  const starts = dateSectionStarts(now);
+  return threads.filter((thread) => {
+    if (kinds.size && !kinds.has(documentKindOf(thread))) return false;
+    if (times.size) {
+      const at = timeOf(thread);
+      if (!times.has(DATE_SECTIONS[starts.findIndex((start) => at >= start)].id)) return false;
+    }
+    return true;
+  });
 }

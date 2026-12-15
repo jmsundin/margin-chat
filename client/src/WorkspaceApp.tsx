@@ -214,7 +214,10 @@ import MobileEdgeSwipe from "./components/MobileEdgeSwipe";
 import CloudVaultIndex, { VaultFetchIndicator } from "./components/CloudVaultIndex";
 import VaultSwitcher from "./components/VaultSwitcher";
 import VaultFileDrop from "./components/VaultFileDrop";
-import { SIDEBAR_DOCUMENT_SORT_SETTING, loadSidebarDocumentSort, saveSidebarDocumentSort, type SidebarDocumentSort } from "./lib/sidebarDocumentOrder";
+import {
+  SIDEBAR_DOCUMENT_FILTERS_SETTING, SIDEBAR_DOCUMENT_SORT_SETTING, loadSidebarDocumentFilters, loadSidebarDocumentSort,
+  saveSidebarDocumentFilters, saveSidebarDocumentSort, type SidebarDocumentFilters, type SidebarDocumentSort,
+} from "./lib/sidebarDocumentOrder";
 import { useSidebarDocumentOrder } from "./lib/useSidebarDocumentOrder";
 import {
   ApiError,
@@ -1687,8 +1690,10 @@ function WorkspaceAppContent({
   const [documentSort, setDocumentSort] = useState<SidebarDocumentSort>(() => loadSidebarDocumentSort(storageUserId));
   // A sort chosen on another device arrives with the interface settings.
   useEffect(() => onSyncedSettingChange([SIDEBAR_DOCUMENT_SORT_SETTING], () => setDocumentSort(loadSidebarDocumentSort(storageUserId))), [storageUserId]);
+  const [documentFilters, setDocumentFilters] = useState<SidebarDocumentFilters>(loadSidebarDocumentFilters);
+  useEffect(() => onSyncedSettingChange([SIDEBAR_DOCUMENT_FILTERS_SETTING], () => setDocumentFilters(loadSidebarDocumentFilters())), []);
   const documentOrder = useSidebarDocumentOrder({
-    userId: user.id, storageUserId, jevEnabled, cloudSync: canSyncWorkspaceToCloud(user), sort: documentSort,
+    userId: user.id, storageUserId, jevEnabled, cloudSync: canSyncWorkspaceToCloud(user), sort: documentSort, filters: documentFilters,
     threads: documentSummaries, conversations: state.conversations, activeId: state.activeConversationId, ready: vault.ready,
     shown: leftSidebarOpen,
   });
@@ -8230,6 +8235,8 @@ function WorkspaceAppContent({
               groupsEnabled={features.groups} outlineEnabled={features.outline} onMoreFeatures={openFeatureSettings}
               documentSort={documentSort}
               onDocumentSortChange={(sort) => { setDocumentSort(sort); saveSidebarDocumentSort(sort); }}
+              documentFilters={documentFilters}
+              onDocumentFiltersChange={(filters) => { setDocumentFilters(filters); saveSidebarDocumentFilters(filters); }}
               mapExplorerRef={setGraphExplorerContainer}
               mapExplorerActive={mapSidebarSection === "explore"}
               onSelectSidebarSection={setMapSidebarSection}
