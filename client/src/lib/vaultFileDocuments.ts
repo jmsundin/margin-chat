@@ -51,6 +51,16 @@ export function recordAddedVaultFileDates(userId: string, dates: Record<string, 
   } catch { /* Without storage the file is dated as before. */ }
 }
 
+/**
+ * When the cloud first received each file (its manifest records it), for files this device has no date for yet,
+ * so a PDF added on another device is listed as new here instead of as the oldest document.
+ */
+export function recordCloudVaultFileDates(userId: string, dates: Record<string, string>) {
+  const known = loadAddedVaultFileDates(userId);
+  const added = Object.fromEntries(Object.entries(dates).filter(([path]) => !known[path]));
+  if (Object.keys(added).length) recordAddedVaultFileDates(userId, added);
+}
+
 /** Listings dated from when this device added them, unless the folder on disk says otherwise. */
 export function withAddedVaultFileDates(listings: VaultFileListing[], dates: Record<string, string>): VaultFileListing[] {
   return listings.map((listing) => !listing.modifiedAt && dates[listing.path] ? { ...listing, modifiedAt: dates[listing.path] } : listing);
