@@ -30,6 +30,8 @@ export interface NoteChatPanelProps {
   onSaveAnswer?: (question: string, answer: string) => string | null;
   /** Opens a side document an answer was saved as. */
   onOpenSaved?: (documentId: string) => void;
+  /** Switch to asking the whole vault instead, under the title. */
+  scopeSwitch?: ReactNode;
 }
 
 function Answer({ content, onSave, savedId, onOpenSaved }: { content: string; onSave?: () => void; savedId?: string; onOpenSaved?: (id: string) => void }) {
@@ -61,7 +63,7 @@ function TryNext({ items, onPick, label = TRY_NEXT_HEADING, lead }: { items: str
  * Ask: a quiet panel at the right of the page. Answers use the whole note, quote
  * the passages they lean on, and end with a short "Try next" list; picking one puts it in the box.
  */
-export default function NoteChatPanel({ open, title, messages, pending, onAsk, onStop, onClose, draftKey, settings, play = false, onSummarize, onSaveAnswer, onOpenSaved }: NoteChatPanelProps) {
+export default function NoteChatPanel({ open, title, messages, pending, onAsk, onStop, onClose, draftKey, settings, play = false, scopeSwitch, onSummarize, onSaveAnswer, onOpenSaved }: NoteChatPanelProps) {
   // Answers already kept as side documents, by message id, so the button says where it went.
   const [saved, setSaved] = useState<Record<string, string>>({});
   const [draft, setDraftText] = useState(() => draftKey ? loadTextDraft(draftKey) : "");
@@ -118,6 +120,7 @@ export default function NoteChatPanel({ open, title, messages, pending, onAsk, o
       <div>
         <h2 id={titleId}>Ask</h2>
         <p className="note-chat-subtitle">{title}</p>
+        {scopeSwitch}
       </div>
       <button type="button" className="note-chat-close" aria-label="Close Ask" onClick={onClose}>×</button>
     </header>

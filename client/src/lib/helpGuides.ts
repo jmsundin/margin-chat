@@ -115,7 +115,7 @@ export const HELP_GUIDES: HelpGuide[] = [
       { title: "Map", body: "**⌘G** switches between the document and the map around it." },
       { title: "Sidebar", body: "**⌘B** shows or hides the sidebar." },
       { title: "Walk between documents", body: "**Ctrl+Alt+↑** opens the parent, **Ctrl+Alt+↓** the first child, and **Ctrl+Alt+←** or **→** the neighbours beside it." },
-      { title: "Ask AI", body: "Press **Space** on an empty line. **Esc** closes whatever is open on top." },
+      { title: "Ask AI", body: "Press **Space** on an empty line. **⌘J** opens Ask at the right, about this document or your whole vault (the switch at its top picks). **Esc** closes whatever is open on top." },
       { title: "Help", body: "**F1** opens and closes this panel." },
     ],
     related: ["search-vault", "open-map"],

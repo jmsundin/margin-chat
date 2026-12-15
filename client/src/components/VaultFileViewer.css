@@ -109,6 +109,10 @@
 .chat-outline .vault-pdf-outline-entry:hover .vault-pdf-outline-title, .chat-outline .vault-pdf-outline-entry.is-current .vault-pdf-outline-title { color: var(--ink); }
 .chat-outline .vault-pdf-outline-page { font-size: .66rem; }
 .chat-outline .vault-pdf-outline-label { color: var(--muted); font-size: .66rem; letter-spacing: .05em; text-transform: uppercase; margin: 10px 6px 4px; }
+.vault-pdf-outline-empty .vault-pdf-find-contents { display: block; width: 100%; margin-top: 10px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel-strong); color: var(--ink); font: inherit; font-size: .78rem; cursor: pointer; }
+.vault-pdf-outline-empty .vault-pdf-find-contents:hover { border-color: var(--accent); }
+@media (pointer: coarse) { .vault-pdf-outline-empty .vault-pdf-find-contents { min-height: 40px; } }
+.vault-pdf-outline-source { margin: 2px 8px 6px; color: var(--muted); font-size: .7rem; }
 .chat-outline .vault-pdf-outline-empty { padding: 4px 6px; font-size: .72rem; }
 @media (pointer: coarse), (max-width: 600px) { .chat-outline .vault-pdf-outline-title { min-height: 40px; align-items: center; } .chat-outline .vault-pdf-outline-toggle { height: 40px; } }
 

@@ -3,8 +3,9 @@ import { isPlaceholderDocumentTitle } from "./documentTitle";
 import { getEditableDocumentText } from "./editableDocument";
 
 /**
- * A new document you leave without writing anything is removed after this long,
- * unless you come back to it first.
+ * A new side document or note you leave without writing anything is removed after this long,
+ * unless you come back to it first. A new top-level document goes as soon as you leave it, as in Apple Notes:
+ * making another is one click, and one you want to keep open while you work elsewhere stays while it is on screen.
  */
 export const EMPTY_DOCUMENT_CLEANUP_DELAY_MS = 5 * 60_000;
 /** How often the workspace checks for documents whose wait is over. */
@@ -91,7 +92,8 @@ export function collectExpiredEmptyDocuments(
   let documentCount = Object.keys(state.conversations).length;
   for (const [id, leftAt] of Object.entries(left)) {
     if (!isUntouchedEmptyDocument(state, id, drafts[id])) continue;
-    if (id === state.activeConversationId || visibleIds.has(id) || now - leftAt < delayMs || documentCount <= 1) {
+    const wait = state.conversations[id]!.parentId ? delayMs : 0;
+    if (id === state.activeConversationId || visibleIds.has(id) || now - leftAt < wait || documentCount <= 1) {
       next[id] = leftAt;
       continue;
     }

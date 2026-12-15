@@ -69,9 +69,18 @@ export function pickProactivePassage(conversation: Conversation, asked: Readonly
   const blocks = getEditableDocument(conversation).blocks;
   const userWritten = (index: number) => getDocumentBlockAuthorship(blocks[index], conversation.messages) === "user";
   let latest = -1;
+  let offset: number | undefined;
   if (caret) {
     latest = blocks.findIndex((block) => block.id === caret.blockId);
-    if (latest >= 0 && (!userWritten(latest) || !blocks[latest].content.trim())) return null;
+    if (latest >= 0) offset = caret.offset;
+    // Enter on an empty line below a paragraph (as after pasting text that ended in a blank line)
+    // finishes the paragraph above it, as Enter on an empty line inside one block already does.
+    if (latest >= 0 && !blocks[latest].content.trim()) {
+      while (latest > 0 && !blocks[latest].content.trim()) latest -= 1;
+      if (!blocks[latest].content.trim()) return null;
+      offset = blocks[latest].content.trimEnd().length;
+    }
+    if (latest >= 0 && !userWritten(latest)) return null;
   }
   if (latest < 0) blocks.forEach((block, index) => {
     if (!userWritten(index) || !block.content.trim()) return;
@@ -80,7 +89,7 @@ export function pickProactivePassage(conversation: Conversation, asked: Readonly
   if (latest < 0) return null;
   const blockId = blocks[latest].id;
   const content = blocks[latest].content;
-  const unit = unitAround(content, caret?.blockId === blockId ? caret.offset : content.trimEnd().length);
+  const unit = unitAround(content, offset ?? content.trimEnd().length);
   const start = unit.from, end = start + content.slice(start, unit.to).trimEnd().length;
   let from = start;
   // Without its heading, list or quote marks, and not so long the note covers a page.

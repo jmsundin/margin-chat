@@ -104,6 +104,15 @@
   font-family: var(--paper-serif, Georgia, serif); font-size: 16px; line-height: 1.5; color: var(--ink); background: none; }
 /* The bubble grows into its note, where it was, inside the margin (which widens if it must). */
 .document-margin-mark-note.is-right { top: -6px; left: -2px; right: auto; }
+/* Beside the page every note shows open from the start: it sits in the margin's flow at its passage, and the
+   margin stacks the next note under it. */
+.document-margin-mark-note.is-right.is-shown { position: relative; top: 0; left: -2px; z-index: 1; flex: none; padding-top: 0; }
+/* No empty band under a shown note's last line: the next note can sit close below it. */
+.document-margin-mark-note.is-shown .live-document-editor { padding-bottom: 0; }
+.document-margin-mark-note.is-shown .document-body { padding-bottom: 2px; }
+.document-margin-mark-note.is-shown .cm-content { padding-bottom: 0; }
+/* Every note shows at once, so the "Write here…" prompt shows only in the note you're writing in. */
+.document-margin-mark-note.is-shown .cm-editor:not(.cm-focused) .cm-line.cm-lp-placeholder { display: none; }
 .document-margin-mark-note > .margin-document-family { min-width: 0; }
 
 /* A note the user clicked opens up to half again as wide, into the room right of the page; the

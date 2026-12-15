@@ -11,6 +11,7 @@ import { loadPdfjs, openPdf, readPdfPages } from "../lib/pdfDocuments";
 import { readPdfOutline, type PdfOutlineEntry } from "../lib/pdfOutline";
 import { publishPdfNavigation, takePendingPdfPage } from "../lib/pdfNavigation";
 import type { PdfRoadmapSource } from "../lib/pdfRoadmap";
+import { findPrintedContents, locatePrintedContents, parsePrintedContents, printedContentsPrompt, PRINTED_CONTENTS_SEARCH_PAGES } from "../lib/pdfPrintedContents";
 import PdfSidebar, { type PdfSidebarTab } from "./PdfSidebar";
 import { HTML_FRAME_SANDBOX, HTML_SOURCE_ID, htmlFrameDocument, htmlLayoutMessage, htmlThemeMessage, readHtmlFrameMessage, type HtmlAnchor, type HtmlRect, type HtmlScreen } from "../lib/htmlDocuments";
 import { registerHtmlScreen } from "../lib/htmlScreens";
@@ -48,7 +49,24 @@ export interface VaultFileViewerProps {
   /** Escape pressed inside an HTML page, which the page didn't use itself. */
   onHtmlEscape?: () => void;
   /** A PDF's Contents tab offers a roadmap made from its contents; `exists` when one was made already. */
-  pdfRoadmap?: { exists: boolean; onMake: (source: PdfRoadmapSource) => void };
+  pdfRoadmap?: {
+    exists: boolean;
+    onMake: (source: PdfRoadmapSource) => void;
+    /** Asks AI to write out a printed table of contents the app couldn't read line by line; null when AI can't be asked. */
+    onReadContents?: (prompt: string) => Promise<string | null>;
+  };
+}
+
+const flatCount = (entries: PdfOutlineEntry[]): number => entries.reduce((sum, entry) => sum + 1 + flatCount(entry.items), 0);
+
+const FOUND_CONTENTS_KEY = "margin-chat:pdf-found-contents:";
+
+/** Contents found in a PDF's printed table of contents earlier on this device. */
+function savedFoundContents(key: string): PdfOutlineEntry[] | null {
+  try {
+    const saved = JSON.parse(localStorage.getItem(FOUND_CONTENTS_KEY + key) ?? "null");
+    return Array.isArray(saved) && saved.length ? saved as PdfOutlineEntry[] : null;
+  } catch { return null; }
 }
 
 type Loaded = { status: "loading" } | { status: "missing" } | { status: "error"; message: string } | { status: "ready"; blob: Blob };
@@ -221,6 +239,9 @@ function PdfView(props: VaultFileViewerProps & { blob: Blob }) {
   const [sidebar, setSidebar] = useState(savedSidebar);
   const [outline, setOutline] = useState<PdfOutlineEntry[] | null>(null);
   const [labels, setLabels] = useState<string[] | null>(null);
+  /** The contents came from the table of contents printed in the book, not the PDF's bookmarks. */
+  const [printedContents, setPrintedContents] = useState<"none" | "busy" | "found" | "missing">("none");
+  const foundContentsKey = `${props.file.path}:${props.blob.size}`;
   const [viewerWidth, setViewerWidth] = useState(0);
   const [viewportHeight, setViewportHeight] = useState(0);
   const viewerRef = useRef<HTMLElement>(null);
@@ -235,7 +256,7 @@ function PdfView(props: VaultFileViewerProps & { blob: Blob }) {
   useEffect(() => {
     let cancelled = false;
     let close: (() => void) | null = null;
-    setPdf(null); setSizes([]); setError(null); setOutline(null); setLabels(null); setCurrentPage(1);
+    setPdf(null); setSizes([]); setError(null); setOutline(null); setLabels(null); setCurrentPage(1); setPrintedContents("none");
     openPdf(props.blob).then(async (opened) => {
       close = opened.close;
       if (cancelled) { opened.close(); return; }
@@ -283,7 +304,14 @@ function PdfView(props: VaultFileViewerProps & { blob: Blob }) {
   useEffect(() => {
     if (!pdf || outline) return;
     let cancelled = false;
-    readPdfOutline(pdf).then((entries) => { if (!cancelled) setOutline(entries); }, () => { if (!cancelled) setOutline([]); });
+    const useFound = (entries: PdfOutlineEntry[]) => {
+      if (cancelled) return;
+      // No bookmarks of its own: contents found in its printed table of contents before stand in for them.
+      const found = entries.length ? null : savedFoundContents(foundContentsKey);
+      setOutline(found ?? entries);
+      if (found) setPrintedContents("found");
+    };
+    readPdfOutline(pdf).then(useFound, () => useFound([]));
     pdf.getPageLabels().then((found) => {
       // Labels that only repeat the page numbers add nothing.
       if (!cancelled && found?.some((label, index) => label !== String(index + 1))) setLabels(found);
@@ -353,14 +381,54 @@ function PdfView(props: VaultFileViewerProps & { blob: Blob }) {
 
   const [roadmapBusy, setRoadmapBusy] = useState(false);
   const pdfRoadmap = props.pdfRoadmap;
+
+  /**
+   * Contents for a PDF without bookmarks, from the table of contents printed in it: read line by
+   * line when its text allows, else written out by AI, then each entry put on the page where its
+   * heading really is. They show in the Contents tab and are kept on this device.
+   */
+  async function findContents(pages: string[]): Promise<PdfOutlineEntry[] | null> {
+    if (!pdf) return null;
+    let found = findPrintedContents(pages);
+    let outlineFound = found ? locatePrintedContents(found.entries, pages, { labels, contentsPages: found.pages }) : null;
+    if ((!outlineFound || flatCount(outlineFound) < 3) && pdfRoadmap?.onReadContents) {
+      const first = pages.slice(0, PRINTED_CONTENTS_SEARCH_PAGES).map((text, index) => ({ page: index + 1, text }));
+      const written = await pdfRoadmap.onReadContents(printedContentsPrompt(props.file.path.split("/").pop() ?? "PDF", first)).catch(() => null);
+      const entries = written && !/^\s*NONE\s*$/u.test(written) ? parsePrintedContents(written.replace(/^```\w*\n?|```\s*$/gu, "")) : [];
+      found = entries.length >= 3 ? { entries, pages: [] } : null;
+      outlineFound = found ? locatePrintedContents(found.entries, pages, { labels }) : null;
+    }
+    if (!outlineFound?.length) { setPrintedContents("missing"); return null; }
+    setOutline(outlineFound);
+    setPrintedContents("found");
+    try { localStorage.setItem(FOUND_CONTENTS_KEY + foundContentsKey, JSON.stringify(outlineFound)); } catch { /* storage may be full or blocked */ }
+    return outlineFound;
+  }
+
+  async function findContentsNow() {
+    if (!pdf || roadmapBusy) return;
+    setRoadmapBusy(true);
+    setPrintedContents("busy");
+    try {
+      const pages = await readPdfPages(props.file.path, props.blob).catch(() => [] as string[]);
+      await findContents(pages);
+    } finally {
+      setRoadmapBusy(false);
+    }
+  }
+
   async function makeRoadmap() {
     if (!pdf || !outline || !pdfRoadmap || roadmapBusy) return;
     if (pdfRoadmap.exists || outline.length) { pdfRoadmap.onMake({ outline, labels, pageCount: pdf.numPages, firstPages: null }); return; }
-    // No contents of its own: the table of contents printed on its first pages goes to AI instead.
+    // No contents of its own: its printed table of contents is found and linked to pages first;
+    // when that fails the first pages go to AI to draft the roadmap without page links.
     setRoadmapBusy(true);
+    setPrintedContents("busy");
     try {
       const pages = await readPdfPages(props.file.path, props.blob).catch(() => [] as string[]);
-      pdfRoadmap.onMake({ outline, labels, pageCount: pdf.numPages, firstPages: pages.slice(0, 16) });
+      const found = await findContents(pages);
+      pdfRoadmap.onMake(found ? { outline: found, labels, pageCount: pdf.numPages, firstPages: null }
+        : { outline: [], labels, pageCount: pdf.numPages, firstPages: pages.slice(0, 16) });
     } finally {
       setRoadmapBusy(false);
     }
@@ -485,7 +553,8 @@ function PdfView(props: VaultFileViewerProps & { blob: Blob }) {
     <div className="vault-pdf-layout">
     {sidebar.open && pdf ? <PdfSidebar pdf={pdf} tab={sidebar.tab} onTab={(tab) => changeSidebar({ ...sidebar, tab })} sizes={sizes} labels={labels}
       outline={outline} currentPage={currentPage} onJump={jumpTo} onClose={() => changeSidebar({ ...sidebar, open: false })}
-      roadmap={pdfRoadmap ? { exists: pdfRoadmap.exists, busy: roadmapBusy, onClick: () => void makeRoadmap() } : undefined} /> : null}
+      roadmap={pdfRoadmap ? { exists: pdfRoadmap.exists, busy: roadmapBusy, onClick: () => void makeRoadmap() } : undefined}
+      printedContents={printedContents} onFindContents={() => void findContentsNow()} /> : null}
     <div className="vault-file-frame" ref={frameRef}>
       {pdf && shownScale ? sizes.map((size, index) => <PdfPage key={index} pdf={pdf} number={index + 1} size={size} scale={shownScale}
         conversationId={props.conversation.id} anchors={anchorsByPage.get(index + 1) ?? []} onMeasured={measured}

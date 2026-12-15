@@ -19,6 +19,17 @@ type CaretActionsProps = {
 };
 
 const VIEWPORT_MARGIN = 12;
+/** Space kept between the bar and the floating +/keyboard stack, and the narrowest the bar gets beside it. */
+const DOCK_GAP = 8;
+const MINIMUM_WIDTH_BESIDE_DOCK = 240;
+
+function floatingDockRect() {
+  const dock = typeof document === "undefined" ? null : document.querySelector<HTMLElement>("[data-mobile-dock]");
+  if (!dock || getComputedStyle(dock).visibility === "hidden") return null;
+  const rect = dock.getBoundingClientRect();
+  return rect.width && rect.height ? rect : null;
+}
+
 export const PASTE_BLOCKED_HINT = "The browser didn't share the clipboard. Allow clipboard access, or use the keyboard's own paste.";
 
 /**
@@ -35,7 +46,14 @@ export function CaretActions({ menu, mobile, onNote, onSideDocument, onLink, onF
   /** Set when the browser wouldn't hand over the clipboard, so the menu says what to do instead. */
   const [pasteBlocked, setPasteBlocked] = useState(false);
   // The menu stays up while the clipboard is read: iOS may first ask with its own Paste bubble.
-  const paste = () => { void menu.paste().then((done) => { if (done) onClose(); else setPasteBlocked(true); }, () => setPasteBlocked(true)); };
+  /** Set while the clipboard is read. iOS asks with its own Paste bubble then, so this bar steps out
+   *  of sight rather than show a second Paste under it; it comes back only if the paste fails. */
+  const [pasting, setPasting] = useState(false);
+  const paste = () => {
+    setPasting(true);
+    void menu.paste().then((done) => { if (done) onClose(); else { setPasting(false); setPasteBlocked(true); } },
+      () => { setPasting(false); setPasteBlocked(true); });
+  };
   const hint = pasteBlocked ? <p className="caret-actions-hint" role="status">{PASTE_BLOCKED_HINT}</p> : null;
 
   useLayoutEffect(() => {
@@ -95,18 +113,30 @@ export function CaretActions({ menu, mobile, onNote, onSideDocument, onLink, onF
     </div>, document.body);
   }
 
-  const width = Math.min(380, Math.max(0, viewport.width - VIEWPORT_MARGIN * 2));
+  let width = Math.min(380, Math.max(0, viewport.width - VIEWPORT_MARGIN * 2));
   const height = size.height || 64;
   const below = menu.rect.top + menu.rect.height + 16;
   const maximumTop = viewport.top + viewport.height - VIEWPORT_MARGIN - height;
   const top = Math.max(viewport.top + VIEWPORT_MARGIN, below <= maximumTop ? below : menu.rect.top - 16 - height);
-  const left = viewport.left + Math.max(VIEWPORT_MARGIN, Math.min(menu.rect.left - width / 2, viewport.width - VIEWPORT_MARGIN - width));
+  const minimumLeft = viewport.left + VIEWPORT_MARGIN;
+  let left = viewport.left + Math.max(VIEWPORT_MARGIN, Math.min(menu.rect.left - width / 2, viewport.width - VIEWPORT_MARGIN - width));
+  // Low on the page the bar reached into the floating +/keyboard stack and hid half of it. The bar
+  // ends short of the stack instead, so both stay whole (the keyboard button is how typing starts).
+  const dock = floatingDockRect();
+  if (dock && top < dock.bottom && top + height > dock.top && left + width > dock.left - DOCK_GAP) {
+    const room = dock.left - DOCK_GAP - minimumLeft;
+    if (room >= MINIMUM_WIDTH_BESIDE_DOCK) {
+      width = Math.min(width, room);
+      left = Math.max(minimumLeft, Math.min(left, dock.left - DOCK_GAP - width));
+    }
+  }
   const item = (icon: SelectionIconName, label: string, onClick: () => void, options: { ariaLabel?: string; ai?: boolean } = {}) =>
     <button type="button" key={label} className={options.ai ? "is-ai" : undefined} aria-label={options.ariaLabel} onClick={onClick}>
       <SelectionIcon name={icon} /><span>{label}</span>
     </button>;
   return createPortal(<div ref={ref} className="mobile-selection-actions caret-actions" data-testid="caret-actions" role="group" aria-label="Actions at the cursor"
-    style={{ top, left, width }} onMouseDown={(event) => event.preventDefault()}>
+    data-pasting={pasting || undefined}
+    style={{ top, left, width, visibility: pasting ? "hidden" : undefined }} onMouseDown={(event) => event.preventDefault()}>
     <div className="mobile-selection-actions-row">
       {item("paste", "Paste", paste, { ariaLabel: "Paste at the cursor" })}
       {paragraph ? item("note", "Note", run(onNote), { ariaLabel: marginNoteLabel === "Margin note" ? "Add a margin note to this paragraph" : "Create a side note on this paragraph" }) : null}

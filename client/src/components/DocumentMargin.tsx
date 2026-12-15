@@ -297,6 +297,8 @@ export default function DocumentMargin({ bodyRef, documentId, label, items, widt
   const [openId, setOpenId] = useState<string | null>(null);
   /** On phones the open note is a sheet: half the screen, so its passage stays in view above it, or all of it. */
   const sheet = useNoteSheet(marks);
+  /** Beside the page (not on a phone) every note shows open, as words in the margin: no bubble to click first. */
+  const allOpen = marks && !sheet;
   /** Settings can open the phone note from the right side instead, leaving a strip of the page on the left. */
   const sideSheet = useSyncExternalStore(subscribeNotebookPrefs, readNotebookPrefs, () => DEFAULT_NOTEBOOK_PREFS).phoneNotesFrom === "side";
   /** The sheet's height: a share of the screen ("free", any height), its title bar alone ("min"), or the whole screen ("full"). */
@@ -393,6 +395,7 @@ export default function DocumentMargin({ bodyRef, documentId, label, items, widt
       // A folded note's one line sits on its passage's first line, centred on it.
       const wanted = item.anchorTop === null ? start
         // A folded note's line and a bubble sit on their passage's first line, centred on it.
+        : allOpen ? item.anchorTop - 4
         : item.folded || marks ? (item.line ? item.line.y - item.height / 2 : item.anchorTop)
         : item.anchorTop - 4;
       const gap = item.folded ? FOLDED_GAP : GAP;
@@ -405,7 +408,7 @@ export default function DocumentMargin({ bodyRef, documentId, label, items, widt
         continue;
       }
       next[item.id] = { top, anchorTop: item.anchorTop, line: item.line };
-      cursor = top + item.height + (marks ? BUBBLE_GAP : gap);
+      cursor = top + item.height + (marks && !allOpen ? BUBBLE_GAP : gap);
     }
     let end = Math.max(cursor, leftCursor);
     // An open note hangs below its bubble, out of the flow: the page must still scroll to its last line.
@@ -417,7 +420,7 @@ export default function DocumentMargin({ bodyRef, documentId, label, items, widt
     setLeft((current) => JSON.stringify(current) === JSON.stringify(column) ? current : column);
     setHeight((current) => current === end ? current : end);
     syncScroll();
-  }, [bodyRef, itemKey, foldedKey, syncScroll, marks, width, openId]);
+  }, [bodyRef, itemKey, foldedKey, syncScroll, marks, width, openId, allOpen]);
 
   const schedule = useCallback(() => {
     window.cancelAnimationFrame(frame.current);
@@ -549,10 +552,13 @@ export default function DocumentMargin({ bodyRef, documentId, label, items, widt
   const widenRef = useRef(0);
   const [openNoteWidth, setOpenNoteWidth] = useState(noteWidth);
   const openItem = items.find((item) => item.id === openId);
-  const wantWidth = (openItem?.width ?? noteWidth) + (openItem?.extraWidth ?? 0);
+  const itemWidth = (item?: DocumentMarginItem) => (item?.width ?? noteWidth) + (item?.extraWidth ?? 0);
+  // All open: the margin makes room for the widest note.
+  const wantWidth = allOpen ? Math.max(noteWidth, ...items.map(itemWidth)) : itemWidth(openItem);
+  const widening = allOpen ? items.length > 0 : Boolean(openId);
   useLayoutEffect(() => {
     const aside = asideRef.current;
-    if (!marks || !openId || sheet || !aside) { widenRef.current = 0; setWidenBy(0); setOpenNoteWidth(wantWidth); return; }
+    if (!marks || !widening || sheet || !aside) { widenRef.current = 0; setWidenBy(0); setOpenNoteWidth(wantWidth); return; }
     const measure = () => {
       const current = widenRef.current;
       // Room from the margin's left edge to the window (or the next document), as if not widened.
@@ -565,17 +571,17 @@ export default function DocumentMargin({ bodyRef, documentId, label, items, widt
     measure();
     window.addEventListener("resize", measure);
     return () => window.removeEventListener("resize", measure);
-  }, [marks, openId, sheet, wantWidth, width]);
+  }, [marks, widening, sheet, wantWidth, width]);
   useEffect(() => { onWidenChange?.(widenBy); }, [widenBy]);
   // The open note grows as you write in it (and when you resize it): lay out again so the page can scroll to its end.
   useEffect(() => {
-    if (!marks || !openId || sheet || typeof ResizeObserver === "undefined") return;
+    if (!marks || !openId || allOpen || sheet || typeof ResizeObserver === "undefined") return;
     const note = itemRefs.current[openId]?.parentElement?.querySelector<HTMLElement>(":scope > .document-margin-mark-note");
     if (!note) return;
     const observer = new ResizeObserver(schedule);
     observer.observe(note);
     return () => observer.disconnect();
-  }, [marks, openId, sheet, schedule]);
+  }, [marks, openId, allOpen, sheet, schedule]);
   // Marks mode: a note chosen elsewhere (Children menu, search, a new question) opens from its dot.
   useEffect(() => { if (marks && activeId && items.some((item) => item.id === activeId)) setOpenId(activeId); }, [marks, activeId, itemKey]);
   useEffect(() => { if (!marks) setOpenId(null); }, [marks]);
@@ -677,14 +683,14 @@ export default function DocumentMargin({ bodyRef, documentId, label, items, widt
     <div className="document-margin-track" ref={trackRef} style={{ height }}>
       {items.map((item) => {
         const placement = placements[item.id];
-        const open = openId === item.id;
+        const open = allOpen || openId === item.id;
         const text = bubbleText(item);
         // On a phone a note on a passage shows no button: its underlined passage is the button.
         const underlined = sheet && placement?.anchorTop !== null && placement?.anchorTop !== undefined;
         return <div key={item.id} className={`document-margin-mark-slot${open ? " is-open" : ""}${underlined ? " is-underlined" : ""}`} style={{ top: placement?.top ?? 0, visibility: placement ? undefined : "hidden" }}>
           {/* Kept for keyboards and screen readers, out of sight: the passage is what you tap. */}
           {/* On a phone, a note about the whole page is a tab tucked part-way off the edge, showing the start of its title (see tabClick). */}
-          <button type="button" className={`document-margin-mark${underlined ? " is-offscreen" : sheet ? " is-tab" : ""}${item.ai ? " is-ai" : ""}${open ? " is-open" : ""}${item.id === passageHoverId ? " is-pointed" : ""}${item.pending ? " is-pending" : ""}`}
+          {allOpen ? null : <button type="button" className={`document-margin-mark${underlined ? " is-offscreen" : sheet ? " is-tab" : ""}${item.ai ? " is-ai" : ""}${open ? " is-open" : ""}${item.id === passageHoverId ? " is-pointed" : ""}${item.pending ? " is-pending" : ""}`}
             ref={(element) => { itemRefs.current[item.id] = element; }}
             aria-expanded={open} aria-label={sheet && !underlined && !tabsOut ? `Show the titles of this page's notes: ${text}` : `${open ? "Close" : "Open"} note: ${text}`}
             onPointerEnter={() => setHoverId(item.id)} onPointerLeave={() => setHoverId((current) => current === item.id ? null : current)}
@@ -692,7 +698,7 @@ export default function DocumentMargin({ bodyRef, documentId, label, items, widt
               : { onClick: () => setOpenId((current) => current === item.id ? null : item.id) })}>
             <span className="document-margin-mark-dot" aria-hidden="true" />
             <span className="document-margin-mark-text">{text}</span>
-          </button>
+          </button>}
           {open && sheet ? createPortal(<>{sideSheet ? <button type="button" className="note-sheet-strip" aria-label="Back to the page" onClick={() => setOpenId(null)} /> : null}<div className={`note-sheet${sideSheet ? " is-side" : ""}${sheetFull && sheetDrag === null ? " is-full" : ""}${sheetMin && sheetDrag === null ? " is-min" : ""}${sheetDrag !== null ? " is-dragging" : ""}`} ref={sheetRef} data-note-sheet
             data-sheet-mode={sideSheet ? "side" : sheetMode}
             style={sideSheet ? undefined : { height: sheetDrag !== null ? `${sheetDrag}px` : sheetMode === "free" ? `${sheetShare * 100}dvh` : undefined }}
@@ -720,7 +726,10 @@ export default function DocumentMargin({ bodyRef, documentId, label, items, widt
             <NoteHead item={item} />
             <div className="note-sheet-body"><MobileKeyboardDirect>{item.node}</MobileKeyboardDirect></div>
           </div></>, asideRef.current?.closest(".app-shell") ?? document.body) : null}
-          {open && !sheet ? <div className="document-margin-mark-note is-right" data-margin-note-id={item.id} data-mobile-keyboard-direct style={{ width: openNoteWidth }}
+          {/* All open, the note itself is what the margin lays out (its height keeps the next note below it). */}
+          {open && !sheet ? <div className={`document-margin-mark-note is-right${allOpen ? " is-shown" : ""}`} data-margin-note-id={item.id} data-mobile-keyboard-direct
+            ref={allOpen ? (element) => { itemRefs.current[item.id] = element; } : undefined}
+            style={{ width: allOpen ? Math.min(openNoteWidth, itemWidth(item)) : openNoteWidth }}
             onPointerEnter={() => setHoverId(item.id)} onPointerLeave={() => setHoverId((current) => current === item.id ? null : current)}>
             <NoteStackStrips item={item} />
             <NoteHead item={item} />
