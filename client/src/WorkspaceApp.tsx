@@ -975,6 +975,23 @@ function WorkspaceAppContent({
   const [selectionActionsExpanded, setSelectionActionsExpanded] = useState(false);
   const [selectionOptionsInitiallyOpen, setSelectionOptionsInitiallyOpen] = useState(false);
   const [selectionIntent, setSelectionIntent] = useState<"actions" | "branch" | "link">("actions");
+  // Select All opens Ask AI on its own (thread "Offer Replace text when all text is selected"). A mouse drag that ends on
+  // the whole document opens it once the button is let go, so the prompt doesn't take focus mid-drag.
+  const wholeSelectionRef = useRef(false);
+  const pointerHeldRef = useRef(false);
+  useEffect(() => {
+    const down = (event: PointerEvent) => { if (event.button === 0) pointerHeldRef.current = true; };
+    const up = () => { pointerHeldRef.current = false; };
+    window.addEventListener("pointerdown", down, true);
+    window.addEventListener("pointerup", up, true);
+    window.addEventListener("pointercancel", up, true);
+    return () => { window.removeEventListener("pointerdown", down, true); window.removeEventListener("pointerup", up, true); window.removeEventListener("pointercancel", up, true); };
+  }, []);
+  function askAboutWholeDocument() {
+    const open = () => { if (wholeSelectionRef.current) setSelectionIntent((intent) => intent === "actions" ? "branch" : intent); };
+    if (!pointerHeldRef.current) { open(); return; }
+    window.addEventListener("pointerup", () => window.setTimeout(open, 0), { once: true, capture: true });
+  }
   const [selectionModelOpen, setSelectionModelOpen] = useState(false);
   const [selectionLinkError, setSelectionLinkError] = useState<string | null>(null);
   const [documentLinkNotice, setDocumentLinkNotice] = useState<{ message: string; conversationId?: string; blockId?: string } | null>(null);
@@ -7652,7 +7669,10 @@ function WorkspaceAppContent({
         studyThis: () => { setLanguageStudy({ documentId: conversation.id, nonce: Date.now() }); setLanguageLibraryOpen(true); },
       }}
       onAskBoardNote={(request) => handleAskBoardNote(conversation.id, request)}
-      onSelection={(selection) => { const same = isSameSelectedPassage(selectionDraft, selection); setSelectionDraft(same && selectionDraft ? { ...selection, prompt: selectionDraft.prompt } : selection); if (same) return; setSelectionIntent("actions"); setSelectionLinkError(null); const diagram = isMermaidDiagramPassage(selection.quote); setSelectionResponseDestination(diagram ? "inline" : defaultSelectionDestination(conversation.document ? getEditableDocument(conversation).blocks : [], selection)); setSelectionReplaceText(diagram); }}
+      onSelection={(selection) => { const same = isSameSelectedPassage(selectionDraft, selection); setSelectionDraft(same && selectionDraft ? { ...selection, prompt: selectionDraft.prompt } : selection); if (same) return; setSelectionIntent("actions"); setSelectionLinkError(null); const diagram = isMermaidDiagramPassage(selection.quote); const whole = !diagram && Boolean(selection.wholeDocument); wholeSelectionRef.current = whole;
+        setSelectionResponseDestination(diagram || whole ? "inline" : defaultSelectionDestination(conversation.document ? getEditableDocument(conversation).blocks : [], selection)); setSelectionReplaceText(diagram || whole);
+        // Phones keep their selection bar: the keyboard only rises for a tap, and the composer would cover the selection handles.
+        if (whole && !mobileKeyboard.mobile) askAboutWholeDocument(); }}
       onCaretMenu={(menu) => { setSelectionDraft(null); setCaretMenu(menu); }}
       onVisibleOutlineChange={handleVisibleOutlineChange}
       onClearSelection={() => { if (!isReselectingSelection()) setSelectionDraft((current) => current?.conversationId === conversation.id ? null : current); }}
@@ -8644,6 +8664,13 @@ function WorkspaceAppContent({
                     autoFocus
                     id="branch-prompt"
                     inputMode="text"
+                    // The prompt takes focus as Ask AI opens, so ⌘C with nothing selected in it still copies the passage.
+                    onKeyDown={(event) => {
+                      const input = event.currentTarget;
+                      if ((event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === "c" && input.selectionStart === input.selectionEnd) {
+                        event.preventDefault(); void copySelection(selectionDraft.quote);
+                      }
+                    }}
                     onChange={(event) =>
                       setSelectionDraft((current) =>
                         current

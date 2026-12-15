@@ -199,6 +199,8 @@ export interface SelectionDraft {
   sourceContent?: string;
   /** Lines after sourceBlockId that the passage continues into; they join it before the passage is saved. */
   joinBlockIds?: string[];
+  /** All of the document's text is selected, as Select All leaves it; Ask AI opens on its own to replace it. */
+  wholeDocument?: boolean;
 }
 
 export interface ConnectionLine {

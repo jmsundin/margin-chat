@@ -44,6 +44,7 @@ import type { AgentProgress } from "../lib/useChatStreams";
 import { MobileComposerViewport, useMobileKeyboard } from "./MobileKeyboard";
 import { defaultSelectionDestination } from "../lib/selectionDestination";
 import { askAIQuickAction, askAIQuickActions, relatedNotesQuery, type AskAIQuickAction } from "../lib/askAIQuickActions";
+import { isWholeDocumentSelection } from "../lib/selectionDestination";
 import "./DocumentPanel.css";
 
 type DocumentValue = NonNullable<Conversation["document"]>;
@@ -806,7 +807,8 @@ export default function DocumentPanel(props: DocumentPanelProps) {
           if (!selection) { props.onClearSelection?.(); return; }
           // A passage across lines is read in those lines joined as one block.
           const blocks = selection.joinBlockIds ? joinDocumentBlocks(document.blocks, selection.sourceBlockId, selection.joinBlockIds) : document.blocks;
-          props.onSelection({ ...selection, prompt: "", sourceKind: "message", sourceContent: blocks?.find((block) => block.id === selection.sourceBlockId)?.content });
+          props.onSelection({ ...selection, prompt: "", sourceKind: "message", sourceContent: blocks?.find((block) => block.id === selection.sourceBlockId)?.content,
+            ...(isWholeDocumentSelection(document.blocks, selection) ? { wholeDocument: true } : {}) });
         }}
         renderBlockPreview={(block)=><MarkdownMessage anchors={[]} codeCells content={block.content} conversationId={conversation.id} messageId={block.sourceMessageId ?? `document:${block.id}`} notes={[]} onOpenBranch={props.onOpenBranch} pendingSelection={null} registerAnchorRef={props.registerAnchorRef} registerNoteAnchorRef={()=>{}} enableMermaidRendering obsidian theme={props.theme}/>}
         renderAfterBlock={(block) => <>
