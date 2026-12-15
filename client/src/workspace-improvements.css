@@ -176,6 +176,7 @@ html.is-page-zoom-locked body { touch-action: pan-x pan-y; }
 /* A note open in the margin reaches past the page's right edge (and, when the margin widens for it, past the
    page/margin line). Neither edge may draw its line across the note or catch clicks meant for it, so both rest
    while a note is open; closing the note brings them back. */
-.conversation-tree-expanded:has(> .document-panel .document-margin-mark-note) > :is(.panel-resize-handle:not(.is-left-edge), .panel-margin-divider) { display: none; }
+.conversation-tree-expanded:has(> .document-panel .document-margin-mark-note:not(.is-shown)) > .panel-resize-handle:not(.is-left-edge),
+.conversation-tree-expanded:has(> .document-panel .document-margin-mark-note) > .panel-margin-divider { display: none; }
 .app-shell.is-document-maximized .conversation-tree-expanded.is-maximized-document > .panel-margin-divider,
 .conversation-tree-expanded:has(> .document-panel.is-roadmap) > .panel-margin-divider { display: none; }
