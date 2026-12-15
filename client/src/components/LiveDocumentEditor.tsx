@@ -292,6 +292,8 @@ function buildBlockDecorations(state: EditorState, host: WidgetHost) {
       const classes = ["live-document-block"];
       if (meta?.streaming) classes.push("is-streaming");
       if (live.placeholder?.id === block.id) classes.push("cm-lp-placeholder");
+      // The empty line kept at the end for writing next; margin notes show it only while the caret is on it.
+      if (index > 0 && !next && block.to === block.from && !editing(block)) classes.push("is-resting-end");
       ranges.push(Decoration.line({ class: classes.join(" "), attributes: { ...attributes, ...(live.placeholder?.id === block.id ? { "data-placeholder": live.placeholder.text } : {}) } }).range(block.from));
       if (meta?.streaming) for (let line = doc.lineAt(block.from); line.to < end && line.number < doc.lines;) {
         line = doc.line(line.number + 1);
