@@ -56,3 +56,17 @@
 .note-chat-open-button { display: inline-flex; align-items: center; min-height: 30px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px;
   background: transparent; color: var(--muted); font: inherit; font-size: .8rem; white-space: nowrap; cursor: pointer; }
 .note-chat-open-button:hover, .note-chat-open-button[aria-expanded="true"] { background: var(--button-active-surface); color: var(--ink); }
+/* Summarize into a side doc: the first starter, an action rather than a question, so it gets the side doc icon instead of the arrow. */
+.note-chat-try-next button.note-chat-summarize { display: flex; align-items: center; gap: 8px; font-weight: 600;
+  background: color-mix(in srgb, #0b8f70 10%, transparent); }
+.note-chat-try-next button.note-chat-summarize::before { content: none; }
+.note-chat-try-next button.note-chat-summarize:hover, .note-chat-try-next button.note-chat-summarize:focus-visible { background: color-mix(in srgb, #0b8f70 18%, transparent); }
+.note-chat-try-next button.note-chat-summarize:disabled { opacity: .5; cursor: default; }
+.note-chat-summarize svg { color: #0b8f70; flex: none; }
+:root[data-theme="dark"] .note-chat-summarize svg { color: #5fd6b4; }
+.note-chat-answer-actions { display: flex; gap: 6px; margin-top: 8px; }
+.note-chat-answer-action { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 999px; padding: 3px 10px;
+  background: transparent; color: var(--muted); font: inherit; font-size: .78rem; cursor: pointer; }
+.note-chat-answer-action:hover, .note-chat-answer-action:focus-visible { color: var(--ink); background: var(--button-active-surface, rgba(0, 0, 0, .04)); }
+.note-chat-answer-action.is-saved { color: #0b8f70; border-color: color-mix(in srgb, #0b8f70 40%, var(--line)); }
+:root[data-theme="dark"] .note-chat-answer-action.is-saved { color: #5fd6b4; }

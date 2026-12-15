@@ -595,6 +595,8 @@ const server = createServer(async (request, response) => {
               ? "Here is the updated diagram:\n\n```mermaid\nflowchart TD\n  A[Pack] --> S[Pack snacks]\n  S --> B{Rain?}\n  B -->|yes| C[Museum]\n  B -->|no| D[Beach]\n```\n\nI added a snack step."
               : asked.includes("Ask me one short question that tests this passage")
                 ? "What human evidence shows a weekly dose avoids the immune effects, rather than mouse data?"
+              : asked.includes("Summarize this document as a page I can keep")
+                ? "This page argues that rapamycin \"extends lifespan in mice\" by blocking mTOR, and asks whether a weekly dose is safe for people.\n\n- **Mice live longer** on rapamycin, even when started late.\n- **mTOR is the lever:** blocking it slows cell growth and turns up autophagy.\n- **Dose is the risk:** the mouse benefit came at levels that suppress the immune system.\n\n**Open questions:** no human trial yet shows a weekly dose avoids the immune effects."
               : asked.includes("Answer the user's question about this note")
                 ? "The note's main claim is that rapamycin \"extends lifespan in mice\" by blocking mTOR. The weak link is the step to people: \"a weekly dose should be safe\" rests on the mouse data alone.\n\n### Try next\n\n- What human trials have tested weekly dosing?\n- Which immune side effects matter most at that dose?\n- Add a line on what result would change your mind."
               : asked.includes("Write up to") && asked.includes("flashcards")
