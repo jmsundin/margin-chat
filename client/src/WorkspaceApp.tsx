@@ -242,7 +242,8 @@ import { loadVaultFileContext, nearestVaultFile } from "./lib/vaultFileContext";
 import { useChatStreams } from "./lib/useChatStreams";
 import { addAIChildNodes, type AIChildNodeProposal } from "./lib/aiChildNodes";
 import { pdfNavigationFor, requestPdfPage } from "./lib/pdfNavigation";
-import { pdfContentsDraftGoal, pdfOutlineRoadmapProposal, pdfRoadmapTitle, type PdfRoadmapSource } from "./lib/pdfRoadmap";
+import { pdfContentsDraftGoal, pdfOutlineRoadmapProposal, pdfRoadmapTitle, pdfStepPages, type PdfRoadmapSource } from "./lib/pdfRoadmap";
+import BookPages from "./components/BookPages";
 import { applyTextEdit, canUndoProposal, undoEditArguments, withProposalUpdate } from "./lib/agentProposals";
 import { addImportedWebDocuments } from "./lib/webImportDocuments";
 import { fetchImportImage, importedImageSources, saveImportedImages, type ImportedImageSource } from "./lib/webImportImages";
@@ -6718,6 +6719,20 @@ function WorkspaceAppContent({
     return null;
   }
 
+  /** A roadmap step made from a PDF shows the pages it covers, with the notes on them, under its text. */
+  function renderBookPages(conversation: Conversation) {
+    if (conversation.vaultFile || !conversation.document) return null;
+    const blocks = getEditableDocument(conversation).blocks;
+    const step = pdfStepPages(blocks.slice(0, 3).map((block) => block.content).join("\n"));
+    if (!step) return null;
+    const pdfId = createDocumentLinkResolver(state.conversations)(step.target);
+    const pdf = pdfId ? state.conversations[pdfId] : null;
+    if (!pdf?.vaultFile || pdf.vaultFile.kind !== "pdf") return null;
+    return <BookPages key={`${pdf.id}:${step.first}`} pdf={pdf} first={step.first} lastLabel={step.lastLabel} anchors={documentAnchorLinks(pdf.id)}
+      onOpenPdf={() => handleOpenWikiLink(conversation.id, { id: pdf.id, title: pdf.title, page: step.first })}
+      onOpenBranch={(id) => handleOpenDocumentReference(conversation.id, id)} />;
+  }
+
   /** The roadmap already made from a PDF's contents: a roadmap under the PDF with the name one gets. */
   function pdfRoadmapOf(conversations: AppState["conversations"], pdfId: string): string | null {
     const pdf = conversations[pdfId];
@@ -7731,6 +7746,7 @@ function WorkspaceAppContent({
       linkSuggestions={(query) => wikiLinkSuggestions({ conversations: state.conversations, cloudDocuments: vault.cloudDocuments, currentId: conversation.id }, query)}
       resolveWikiLink={(target) => resolveWikiLinkDocument(target, state.conversations, vault.cloudDocuments)}
       onOpenWikiLink={(document) => handleOpenWikiLink(conversation.id, document)}
+      bookPages={renderBookPages(conversation)}
       pdfRoadmap={conversation.vaultFile?.kind === "pdf" ? { exists: Boolean(pdfRoadmapOf(state.conversations, conversation.id)),
         onMake: (source) => handleMakePdfRoadmap(conversation.id, source), onReadContents: (prompt) => readPdfContentsWithAI(conversation.id, prompt) } : undefined}
       isActive={conversation.id === activeConversation.id} isSubmitting={Boolean(pendingConversationIds[conversation.id])}

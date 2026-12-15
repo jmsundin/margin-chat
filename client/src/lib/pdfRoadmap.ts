@@ -145,3 +145,14 @@ export function pdfContentsDraftGoal(pdfTitle: string, firstPages: string[]) {
   return `the PDF "${pdfTitle}", one stage per part or chapter of its table of contents and one step per section, in the book's own order and words.${text
     ? ` Its first pages, which hold its table of contents, read:\n\n${text}` : ""}`;
 }
+
+/**
+ * The pages a roadmap step made from a PDF covers, from its "Read [[Book.pdf#page=N|pages a–b]]"
+ * line: the PDF it names, the PDF page it starts on and the printed number of its last page.
+ */
+export function pdfStepPages(text: string): { target: string; first: number; lastLabel?: string } | null {
+  const match = /\bRead \[\[([^\]|#]+?\.pdf)#page=(\d+)\|pages? ([^\]–|]+?)(?:–([^\]|]+?))?\]\]/iu.exec(text);
+  if (!match) return null;
+  const first = Number(match[2]);
+  return first > 0 ? { target: match[1], first, lastLabel: (match[4] ?? match[3]).trim() } : null;
+}
