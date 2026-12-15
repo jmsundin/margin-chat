@@ -1419,7 +1419,8 @@ function WorkspaceAppContent({
   const marginNoteHost = isCompactDocument(activeConversation) && activeConversation.parentId && !visibleDocumentIds.has(activeConversation.id)
     && visibleDocumentIds.has(activeConversation.parentId) ? state.conversations[activeConversation.parentId] ?? null : null;
   const headerConversation = marginNoteHost ?? activeConversation;
-  // A new document you leave without writing in is removed a few minutes later, unless you come back to it.
+  // A new document you leave without writing in is removed as soon as you open another (side documents and
+  // notes a few minutes later), unless it is still on screen, e.g. opened beside, or you come back to it.
   const cleanupStartedAtRef = useRef(Date.now());
   const leftEmptyDocumentsRef = useRef<LeftEmptyDocuments | null>(null);
   const previousActiveDocumentIdRef = useRef(activeConversation.id);
@@ -1428,7 +1429,8 @@ function WorkspaceAppContent({
   const draftsRef = useRef(drafts);
   draftsRef.current = drafts;
   const deleteEmptyDocumentRef = useRef<(id: string) => void>(() => undefined);
-  deleteEmptyDocumentRef.current = handleDeleteThread;
+  deleteEmptyDocumentRef.current = (id) => handleDeleteThread(id, { quiet: true });
+  const sweepEmptyDocumentsRef = useRef<() => void>(() => undefined);
   useEffect(() => {
     const previousId = previousActiveDocumentIdRef.current;
     previousActiveDocumentIdRef.current = activeConversation.id;
@@ -1440,6 +1442,7 @@ function WorkspaceAppContent({
     if (next === left) return;
     leftEmptyDocumentsRef.current = next;
     writeLeftEmptyDocuments(next);
+    sweepEmptyDocumentsRef.current();
   }, [activeConversation.id]);
   useEffect(() => {
     if (!vault.ready) return;
@@ -1453,9 +1456,10 @@ function WorkspaceAppContent({
       writeLeftEmptyDocuments(next);
       for (const id of remove) deleteEmptyDocumentRef.current(id);
     };
+    sweepEmptyDocumentsRef.current = sweep;
     sweep();
     const timer = window.setInterval(sweep, EMPTY_DOCUMENT_CLEANUP_CHECK_MS);
-    return () => window.clearInterval(timer);
+    return () => { window.clearInterval(timer); sweepEmptyDocumentsRef.current = () => undefined; };
   }, [vault.ready]);
   const maximizedDocument = !isTileView && !isGraphView && maximizedDocumentId && visibleDocumentIds.has(maximizedDocumentId)
     ? state.conversations[maximizedDocumentId] : undefined;
@@ -6992,7 +6996,7 @@ function WorkspaceAppContent({
     });
   }
 
-  function handleDeleteThread(conversationId: string) {
+  function handleDeleteThread(conversationId: string, { quiet = false }: { quiet?: boolean } = {}) {
     const rootConversation = state.conversations[conversationId];
 
     if (!rootConversation) {
@@ -7084,7 +7088,8 @@ function WorkspaceAppContent({
 
     // Delete at once, with Undo; Settings → Vault → Recently deleted keeps the files for longer.
     const before = currentStateRef.current;
-    setDeletedNotice({ id: conversationId, title: rootConversation.title || "Untitled document", before });
+    // An empty new document cleared away on leaving goes quietly, as in Apple Notes.
+    if (!quiet) setDeletedNotice({ id: conversationId, title: rootConversation.title || "Untitled document", before });
     startTransition(() => {
       setState((current) => deleteThread(current, conversationId, replacementConversation));
     });
