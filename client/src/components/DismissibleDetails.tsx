@@ -27,9 +27,16 @@ export function keepPanelOnScreen(details: HTMLDetailsElement, viewportWidth?: n
     if (shift) panel.style.translate = `${Math.round(shift)}px 0`;
     // A menu inside a short pane that clips (the map above a document on a phone) would lose its last rows:
     // it scrolls inside the room it has instead.
-    const room = roomBelow(panel, view) - box.top;
-    if (box.bottom > box.top + room && room >= 120) { panel.style.maxHeight = `${Math.floor(room)}px`; panel.style.overflowY = "auto"; }
+    fitPanelHeight(panel, box);
   }
+}
+
+/** Caps a floating panel's height to the room above the screen's bottom or the parent that clips it, so it scrolls instead of losing its last rows. */
+export function fitPanelHeight(panel: HTMLElement, box = panel.getBoundingClientRect()) {
+  const view = panel.ownerDocument.defaultView;
+  if (!view || !box.height) return;
+  const room = roomBelow(panel, view) - box.top;
+  if (box.bottom > box.top + room && room >= 120) { panel.style.maxHeight = `${Math.floor(room)}px`; panel.style.overflowY = "auto"; }
 }
 
 /** The lowest point a panel can reach before the screen or a parent that clips it cuts it off. */
