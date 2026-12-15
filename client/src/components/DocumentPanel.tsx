@@ -60,6 +60,8 @@ export interface DocumentPanelProps {
   onOpenWikiLink?: RichDocumentEditorProps["onOpenWikiLink"];
   /** A PDF's Contents tab offers to make a roadmap from its contents. */
   pdfRoadmap?: VaultFileViewerProps["pdfRoadmap"];
+  /** A roadmap step made from a PDF: the book's pages it covers and the notes on them, under its own text. */
+  bookPages?: ReactNode;
   isActive: boolean;
   isSubmitting: boolean;
   aiControls: ReactNode;
@@ -817,6 +819,7 @@ export default function DocumentPanel(props: DocumentPanelProps) {
           {agentFollowUps.get(block.id)}
           {!mobileKeyboard.mobile && invocation?.blockId === block.id ? renderAIComposer() : null}
         </>}/> : <RichDocumentPlaceholder blocks={editorBlocks} />}
+      {props.bookPages}
       {props.isSubmitting && props.hideAgentStatus ? null : props.isSubmitting && (props.agentProgress || (props.agentMode?.enabled && props.agentMode.available))
         ? <div className="document-writing-status is-agent" role="status">
           <div className="document-agent-status-head"><strong>Agent is working</strong><button type="button" onClick={props.onStop}>Stop</button></div>

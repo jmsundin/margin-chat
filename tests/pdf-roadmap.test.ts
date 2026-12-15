@@ -102,3 +102,20 @@ describe("applying the roadmap", () => {
     expect(titles).toEqual(["1.1", "1.2", "Ch 2"]);
   });
 });
+
+describe("a PDF roadmap step's pages", () => {
+  test("are read from its Read line, as the page and the printed number of the last page", async () => {
+    const { pdfStepPages } = await import("../client/src/lib/pdfRoadmap");
+    expect(pdfStepPages("Read [[C Book.pdf#page=27|pages 13–14]] of C Book.pdf.")).toEqual({ target: "C Book.pdf", first: 27, lastLabel: "14" });
+    expect(pdfStepPages("Read [[C Book.pdf#page=9|page ix]] of C Book.pdf.")).toEqual({ target: "C Book.pdf", first: 9, lastLabel: "ix" });
+    expect(pdfStepPages("See [[Notes]]")).toBeNull();
+  });
+  test("cover the pages up to the labelled last one, at most 40", async () => {
+    const { pdfPageSpan } = await import("../client/src/components/VaultFileViewer");
+    expect(pdfPageSpan({ first: 27, lastLabel: "14" }, null, 100)).toEqual({ first: 27, last: 27 });
+    expect(pdfPageSpan({ first: 27, lastLabel: "28" }, null, 100)).toEqual({ first: 27, last: 28 });
+    const labels = Array.from({ length: 100 }, (_, index) => index < 14 ? "" : String(index - 13));
+    expect(pdfPageSpan({ first: 27, lastLabel: "14" }, labels, 100)).toEqual({ first: 27, last: 28 });
+    expect(pdfPageSpan({ first: 5, lastLabel: "90" }, null, 100)).toEqual({ first: 5, last: 44 });
+  });
+});

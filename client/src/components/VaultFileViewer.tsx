@@ -49,12 +49,30 @@ export interface VaultFileViewerProps {
   /** Escape pressed inside an HTML page, which the page didn't use itself. */
   onHtmlEscape?: () => void;
   /** A PDF's Contents tab offers a roadmap made from its contents; `exists` when one was made already. */
+  /**
+   * Show only these pages of a PDF, as a roadmap step does for the pages it covers: from `first`
+   * to the page printed as `lastLabel` (or numbered so, when the PDF has no labels of its own).
+   */
+  pages?: { first: number; lastLabel?: string; onShown?: (span: { first: number; last: number }) => void };
   pdfRoadmap?: {
     exists: boolean;
     onMake: (source: PdfRoadmapSource) => void;
     /** Asks AI to write out a printed table of contents the app couldn't read line by line; null when AI can't be asked. */
     onReadContents?: (prompt: string) => Promise<string | null>;
   };
+}
+
+/** The PDF pages a span covers: up to the page labelled (or numbered) as its last, at most 40 pages. */
+export function pdfPageSpan(pages: { first: number; lastLabel?: string }, labels: string[] | null, pageCount: number) {
+  const first = Math.min(Math.max(1, pages.first), pageCount);
+  let last = first;
+  const wanted = pages.lastLabel?.trim().toLowerCase();
+  if (wanted) {
+    const labelled = labels ? labels.findIndex((label, index) => index + 1 >= first && label.toLowerCase() === wanted) : -1;
+    if (labelled >= 0) last = labelled + 1;
+    else if (/^\d+$/u.test(wanted) && Number(wanted) >= first) last = Number(wanted);
+  }
+  return { first, last: Math.min(last, first + 39, pageCount) };
 }
 
 const flatCount = (entries: PdfOutlineEntry[]): number => entries.reduce((sum, entry) => sum + 1 + flatCount(entry.items), 0);
@@ -363,6 +381,8 @@ function PdfView(props: VaultFileViewerProps & { blob: Blob }) {
   const conversationId = props.conversation.id;
   useEffect(() => {
     if (!pdf) return;
+    // A few pages shown inside another document leave the PDF's own navigation alone.
+    if (props.pages) return;
     return publishPdfNavigation(conversationId, { outline, labels, currentPage, pageCount: pdf.numPages, jump: (page, top) => jumpRef.current(page, top, { fromPanel: false }) });
   }, [conversationId, pdf, outline, labels, currentPage]);
 
@@ -373,6 +393,7 @@ function PdfView(props: VaultFileViewerProps & { blob: Blob }) {
   const pagesReady = Boolean(pdf && shownScale);
   useEffect(() => {
     if (!pagesReady) return;
+    if (props.pages) return;
     const page = takePendingPdfPage(conversationId);
     if (page === null) return;
     const frame = requestAnimationFrame(() => jumpRef.current(Math.min(page, pdf!.numPages), null, { fromPanel: false }));
@@ -529,6 +550,17 @@ function PdfView(props: VaultFileViewerProps & { blob: Blob }) {
       ? current.map((item, index) => index === page - 1 ? size : item) : current);
   }
 
+  // A span of pages tells the page around it which ones it shows, once the PDF's labels are known.
+  const spanFirst = props.pages?.first;
+  const spanLast = props.pages?.lastLabel;
+  const onShown = props.pages?.onShown;
+  useEffect(() => {
+    if (!pdf || spanFirst === undefined) return;
+    onShown?.(pdfPageSpan({ first: spanFirst, lastLabel: spanLast }, labels, pdf.numPages));
+    // onShown is the page's state setter; a new function each render doesn't change the span.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pdf, labels, spanFirst, spanLast]);
+
   const anchorsByPage = useMemo(() => {
     const byPage = new Map<number, MessageAnchorLink[]>();
     for (const anchor of props.anchors) {
@@ -539,6 +571,15 @@ function PdfView(props: VaultFileViewerProps & { blob: Blob }) {
   }, [props.anchors]);
 
   if (error) return <div className="vault-file-status" role="alert">{error}</div>;
+  const shown = props.pages && pdf ? pdfPageSpan(props.pages, labels, pdf.numPages) : null;
+  if (shown) return <section className="vault-file-viewer vault-file-pdf is-page-span" ref={viewerRef} aria-label={`Pages of ${props.file.path}`}>
+    <div className="vault-file-frame" ref={frameRef}>
+      {shownScale ? sizes.slice(shown.first - 1, shown.last).map((size, index) => <PdfPage key={shown.first + index} pdf={pdf!} number={shown.first + index} size={size} scale={shownScale}
+        conversationId={props.conversation.id} anchors={anchorsByPage.get(shown.first + index) ?? []} onMeasured={measured}
+        onSelection={props.onSelection} onClearSelection={props.onClearSelection} onOpenBranch={props.onOpenBranch} />)
+        : <div className="vault-file-status" role="status">Opening {vaultFileTitle(props.file.path)}…</div>}
+    </div>
+  </section>;
   return <section className={`vault-file-viewer vault-file-pdf${sidebar.open && pdf ? " has-sidebar" : ""}${overlay ? " is-narrow" : ""}`}
     ref={viewerRef} aria-label={`PDF: ${props.file.path}`}
     style={viewportHeight ? { ["--vault-pdf-sidebar-height" as string]: `${viewportHeight}px` } : undefined}>
