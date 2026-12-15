@@ -32,3 +32,32 @@ export function defaultSelectionDestination(
   const totalWords = blocks.reduce((sum, block) => sum + countWords(block.content), 0);
   return totalWords - countWords(selection.quote) <= SIDE_DOCUMENT_MIN_OTHER_WORDS ? "inline" : "side";
 }
+
+/** Text with every run of whitespace made one space, for comparing passages however their lines were joined. */
+function squash(text: string): string {
+  return text.replace(/\s+/g, " ").trim();
+}
+
+/**
+ * Whether the selection holds all of the document's text, as Select All
+ * leaves it. Ask AI then opens on its own with "Replace selection" checked,
+ * since the likely ask is to rewrite the whole thing.
+ */
+export function isWholeDocumentSelection(
+  blocks: ReadonlyArray<Pick<DocumentBlock, "id" | "content">>,
+  selection: { sourceBlockId?: string; joinBlockIds?: string[]; quote: string },
+): boolean {
+  if (!selection.sourceBlockId) return false;
+  const filled = blocks.filter((block) => block.content.trim());
+  if (!filled.length) return false;
+  const selectedIds = new Set([selection.sourceBlockId, ...(selection.joinBlockIds ?? [])]);
+  if (!filled.every((block) => selectedIds.has(block.id))) return false;
+  const quote = squash(selection.quote);
+  const text = squash(filled.map((block) => block.content).join("\n\n"));
+  const at = quote ? text.indexOf(quote) : -1;
+  // A drag from the margin starts after a heading's hidden "# " and can stop before closing marks such as "]]" or "**".
+  return at >= 0 && OPENING_MARKS.test(text.slice(0, at)) && CLOSING_MARKS.test(text.slice(at + quote.length));
+}
+
+const OPENING_MARKS = /^(?:#{1,6} ?|[-*+>] ?|\d+[.)] ?)?[*_~=[`]*$/;
+const CLOSING_MARKS = /^[*_~=\]`)]*$/;
