@@ -58,6 +58,7 @@ import { interfaceSettingsLoaded, onInterfaceSettingsLoaded, onSyncedSettingChan
 import { parseDocumentFlashcards } from "./lib/flashcards";
 import ServicePickerModal from "./components/ServicePickerModal";
 import DocumentPanel from "./components/DocumentPanel";
+import FullScreenMarginDivider from "./components/FullScreenMarginDivider";
 import VersionHistoryPanel from "./components/VersionHistoryPanel";
 import { resolveWikiLinkDocument, wikiLinkSuggestions, type WikiLinkDocument } from "./lib/wikiLinkSuggestions";
 import MarginDocumentFrame, { getMarginDocumentSize, type MarginDocumentSize } from "./components/MarginDocumentFrame";
@@ -87,6 +88,7 @@ import type { MapSpotlight } from "./lib/mapSpotlight";
 import VaultAnswerPanel, { type VaultAnswerState } from "./components/VaultAnswerPanel";
 import AskScopeSwitch from "./components/AskScopeSwitch";
 import { askScopeToOpen, readAskScope, writeAskScope, type AskScope } from "./lib/askScope";
+import { clampFullScreenMargin, FULL_SCREEN_MARGIN_SETTING, readFullScreenMarginWidth, writeFullScreenMarginWidth } from "./lib/fullScreenMargin";
 import { changedAnswerSources, createVaultAnswerDocument, findSavedAnswer, isVaultAnswer, markCitedPassages, updateVaultAnswerDocument, vaultAnswerMessages, vaultAnswerSettings } from "./lib/vaultAnswer";
 import { answerSideDocContent, buildNoteChatMessage, buildPlayChatMessage, findNoteChat, SUMMARY_SIDE_DOC_PROMPT, summarySideDocTitle } from "./lib/noteChat";
 import { momentNoteContent, readHtmlScreen, screenExcerpt } from "./lib/htmlScreens";
@@ -2075,6 +2077,14 @@ function WorkspaceAppContent({
   vaultAnswerRef.current = vaultAnswer;
   const closeVaultAnswerRef = useRef<() => void>(() => undefined);
   const [askScope, setAskScope] = useState<AskScope>(readAskScope);
+  // The margin's width beside a full screen document, set by dragging its edge; null: as wide as its notes.
+  const [fullScreenMarginWidth, setFullScreenMarginWidth] = useState<number | null>(readFullScreenMarginWidth);
+  useEffect(() => {
+    // Another tab, or the account's settings arriving, changed it.
+    const onStorage = (event: StorageEvent) => { if (event.key === FULL_SCREEN_MARGIN_SETTING) setFullScreenMarginWidth(readFullScreenMarginWidth()); };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, []);
   const [mapSpotlight, setMapSpotlight] = useState<MapSpotlight | null>(null);
   /** Show on Map: lights these documents on the Map, brightest the strongest match. */
   const showOnMap = (label: string, scores: Record<string, number>) => {
@@ -7693,6 +7703,7 @@ function WorkspaceAppContent({
   /** A document's panel. `embedded`: opened beside a roadmap, so the page's own window controls stay with the roadmap. */
   function renderConversationChatPanel(conversation: Conversation, view: "chat" | "graph" = "chat", dock?: GraphDockControls, embedded = false, inMargin = false) {
     const maximized = !embedded && view === "chat" && maximizedDocument?.id === conversation.id;
+    const fullScreenMargin = maximized ? getFullScreenMarginWidth(conversation) : null;
     const dockHeader = !embedded && view === "chat" && !maximized && pinnedDocumentIds.includes(conversation.id);
     // On phones the workspace header names the document and holds its menu, which can minimize and close it.
     const bareHeader = !embedded && view === "chat" && isMobileViewport;
@@ -7727,7 +7738,9 @@ function WorkspaceAppContent({
       claimHighlights={view === "chat" ? getClaimHighlights(conversation) : undefined}
       onOpenClaim={(claimId) => setClaimsView({ id: conversation.id, focus: claimId })}
       onFindRelated={(query) => { setSearchQuery(query); handleOpenSearch(); }}
-      marginNotes={(mode === "board" || mode === "code") && view === "chat" ? [] : getMarginItems(conversation, view)} marginWidth={marginMarks ? marksWidth : getMarginColumnWidth(conversation) + DOCUMENT_MARGIN_GUTTER + 10}
+      marginNotes={(mode === "board" || mode === "code") && view === "chat" ? [] : getMarginItems(conversation, view)} marginWidth={fullScreenMargin ?? (marginMarks ? marksWidth : getMarginColumnWidth(conversation) + DOCUMENT_MARGIN_GUTTER + 10)}
+      marginDivider={fullScreenMargin !== null ? <FullScreenMarginDivider width={fullScreenMargin} onResize={setFullScreenMarginWidth}
+        onCommit={(width) => { setFullScreenMarginWidth(width); writeFullScreenMarginWidth(width); }} /> : undefined}
       marginMarks={marginMarks} marginNoteWidth={Math.min(320, Math.max(220, getMarginColumnWidth(conversation)))}
       activeMarginNoteId={activeConversation.id}
       pageMode={modes && (mode === "write" || mode === "read" || mode === "code") ? mode === "code" ? "write" : mode : undefined}
@@ -7911,6 +7924,16 @@ function WorkspaceAppContent({
   function showsMarginInPanel(conversation: Conversation, view: "chat" | "graph" = "chat") {
     return view === "chat" && (!isMobileViewport || marginMarks) && !isCompactDocument(conversation)
       && !closedMarginNotes[conversation.id] && (getMarginDocuments(conversation).length > 0 || getClaimMarginItems(conversation).length > 0);
+  }
+  /**
+   * Full screen: how wide the margin beside the page is. Its edge sets it (one width for every full screen
+   * document); unset, it is as wide as its notes. Phones leave the margin out of full screen.
+   */
+  function getFullScreenMarginWidth(conversation: Conversation): number | null {
+    if (isMobileViewport || !showsMarginInPanel(conversation)) return null;
+    const notesWidth = marginMarks ? Math.min(320, Math.max(220, getMarginColumnWidth(conversation))) + 16
+      : getMarginColumnWidth(conversation) + DOCUMENT_MARGIN_GUTTER + 10;
+    return clampFullScreenMargin(fullScreenMarginWidth ?? notesWidth, window.innerWidth - 24);
   }
   /** Extra frame width the margin adds, so the text column keeps its width. */
   function getDocumentMarginSpace(conversation: Conversation, includePreview = true) {

@@ -53,6 +53,8 @@ interface Props {
   noteWidth?: number;
   /** Marks only: how much wider the margin is while its open note needs the room, so the page can give it up. */
   onWidenChange?: (extra: number) => void;
+  /** Full screen: the margin is exactly `width` wide (its edge resizes it) and its notes fill it, never widening it or moving left of the text. */
+  fixedWidth?: boolean;
 }
 
 /** `left` is the note's x from the margin's left edge; set only for a note moved to the left of the text. */
@@ -72,6 +74,8 @@ export const DOCUMENT_MARKS_WIDTH = 136;
 const PAGE_MIN_WIDTH = 360;
 /** Breathing room kept right of an open note, before the window's edge. */
 const NOTE_RIGHT_SLACK = 8;
+/** Full screen: room left beside a note that fills the margin (the bubble's inset and a little air on the right). */
+const FIXED_NOTE_INSET = 16;
 /**
  * On a phone the margin takes no room: a note on a passage is that passage, underlined, and a tap on it
  * opens the note; a note about the whole page is a tab tucked part-way off the screen's edge showing the
@@ -283,7 +287,7 @@ function useNoteSheet(marks: boolean) {
  * scrolls with the text; notes about the whole document come first, at the top. When notes
  * would overlap, later ones move down and a line keeps them tied to their passage.
  */
-export default function DocumentMargin({ bodyRef, documentId, label, items, width, activeId, onHeightChange, marks = false, noteWidth = 280, onWidenChange }: Props) {
+export default function DocumentMargin({ bodyRef, documentId, label, items, width, activeId, onHeightChange, marks = false, noteWidth = 280, onWidenChange, fixedWidth = false }: Props) {
   const asideRef = useRef<HTMLElement>(null);
   const trackRef = useRef<HTMLDivElement>(null);
   const itemRefs = useRef<Record<string, HTMLElement | null>>({});
@@ -388,7 +392,7 @@ export default function DocumentMargin({ bodyRef, documentId, label, items, widt
     measured.sort((a, b) => (a.anchorTop === null ? -1 : 0) - (b.anchorTop === null ? -1 : 0)
       || (a.anchorTop ?? 0) - (b.anchorTop ?? 0) || a.index - b.index);
     // When the right margin is crowded, a note goes to the left of the text, level with its passage.
-    const column = marks ? null : leftColumn(body, asideRef.current, width);
+    const column = marks || fixedWidth ? null : leftColumn(body, asideRef.current, width);
     let cursor = start, leftCursor = start;
     const next: Record<string, Placement> = {};
     for (const item of measured) {
@@ -420,7 +424,7 @@ export default function DocumentMargin({ bodyRef, documentId, label, items, widt
     setLeft((current) => JSON.stringify(current) === JSON.stringify(column) ? current : column);
     setHeight((current) => current === end ? current : end);
     syncScroll();
-  }, [bodyRef, itemKey, foldedKey, syncScroll, marks, width, openId, allOpen]);
+  }, [bodyRef, itemKey, foldedKey, syncScroll, marks, width, openId, allOpen, fixedWidth]);
 
   const schedule = useCallback(() => {
     window.cancelAnimationFrame(frame.current);
@@ -559,6 +563,8 @@ export default function DocumentMargin({ bodyRef, documentId, label, items, widt
   useLayoutEffect(() => {
     const aside = asideRef.current;
     if (!marks || !widening || sheet || !aside) { widenRef.current = 0; setWidenBy(0); setOpenNoteWidth(wantWidth); return; }
+    // Full screen: the margin's own edge sets its width; the notes fill it.
+    if (fixedWidth) { widenRef.current = 0; setWidenBy(0); setOpenNoteWidth(Math.max(0, width - FIXED_NOTE_INSET)); return; }
     const measure = () => {
       const current = widenRef.current;
       // Room from the margin's left edge to the window (or the next document), as if not widened.
@@ -571,7 +577,7 @@ export default function DocumentMargin({ bodyRef, documentId, label, items, widt
     measure();
     window.addEventListener("resize", measure);
     return () => window.removeEventListener("resize", measure);
-  }, [marks, widening, sheet, wantWidth, width]);
+  }, [marks, widening, sheet, wantWidth, width, fixedWidth]);
   useEffect(() => { onWidenChange?.(widenBy); }, [widenBy]);
   // Shown notes hang past the margin into the room on the right. The document's right resize edge moves out past
   // them (--margin-note-overhang on its frame), so it never sits across a note's words, grabbing clicks meant for them.
@@ -682,7 +688,7 @@ export default function DocumentMargin({ bodyRef, documentId, label, items, widt
     syncScroll();
   }, [activeId, placements]);
 
-  if (marks) return <aside className={`document-margin is-marks${sheet ? " is-phone" : ""}${tabsOut ? " has-tabs-out" : ""}`} ref={asideRef} aria-label={label} data-margin-notes-for={documentId}
+  if (marks) return <aside className={`document-margin is-marks${fixedWidth ? " is-fixed-width" : ""}${sheet ? " is-phone" : ""}${tabsOut ? " has-tabs-out" : ""}`} ref={asideRef} aria-label={label} data-margin-notes-for={documentId}
     style={{ width: width + widenBy, flexBasis: width + widenBy, ...(tabPeek !== null ? { "--tab-peek": `${tabPeek}px` } : {}) } as CSSProperties}
     onPointerDownCapture={() => { pointerInside.current = Date.now(); }}
     onWheel={(event) => {
@@ -743,7 +749,7 @@ export default function DocumentMargin({ bodyRef, documentId, label, items, widt
           {/* All open, the note itself is what the margin lays out (its height keeps the next note below it). */}
           {open && !sheet ? <div className={`document-margin-mark-note is-right${allOpen ? " is-shown" : ""}`} data-margin-note-id={item.id} data-mobile-keyboard-direct
             ref={allOpen ? (element) => { itemRefs.current[item.id] = element; } : undefined}
-            style={{ width: allOpen ? Math.min(openNoteWidth, itemWidth(item)) : openNoteWidth }}
+            style={{ width: allOpen && !fixedWidth ? Math.min(openNoteWidth, itemWidth(item)) : openNoteWidth }}
             onPointerEnter={() => setHoverId(item.id)} onPointerLeave={() => setHoverId((current) => current === item.id ? null : current)}>
             <NoteStackStrips item={item} />
             <NoteHead item={item} />
@@ -755,7 +761,7 @@ export default function DocumentMargin({ bodyRef, documentId, label, items, widt
   </aside>;
 
   const usesLeft = Boolean(left && Object.values(placements).some((placement) => placement.left !== undefined));
-  return <aside className={`document-margin${usesLeft ? " has-left-notes" : ""}`} ref={asideRef} aria-label={label} data-margin-notes-for={documentId}
+  return <aside className={`document-margin${usesLeft ? " has-left-notes" : ""}${fixedWidth ? " is-fixed-width" : ""}`} ref={asideRef} aria-label={label} data-margin-notes-for={documentId}
     style={{ width, flexBasis: width }}
     onPointerDownCapture={() => { pointerInside.current = Date.now(); }}
     onWheel={(event) => {

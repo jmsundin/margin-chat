@@ -403,3 +403,19 @@
 @media (pointer: coarse) { :is(.document-margin, .note-sheet, .document-margin-notes) .note-child-toggle { width: 28px; height: 28px; top: calc(var(--note-dot-y) - 14px); left: calc(-1 * var(--note-indent) - 8px); } }
 @media (pointer: coarse) { :is(.document-margin, .note-sheet, .document-margin-notes) .note-child.is-folded > .note-child-toggle { top: -3px; } }
 @media (pointer: coarse) { :is(.document-margin, .note-sheet) .note-stack-strip { padding: 8px 12px; font-size: 12.5px; } }
+
+/* Full screen: the margin is as wide as its edge sets, and its notes fill it. */
+.document-margin.is-fixed-width:not(.is-marks) .document-margin-item { left: 10px; }
+.document-margin.is-fixed-width .margin-document-frame { width: 100% !important; max-width: none; }
+/* The edge between a full screen page (or PDF) and its margin: a faint line, green while pointed at or dragged. */
+.full-screen-margin-divider {
+  position: absolute; top: 0; bottom: 0; width: 14px; z-index: 11;
+  cursor: col-resize; touch-action: none; user-select: none;
+}
+.full-screen-margin-divider::before, .full-screen-margin-divider::after { content: ""; position: absolute; top: 0; bottom: 0; left: 6px; border-radius: 1px; }
+.full-screen-margin-divider::before { width: 1px; background: var(--line); opacity: .7; }
+.full-screen-margin-divider::after { width: 2px; background: var(--accent); opacity: 0; transition: opacity 150ms ease; }
+.full-screen-margin-divider:hover::after { opacity: .55; }
+.full-screen-margin-divider:focus-visible { outline: none; }
+.full-screen-margin-divider:focus-visible::after, .full-screen-margin-divider.is-dragging::after { opacity: 1; }
+@media (max-width: 900px) { .full-screen-margin-divider { display: none; } }
