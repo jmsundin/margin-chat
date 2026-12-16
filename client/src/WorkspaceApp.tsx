@@ -7978,9 +7978,37 @@ function WorkspaceAppContent({
           {folded ? <button type="button" className="note-child-folded" onClick={() => toggleNoteFold(child.id)} tabIndex={-1} aria-hidden="true">
             <span className="note-child-folded-text">{label}</span>{below ? <span className="note-child-count">{below} more</span> : null}
           </button> : renderMarginFamily(child, view, true)}
+          {!folded && !pending && awaitsReply(child) && activeConversation.id !== child.id
+            ? <button type="button" className="note-child-reply" onClick={(event) => replyToNote(event.currentTarget, child.id)}
+              aria-label={`Reply to: ${label}`}>Reply…</button> : null}
         </div>;
       })}
     </div>;
+  }
+  /**
+   * A note on a note that ends with the AI's words (its question) waits for an answer: a "Reply…" line under it
+   * puts the caret on a new line at its end, one level in, so Thinks with you asks about the answer one level deeper.
+   */
+  function awaitsReply(note: Conversation) {
+    const last = getEditableDocument(note).blocks.filter((block) => block.content.trim()).at(-1);
+    return Boolean(last) && getDocumentBlockAuthorship(last!, note.messages) === "ai";
+  }
+  function replyToNote(button: HTMLElement, noteId: string) {
+    // The note's own editor is the first in its frame; its notes' editors come after it.
+    const editorElement = button.closest(".note-child")?.querySelector<HTMLElement>(`[data-document-id="${noteId}"] .cm-editor`);
+    if (!editorElement) return;
+    handleFocusVisibleDocument(noteId);
+    // CodeMirror is already loaded whenever one of its editors is on the page.
+    void import("@codemirror/view").then(({ EditorView }) => {
+      const editor = EditorView.findFromDOM(editorElement);
+      if (!editor) return;
+      const { doc } = editor.state;
+      // Its last line is usually the empty one kept for writing next; if not, a new paragraph starts.
+      const blank = !doc.line(doc.lines).text.trim();
+      editor.dispatch(blank ? { selection: { anchor: doc.length }, scrollIntoView: true }
+        : { changes: { from: doc.length, insert: "\n\n" }, selection: { anchor: doc.length + 2 }, scrollIntoView: true, userEvent: "input" });
+      editor.focus();
+    });
   }
   /** How many notes sit under a note, at every depth: what a folded note hides. */
   function countNotesBelow(note: Conversation): number {
