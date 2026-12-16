@@ -95,6 +95,8 @@ export interface DocumentPanelProps {
   /** Opens vault search for this text; the Ask AI box offers it as "Find related notes". */
   onFindRelated?: (query: string) => void;
   marginWidth?: number;
+  /** Full screen: the margin is exactly marginWidth wide and its notes fill it; this edge (FullScreenMarginDivider) resizes it. */
+  marginDivider?: ReactNode;
   /** Marks only: a dot per note beside its passage; the note opens from the dot. */
   marginMarks?: boolean;
   /** How wide a note opens in marks mode. */
@@ -836,8 +838,9 @@ export default function DocumentPanel(props: DocumentPanelProps) {
       {promptFlash ? <div className="document-prompt-flash" key={promptFlash.key} aria-hidden="true" style={{ top: promptFlash.top, height: promptFlash.height }} onAnimationEnd={() => setPromptFlash(null)}/> : null}
       {props.marginNotes?.length && marginHeight ? <div className="document-margin-spacer" aria-hidden="true" style={{ top: marginHeight }}/> : null}
     </div>
+    {props.marginNotes?.length && props.marginDivider ? props.marginDivider : null}
     {props.marginNotes?.length ? <DocumentMargin bodyRef={bodyRef} documentId={conversation.id} items={props.marginNotes}
-      label={`Notes for ${conversation.title || "Untitled document"}`} width={marginWidth}
+      label={`Notes for ${conversation.title || "Untitled document"}`} width={marginWidth} fixedWidth={Boolean(props.marginDivider)}
       activeId={props.activeMarginNoteId} onHeightChange={setMarginHeight}
       marks={props.marginMarks} noteWidth={props.marginNoteWidth} onWidenChange={setMarginWiden}/> : null}
     <BackToTopButton scrollRef={bodyRef} active={props.isActive}/>

@@ -31,6 +31,7 @@ export const SYNCED_SETTINGS = [
   "margin-chat:keep-reading-wikipedia",
   "margin-chat:document-menu-usage",
   "margin-chat:ask-scope",
+  "margin-chat:full-screen-margin",
 ] as const;
 export type SyncedSetting = (typeof SYNCED_SETTINGS)[number];
 
