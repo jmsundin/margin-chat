@@ -123,7 +123,7 @@ import { getEditableDocument, getEditableDocumentText, insertDocumentBlock, rema
 import { buildDiagramAIMessage, buildDocumentAIMessage, documentAIInstruction, documentAIInstructionSource, QUESTION_PASSAGE_PROMPT, VISUALIZE_PASSAGE_PROMPT, type DiagramAIRequest, type PageBeside, type DocumentAIRequest } from "./lib/documentAI";
 import { findMermaidFences, hasSelectedDiagramInFocus, isMermaidDiagramPassage, mermaidDiagramReply } from "./lib/mermaidDiagrams";
 import { stepGridReply } from "./lib/stepGrid";
-import { acceptDocumentVersion, undoDocumentInsertion, remapDocumentReplacement } from "./lib/documentVersions";
+import { acceptDocumentVersion, undoDocumentInsertion, remapDocumentReplacement, removeDocumentPrompt } from "./lib/documentVersions";
 import { remapDocumentAnchor } from "./lib/documentAnchors";
 import { collectExpiredEmptyDocuments, EMPTY_DOCUMENT_CLEANUP_CHECK_MS, noteDocumentFocusChange, readLeftEmptyDocuments,
   writeLeftEmptyDocuments, type LeftEmptyDocuments } from "./lib/emptyDocumentCleanup";
@@ -4046,6 +4046,18 @@ function WorkspaceAppContent({
     });
   }
 
+  function handleDeleteDocumentPrompt(conversationId: string, promptId: string) {
+    setState((current) => {
+      const conversation = current.conversations[conversationId];
+      if (!conversation) return current;
+      const updated = removeDocumentPrompt(conversation, promptId);
+      if (updated === conversation) return current;
+      const next = replaceDocumentConversation(current, updated);
+      currentStateRef.current = next;
+      return next;
+    });
+  }
+
   function saveExecutionDetails(conversationId: string, messageId: string, execution: AIExecutionRecord) {
     setState((current) => {
       const conversation = current.conversations[conversationId];
@@ -7847,6 +7859,7 @@ function WorkspaceAppContent({
       onUpload={(files) => {void handleUploadDocuments(conversation.id,files);}}
       onRemoveAttachment={(id) => handleRemoveDocument(conversation.id,id)} uploading={documentUploadByConversationId[conversation.id]?.uploading}
       onAcceptVersion={(id) => handleAcceptDocumentVersion(conversation.id,id)} onUndoInsertion={(id) => handleUndoDocumentInsertion(conversation.id,id)}
+      onDeletePrompt={(id) => handleDeleteDocumentPrompt(conversation.id,id)}
       onCreateChildNodes={(proposals) => handleCreateAIChildNodes(conversation.id, proposals)}
       onAgentProposal={(messageId, proposalId, action) => handleAgentProposal(conversation.id, messageId, proposalId, action)}
       documentTitle={(id) => state.conversations[id]?.title ?? vault.cloudDocuments?.find((entry) => entry.id === id)?.title}

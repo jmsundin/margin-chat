@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { Conversation, DocumentBlock, DocumentGeneration } from "@margin-chat/workspace-contracts";
 import { normalizeEditableDocument } from "@margin-chat/workspace-contracts";
-import { acceptDocumentVersion, remapDocumentReplacement, undoDocumentInsertion } from "../client/src/lib/documentVersions";
+import { acceptDocumentVersion, remapDocumentReplacement, removeDocumentPrompt, undoDocumentInsertion } from "../client/src/lib/documentVersions";
 import { getEditableDocument, insertDocumentBlock, insertDocumentGeneration, updateDocumentBlock, upsertDocumentGeneration, upsertDocumentPrompt } from "../client/src/lib/editableDocument";
 
 const now = "2026-09-20T12:00:00.000Z";
@@ -138,5 +138,38 @@ describe("selection replacement undo", () => {
     const undone = undoDocumentInsertion(accepted, "replacement", later);
     expect(undone.document!.blocks.find((value) => value.id.startsWith("restored:replacement"))).toMatchObject({ content: "Original", authorship: "ai" });
     expect(normalizeEditableDocument(undone.document)).toEqual(undone.document);
+  });
+});
+
+describe("removing a prompt from the prompt history", () => {
+  test("drops the prompt, its reruns and versions but keeps the text it wrote", () => {
+    const base = fixture();
+    const withRerun = candidate(base, "rerun", "Another version");
+    const removed = removeDocumentPrompt(withRerun, "prompt:prompt", later);
+    expect(removed.document!.prompts).toEqual([]);
+    expect(removed.document!.generations).toEqual([]);
+    expect(removed.document!.blocks.map((item) => item.content)).toEqual(base.document!.blocks.map((item) => item.content));
+    expect(removed.updatedAt).toBe(later);
+    expect(normalizeEditableDocument(removed.document)).toBeDefined();
+  });
+
+  test("works on an older chat whose document is still projected", () => {
+    const { document: _projected, ...older } = fixture();
+    const removed = removeDocumentPrompt(older, "prompt:prompt", later);
+    expect(removed.document!.prompts).toEqual([]);
+    expect(removed.document!.blocks[0].content).toBe("Original response");
+  });
+
+  test("keeps other prompts and refuses one that is still writing", () => {
+    const base = fixture();
+    let two = upsertDocumentPrompt(base, { id: "prompt:second", content: "Second", createdAt: later, serviceId: base.serviceId, modelId: base.modelId }, later);
+    two = { ...two, messages: [...two.messages, { id: "message:second", role: "assistant", content: "", createdAt: later }] };
+    two = upsertDocumentGeneration(two, { id: "second", promptId: "prompt:second", messageId: "message:second", createdAt: later,
+      serviceId: base.serviceId, modelId: base.modelId, status: "streaming", blockIds: [] }, later);
+    expect(removeDocumentPrompt(two, "prompt:second", later)).toBe(two);
+    const removed = removeDocumentPrompt(two, "prompt:prompt", later);
+    expect(removed.document!.prompts.map((item) => item.id)).toEqual(["prompt:second"]);
+    expect(removed.document!.generations.map((item) => item.id)).toEqual(["second"]);
+    expect(removeDocumentPrompt(removed, "missing", later)).toBe(removed);
   });
 });

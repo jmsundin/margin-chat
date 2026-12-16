@@ -166,6 +166,8 @@ export interface DocumentPanelProps {
   uploading?: boolean;
   onAcceptVersion: (generationId: string) => void;
   onUndoInsertion: (generationId: string) => void;
+  /** Shows an × on each prompt history entry when set: remove that prompt from the history (the text it wrote stays). */
+  onDeletePrompt?: (promptId: string) => void;
   /** Offered on each AI response when set: create picked parts of it as child documents. */
   onCreateChildNodes?: (proposals: AIChildNodeProposal[]) => void;
   /** Approve, dismiss or undo a change Agent mode proposed in the reply `messageId`; returns why it failed, or null. */
@@ -606,18 +608,32 @@ export default function DocumentPanel(props: DocumentPanelProps) {
     return <span className="document-prompt-marker" key={item.id} aria-hidden="true" data-chat-outline-id={`message-${item.sourceMessageId ?? `document-prompt:${item.id}`}`}/>;
   }
 
+  function excerptPrompt(content: string) {
+    const text = content.replace(/\s+/g, " ").trim() || "Untitled prompt";
+    return text.length > 60 ? `${text.slice(0, 59)}…` : text;
+  }
   function renderPromptEntry(item: DocumentValue["prompts"][number]) {
     const { original, active, activePrompt, alternatives } = promptVersions(item);
     const receipt = conversation.messages.find((message) => message.id === active?.messageId)?.execution;
     const expanded = openPromptId === item.id;
     const writing = active?.status === "streaming" && props.isSubmitting;
+    const remove = props.onDeletePrompt && !writing ? () => {
+      if (expanded) setOpenPromptId(null);
+      // Removing the last prompt leaves nothing to show, so the history closes.
+      if (historyPrompts.length <= 1) closePromptHistory();
+      props.onDeletePrompt?.(item.id);
+    } : null;
     return <li key={item.id} className={expanded ? "is-open" : undefined}>
+      <div className="document-prompt-row">
       <button type="button" className="document-prompt-entry" aria-expanded={expanded}
         onClick={() => { if (expanded) { setOpenPromptId(null); return; } expandPrompt(item); if (!mobileKeyboard.mobile) showPromptText(item); }}>
         {/* Open, the prompt is the editable box below. */}
         {expanded ? null : <span className="document-prompt-entry-text">{activePrompt.content || "Untitled prompt"}</span>}
         <small>{activePrompt.modelId || "Auto"} · {new Date(activePrompt.createdAt).toLocaleDateString()}{writing ? " · Writing…" : alternatives.length ? ` · ${alternatives.length} new ${alternatives.length === 1 ? "version" : "versions"}` : ""}</small>
       </button>
+      {remove ? <button type="button" className="document-prompt-delete" aria-label={`Delete prompt from history: ${excerptPrompt(activePrompt.content)}`}
+        title="Delete from prompt history (the text it wrote stays)" onClick={remove}>×</button> : null}
+      </div>
       {expanded ? <div className="document-prompt-details">
         <textarea aria-label="Saved AI prompt" value={rerunText} onChange={(event) => setRerunText(event.target.value)} rows={3}/>
         <div className="document-version-actions">

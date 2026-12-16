@@ -37,6 +37,7 @@ let replaceConversation: (value: Conversation) => void;
 const submissions: any[] = [];
 const acceptances: string[] = [];
 const undo: string[] = [];
+const deletedPrompts: string[] = [];
 const opens: string[] = [];
 const pinToggles: string[] = [];
 const checks: string[] = [];
@@ -56,7 +57,7 @@ function Host() {
     onSelection: (selection) => { selectedDraft = selection; },
     onClearSelection: () => { selectionClearCount++; selectedDraft = null; },
     onOpenBranch: (id) => opens.push(id), onOpenNote: () => {}, onModelChange: () => {}, onUpload: () => {}, onRemoveAttachment: () => {},
-    onAcceptVersion: (id) => acceptances.push(id), onUndoInsertion: (id) => undo.push(id), registerPanelRef: () => {}, registerAnchorRef: () => {}, registerBranchOriginRef: () => {},
+    onAcceptVersion: (id) => acceptances.push(id), onUndoInsertion: (id) => undo.push(id), onDeletePrompt: (id) => deletedPrompts.push(id), registerPanelRef: () => {}, registerAnchorRef: () => {}, registerBranchOriginRef: () => {},
   });
 }
 const container = browser.document.createElement("div");
@@ -205,6 +206,14 @@ try {
   assert.equal(submissions.at(-1).prompt, "Try a shorter next step.");
   assert.equal(latest.document!.prompts[0].content, "Suggest a next step.");
   checks.push("rerun submits edited instructions without overwriting its saved prompt");
+
+  const remove = element(".document-prompt-history .document-prompt-delete");
+  assert.equal(remove.getAttribute("aria-label"), "Delete prompt from history: Suggest a next step.");
+  await click(remove);
+  assert.deepEqual(deletedPrompts, ["prompt:question"], "The × removes that prompt from the history.");
+  assert.equal(browser.document.body.querySelector(".document-prompt-history"), null, "Removing the only prompt closes the empty history.");
+  await click(element(".document-prompt-icon"));
+  checks.push("each prompt history entry has an × that deletes it");
 
   // Match Workspace: a rerun stores a new prompt while its generation points
   // back to the original generation. The old text stays until explicit accept.
