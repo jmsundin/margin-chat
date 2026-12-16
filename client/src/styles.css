@@ -13043,6 +13043,32 @@ body .live-markdown-editor {
   opacity: 0.5;
 }
 
+/* Log out stopped because the latest edit hasn't reached the vault: shown under the name, in every section. */
+.settings-page-logout-problem {
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font-size: 0.8rem;
+  margin: -6px 8px 12px;
+  padding: 10px 12px;
+}
+
+.settings-page-logout-problem p {
+  margin: 0 0 8px;
+}
+
+.settings-page-logout-problem-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+.settings-page-logout-problem-actions .thread-dialog-button {
+  font-size: 0.8rem;
+  min-height: 30px;
+  padding: 0 10px;
+}
+
 .settings-page-visually-hidden {
   clip: rect(0 0 0 0);
   height: 1px;

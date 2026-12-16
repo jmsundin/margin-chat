@@ -159,6 +159,23 @@ try {
     assert.equal(logouts, 1);
     assert.equal(closes, 1);
 
+    // Log out that can't save the latest edit says so beside the button, in any section, and offers to log out anyway.
+    let anyway = 0;
+    let stays = 0;
+    const logoutProps = { ...profileProps, initialTab: "billing" as const, onLogoutAnyway() { anyway += 1; }, onCancelLogout() { stays += 1; } };
+    await act(async () => { root.render(createElement(ProfileModal, { ...logoutProps, signingOut: true } as any)); });
+    assert(button("Logging out…").disabled, "Log out shows it is working and can't be pressed twice");
+    await act(async () => { root.render(createElement(ProfileModal, { ...logoutProps, logoutProblem: "Your latest edit is still saving." } as any)); });
+    assert.equal(container.querySelector("#profile-tab-billing")?.getAttribute("aria-selected"), "true");
+    assert(container.querySelector(".settings-page-logout-problem[role=alert]")?.textContent?.includes("Your latest edit is still saving."));
+    assert.equal(button("Log out").disabled, false);
+    await click("Stay");
+    await click("Log out anyway");
+    assert.equal(stays, 1);
+    assert.equal(anyway, 1);
+    assert.equal(logouts, 1, "Log out anyway does not run the waiting log out again");
+    await act(async () => { root.render(createElement(ProfileModal, profileProps as any)); });
+
     await enter("Current password", "current-password");
     await enter("New password", "replacement-password");
     await enter("Confirm new password", "replacement-password");
