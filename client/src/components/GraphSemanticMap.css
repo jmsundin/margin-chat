@@ -346,6 +346,8 @@
 .semantic-map.semantic-map .conversation-graph-node.is-dot .conversation-graph-node-head > strong { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: var(--map-dot-title-lines, 1); max-width: var(--map-dot-title-max, 180px); overflow: hidden; text-overflow: ellipsis; white-space: normal; overflow-wrap: anywhere; text-align: center; font-size: 13px; font-weight: 500; line-height: 16px; color: var(--ink); text-shadow: 0 0 3px var(--graph-canvas-bg, var(--bg-deep)), 0 0 2px var(--graph-canvas-bg, var(--bg-deep)); }
 .semantic-map.semantic-map .conversation-graph-node.is-dot.is-dot-bold .conversation-graph-node-head > strong { font-weight: 650; }
 .semantic-map .conversation-graph-node.is-dot.is-note .conversation-graph-node-head > strong::before { content: none; }
+/* A note the AI wrote (its question, from Thinks with you) is purple; your answers keep their family colour. */
+.semantic-map.semantic-map .conversation-graph-node.is-dot.is-ai-note { --dot-color: #8b6fd6; }
 .semantic-map .conversation-graph-node.is-dot .conversation-graph-node-move-handle { left: calc(50% - var(--map-dot-size) / 2 - 34px); }
 .semantic-map .conversation-graph-node.is-dot .conversation-graph-node-actions { top: calc(50% - var(--map-dot-size) / 2 - 46px); right: auto; left: 50%; transform: translateX(-50%); }
 .semantic-map .conversation-graph-node.is-dot .conversation-graph-node-link-handle { right: auto; left: calc(50% + var(--map-dot-size) / 2 + 8px); }

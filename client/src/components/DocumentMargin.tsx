@@ -45,6 +45,8 @@ interface Props {
   items: DocumentMarginItem[];
   width: number;
   activeId?: string;
+  /** The note being read or written in, when it is a note inside `activeId`: opening it reopens `activeId`. */
+  activeNoteKey?: string;
   /** The track's height in the body's scroll coordinates, so the body can scroll to the last note. */
   onHeightChange: (height: number) => void;
   /** Marks only: a dot beside each passage instead of the note; clicking a dot opens its note over the page's edge. */
@@ -291,7 +293,7 @@ function useNoteSheet(marks: boolean) {
  * scrolls with the text; notes about the whole document come first, at the top. When notes
  * would overlap, later ones move down and a line keeps them tied to their passage.
  */
-export default function DocumentMargin({ bodyRef, documentId, label, items, width, activeId, onHeightChange, marks = false, noteWidth = 280, onWidenChange, fixedWidth = false }: Props) {
+export default function DocumentMargin({ bodyRef, documentId, label, items, width, activeId, activeNoteKey, onHeightChange, marks = false, noteWidth = 280, onWidenChange, fixedWidth = false }: Props) {
   const asideRef = useRef<HTMLElement>(null);
   const trackRef = useRef<HTMLDivElement>(null);
   const itemRefs = useRef<Record<string, HTMLElement | null>>({});
@@ -607,7 +609,7 @@ export default function DocumentMargin({ bodyRef, documentId, label, items, widt
     return () => observer.disconnect();
   }, [marks, openId, allOpen, sheet, schedule]);
   // Marks mode: a note chosen elsewhere (Children menu, search, a new question) opens from its dot.
-  useEffect(() => { if (marks && activeId && items.some((item) => item.id === activeId)) setOpenId(activeId); }, [marks, activeId, itemKey]);
+  useEffect(() => { if (marks && activeId && items.some((item) => item.id === activeId)) setOpenId(activeId); }, [marks, activeId, activeNoteKey, itemKey]);
   useEffect(() => { if (!marks) setOpenId(null); }, [marks]);
   const itemsRef = useRef(items);
   itemsRef.current = items;
