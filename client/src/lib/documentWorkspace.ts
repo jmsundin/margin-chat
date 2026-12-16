@@ -2,6 +2,7 @@ import { isCompactDocument } from "@margin-chat/workspace-contracts";
 import type { AppState, Conversation } from "../types";
 import { getConversationPath } from "./tree";
 import { getDocumentLinkTarget } from "./documentLinks";
+import { listPinnedDocumentIds } from "./documentDock";
 
 /** Children navigation includes both direct branches and documents linked from this document. */
 export function getDocumentChildrenByParent(conversations: Record<string, Conversation>) {
@@ -107,7 +108,39 @@ export function placeDocumentAfterParent(state: AppState, childId: string): AppS
   // A compact margin note shows in its host's margin, so a document made from it opens right after the host's pane.
   const anchorId = isCompactDocument(state.conversations[child.parentId]) ? getMarginHostPath(state.conversations, child.parentId)[0] : child.parentId;
   order.splice(order.indexOf(anchorId) + 1, 0, childId);
-  return saveLayout(state, root, order, minimizedIds.filter((id) => id !== childId));
+  const placed = saveLayout(state, root, order, minimizedIds.filter((id) => id !== childId));
+  // Only a side document the user opens takes its siblings' place; one made in the background leaves the page they're on alone.
+  return state.activeConversationId === childId ? keepOneSideDocumentPerSource(placed, [childId]) : placed;
+}
+
+/**
+ * A source shows one of its side documents at a time. Opening one tucks its open siblings, and anything
+ * open under them, into the source's column of bubbles, so each curve joins a page to its neighbour and
+ * none runs across another page. Pinned panes and margin notes stay where they are, and so do the side
+ * documents of a source that isn't on screen.
+ */
+export function keepOneSideDocumentPerSource(state: AppState, openedIds: string[]): AppState {
+  const opened = openedIds.map((id) => state.conversations[id]).filter((document): document is Conversation =>
+    Boolean(document?.parentId) && !isCompactDocument(document));
+  if (!opened.length) return state;
+  const { root, documents, minimizedIds, closedIds, visibleDocuments } = getDocumentWorkspace(state.conversations, opened[0].id);
+  if (!root) return state;
+  const keep = new Set([...openedIds, ...listPinnedDocumentIds(state.documentDock?.tree ?? null)]);
+  const visible = visibleDocuments.filter((document) => !keep.has(document.id) && !isCompactDocument(document));
+  const tuck = new Set<string>();
+  const tuckBranch = (id: string) => {
+    tuck.add(id);
+    for (const child of visible) if (child.parentId === id && !tuck.has(child.id)) tuckBranch(child.id);
+  };
+  const onScreen = new Set(visibleDocuments.map((document) => document.id));
+  for (const document of opened) {
+    // Only a source on screen has bubbles to hold the others; with it closed, nothing runs across a page.
+    if (!onScreen.has(document.parentId!)) continue;
+    for (const sibling of visible) if (sibling.parentId === document.parentId && sibling.id !== document.id) tuckBranch(sibling.id);
+  }
+  if (!tuck.size) return state;
+  const next = saveLayout(state, root, documents.map((document) => document.id), [...minimizedIds, ...tuck], closedIds);
+  return tuck.has(next.activeConversationId) ? { ...next, activeConversationId: opened.at(-1)!.id } : next;
 }
 
 function placeBeside(order: string[], id: string, anchorId: string, after: boolean) {
@@ -144,8 +177,9 @@ function restoreDocuments(state: AppState, id: string, ids: string[], order?: st
   const restored = new Set(ids);
   const nextMinimized = minimizedIds.filter((candidate) => !restored.has(candidate));
   const nextClosed = closedIds.filter((candidate) => !restored.has(candidate));
-  return !order && nextMinimized.length === minimizedIds.length && nextClosed.length === closedIds.length ? state
+  const next = !order && nextMinimized.length === minimizedIds.length && nextClosed.length === closedIds.length ? state
     : saveLayout(state, root, order ?? documents.map((document) => document.id), nextMinimized, nextClosed);
+  return keepOneSideDocumentPerSource(next, ids);
 }
 
 function activate(state: AppState, id: string): AppState {
@@ -194,7 +228,7 @@ export function replaceDocument(state: AppState, currentId: string, targetId: st
   const next = saveLayout(state, root, nextOrder,
     minimizedIds.filter((id) => !restored.has(id) && id !== currentId),
     [...closedIds.filter((id) => !restored.has(id) && id !== currentId), currentId]);
-  return activate(next, targetId);
+  return activate(keepOneSideDocumentPerSource(next, [targetId]), targetId);
 }
 
 /** Open beside: the target opens right after the anchor, and focus stays on the anchor. */

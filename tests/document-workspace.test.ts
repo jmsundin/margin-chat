@@ -56,15 +56,16 @@ describe("side-by-side document workspace", () => {
     let next = focusDocument(state, "nested");
     next = minimizeDocument(next, "a");
     expect(next.activeConversationId).toBe("nested");
-    expect(getDocumentWorkspace(next.conversations, "nested").visibleDocuments.map((document) => document.id)).toEqual([rootId, "b", "nested"]);
+    // Opening "nested" showed its path and tucked "a"'s sibling "b" into the root's bubbles.
+    expect(getDocumentWorkspace(next.conversations, "nested").visibleDocuments.map((document) => document.id)).toEqual([rootId, "nested"]);
     next = minimizeDocument(next, "nested");
     expect(next.activeConversationId).toBe(rootId);
     expect(next.conversations.nested).toBe(state.conversations.nested);
     const reopened = focusDocument(next, "nested");
     expect(reopened.activeConversationId).toBe("nested");
     expect(reopened.rootId).toBe(rootId);
-    expect(getDocumentWorkspace(reopened.conversations, "nested").minimizedIds).toEqual([]);
-    expect(getDocumentWorkspace(minimizeDocument(reopened, rootId).conversations, rootId).minimizedIds).toEqual([rootId]);
+    expect(getDocumentWorkspace(reopened.conversations, "nested").minimizedIds).toEqual(["b"]);
+    expect(getDocumentWorkspace(minimizeDocument(reopened, rootId).conversations, rootId).minimizedIds).toEqual(["b", rootId]);
   });
 
   test("switching unrelated main documents retains each family's display settings", () => {
@@ -164,24 +165,42 @@ describe("where opened children go", () => {
     expect(ids(next, rootId)).toEqual([rootId, "nested"]);
     next = focusDocument(next, "b");
     expect(ids(next, rootId)).toEqual([rootId, "b", "nested"]);
+    // One side document per source: opening "a" tucks "b", and reopening "b" tucks "a" with its child.
     next = focusDocument(next, "a");
-    expect(ids(next, rootId)).toEqual([rootId, "a", "b", "nested"]);
+    expect(ids(next, rootId)).toEqual([rootId, "a", "nested"]);
     next = focusDocument(closeDocument(next, "b"), "b");
-    expect(ids(next, rootId)).toEqual([rootId, "b", "a", "nested"]);
+    expect(ids(next, rootId)).toEqual([rootId, "b"]);
+    expect(getDocumentWorkspace(next.conversations, rootId).documents.map((document) => document.id)).toEqual([rootId, "b", "a", "nested"]);
   });
 
   test("reopening a closed branch places each level after its own parent", () => {
     const { state, rootId } = fixture();
     const next = focusDocument(closeDocument(closeDocument(state, "nested"), "a"), "nested");
-    expect(ids(next, rootId)).toEqual([rootId, "a", "nested", "b"]);
+    expect(ids(next, rootId)).toEqual([rootId, "a", "nested"]);
+    expect(getDocumentWorkspace(next.conversations, rootId).documents.map((document) => document.id)).toEqual([rootId, "a", "nested", "b"]);
   });
 
   test("open and minimized panes keep the order the user chose", () => {
     const { state, rootId } = fixture();
     const moved = reorderDocument(state, "b", "nested");
-    const order = ids(moved, rootId);
-    expect(ids(focusDocument(moved, "b"), rootId)).toEqual(order);
-    expect(ids(focusDocument(moved, "nested"), rootId)).toEqual(order);
-    expect(ids(focusDocument(minimizeDocument(moved, "b"), "b"), rootId)).toEqual(order);
+    const all = (next: typeof state) => getDocumentWorkspace(next.conversations, rootId).documents.map((document) => document.id);
+    const order = all(moved);
+    expect(all(focusDocument(moved, "b"))).toEqual(order);
+    expect(all(focusDocument(moved, "nested"))).toEqual(order);
+    expect(all(focusDocument(minimizeDocument(moved, "b"), "b"))).toEqual(order);
+  });
+
+  test("a source shows one side document at a time; the others wait in its bubbles", () => {
+    const { state, rootId } = fixture();
+    let next = focusDocument(state, "nested");
+    expect(ids(next, rootId)).toEqual([rootId, "a", "nested"]);
+    expect(getDocumentWorkspace(next.conversations, rootId).minimizedIds).toContain("b");
+    next = focusDocument(next, "b");
+    expect(ids(next, rootId)).toEqual([rootId, "b"]);
+    expect(getDocumentWorkspace(next.conversations, rootId).minimizedIds).toEqual(expect.arrayContaining(["a", "nested"]));
+    expect(next.activeConversationId).toBe("b");
+    // A pinned side document stays where it is.
+    const pinned = { ...next, documentDock: { width: 0.4, tree: { type: "pane" as const, id: "pin", documentId: "b", scope: "workspace" as const } } };
+    expect(ids(focusDocument(pinned as typeof next, "a"), rootId)).toEqual([rootId, "b", "a"]);
   });
 });

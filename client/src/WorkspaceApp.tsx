@@ -3261,6 +3261,16 @@ function WorkspaceAppContent({
             }
             continue;
           }
+          if (node.dataset.minimizedNodeOpen && nodeRect && viewport && intersectConnectorRects(nodeRect, viewport)) {
+            // The open side document's bubble joins the page beside it, so the source's curve stops at the bubble.
+            const connection = buildDocumentConnector({
+              id: `bubble-${child.id}`,
+              source: { title: child.title || "Untitled document", target: { conversationId: parentConversation.id, anchorId: child.id }, panel: nodeRect, viewport, anchor: nodeRect, markerViewport: viewport },
+              target: endpoint(child, sideDocumentOrigin(child.id), { conversationId: child.id }),
+              active: activePathIds.has(child.id),
+            });
+            if (connection) nextConnections.push(connection);
+          }
           const sourceElement = child.branchAnchor ? passageAnchor(parentConversation.id, child.id) : panelRefs.current[parentConversation.id]?.querySelector(".document-header");
           const connection = buildDocumentConnector({
             id: `minimized-${child.id}`,
@@ -7995,8 +8005,11 @@ function WorkspaceAppContent({
     const minimized = minimizedSideDocumentsByParent.get(conversation.id);
     if (!minimized?.length || isMobileViewport || maximizedDocument || isCompactDocument(conversation)
       || pinnedDocumentIds.includes(conversation.id)) return null;
-    const viewingChild = (documentChildrenByParent.get(conversation.id) ?? []).some((child) => child.parentId === conversation.id
+    const openChildren = (documentChildrenByParent.get(conversation.id) ?? []).filter((child) => child.parentId === conversation.id
       && !isCompactDocument(child) && visibleDocumentIds.has(child.id));
+    const viewingChild = openChildren.length > 0;
+    // The side document open beside it keeps its place in the column, lit, so its curve runs passage → bubble → page.
+    const openChild = openChildren.find((child) => !pinnedDocumentIds.includes(child.id));
     const viewingNote = !closedMarginNotes[conversation.id] && getMarginDocuments(conversation).length > 0;
     const compact = viewingChild || viewingNote;
     const closedIds = new Set(getDocumentWorkspace(state.conversations, conversation.id).closedIds);
@@ -8006,12 +8019,13 @@ function WorkspaceAppContent({
     function branch(parent: Conversation, children: Conversation[]): MinimizedChildNode[] {
       return sortInReadingOrder(parent, children.filter((child) => !seen.has(child.id))).map((child) => {
         seen.add(child.id);
+        if (child.id === openChild?.id) return { document: child, children: [], open: true };
         const hidden = (documentChildrenByParent.get(child.id) ?? []).filter((grandchild) => grandchild.parentId === child.id
           && !visibleDocumentIds.has(grandchild.id) && !closedIds.has(grandchild.id) && !pinnedDocumentIds.includes(grandchild.id));
         return { document: child, children: branch(child, hidden) };
       });
     }
-    return { nodes: branch(conversation, minimized), compact };
+    return { nodes: branch(conversation, openChild ? [...minimized, openChild] : minimized), compact };
   }
 
   /**
