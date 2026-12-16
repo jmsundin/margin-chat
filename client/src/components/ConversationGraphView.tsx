@@ -1,3 +1,4 @@
+import { getDocumentBlockAuthorship } from "@margin-chat/workspace-contracts";
 import { useFeature } from "../lib/features";
 import DismissibleDetails from "./DismissibleDetails";
 import { MapGroupingButtons, MapGroupingMenu, type MapGrouping } from "./MapGroupingMenu";
@@ -185,6 +186,13 @@ const MAP_SCOPES: { id: MapScopeChoice; label: string; title: string }[] = [
 ];
 
 /** How much of the map to show, from this note out to everything. */
+
+/** A margin note whose first words are the AI's: one of its questions. */
+function isAIQuestionNote(conversation: Conversation) {
+  const first = conversation.document?.marginNote ? conversation.document.blocks.find((block) => block.content.trim()) : undefined;
+  return Boolean(first) && getDocumentBlockAuthorship(first!, conversation.messages) === "ai";
+}
+
 function MapScopeSwitch({ value, onChange }: { value: MapScopeChoice; onChange: (value: MapScopeChoice) => void }) {
   return <div className="graph-map-scope-switch" role="group" aria-label="How much of the map">
     {MAP_SCOPES.map((item) => <button key={item.id} type="button" aria-pressed={(value === "note" ? "around" : value) === item.id} title={item.title} onClick={() => onChange(item.id)}>{item.label}</button>)}
@@ -1000,6 +1008,9 @@ function GraphNodeBase({
         isMoving ? "is-moving" : "",
         isMultiSelected ? "is-multi-selected" : "",
         isNote ? "is-note" : "",
+        // A margin note the AI started (a Thinks with you question, maybe with your answer under it) draws purple,
+        // so a thread of questions and answers reads at a glance.
+        isAIQuestionNote(conversation) ? "is-ai-note" : "",
         // Public sources you kept (Wikipedia and other topics) draw hollow, your own notes filled.
         conversation.publicTopic ? "is-public" : "",
         lensDimmed ? "is-lens-dimmed" : "",

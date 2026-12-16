@@ -102,6 +102,8 @@ export interface DocumentPanelProps {
   /** How wide a note opens in marks mode. */
   marginNoteWidth?: number;
   activeMarginNoteId?: string;
+  /** The note being read or written in, when it sits inside the margin note `activeMarginNoteId`. */
+  activeMarginNoteKey?: string;
   /** Horizontal tabs of this document and its siblings, above its header. */
   /** Shown after the document's text, such as where to keep reading. */
   bodyFooter?: ReactNode;
@@ -858,7 +860,7 @@ export default function DocumentPanel(props: DocumentPanelProps) {
     {props.marginNotes?.length && props.marginDivider ? props.marginDivider : null}
     {props.marginNotes?.length ? <DocumentMargin bodyRef={bodyRef} documentId={conversation.id} items={props.marginNotes}
       label={`Notes for ${conversation.title || "Untitled document"}`} width={marginWidth} fixedWidth={Boolean(props.marginDivider)}
-      activeId={props.activeMarginNoteId} onHeightChange={setMarginHeight}
+      activeId={props.activeMarginNoteId} activeNoteKey={props.activeMarginNoteKey} onHeightChange={setMarginHeight}
       marks={props.marginMarks} noteWidth={props.marginNoteWidth} onWidenChange={setMarginWiden}/> : null}
     <BackToTopButton scrollRef={bodyRef} active={props.isActive}/>
     </div>}

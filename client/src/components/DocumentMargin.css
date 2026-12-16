@@ -437,3 +437,29 @@
 .full-screen-margin-divider:focus-visible { outline: none; }
 .full-screen-margin-divider:focus-visible::after, .full-screen-margin-divider.is-dragging::after { opacity: 1; }
 @media (max-width: 900px) { .full-screen-margin-divider { display: none; } }
+/* Two levels below the note the margin starts at, a note is one quiet line: tap it to read and answer it in full,
+   and the margin moves down a level (breadcrumbs above lead back up). The margin never indents past two levels. */
+.note-children.is-continue { gap: 2px; }
+:is(.document-margin, .note-sheet, .document-margin-notes) .note-child-continue {
+  display: flex; align-items: baseline; gap: 8px; width: 100%; min-width: 0; margin: 0; padding: 3px 0 3px 10px; border: 0;
+  border-left: 1px solid color-mix(in srgb, var(--line, rgba(128,128,128,.3)) 70%, transparent); background: none;
+  color: var(--muted); font: inherit; font-size: 13px; line-height: 1.45; text-align: left; cursor: pointer; }
+:is(.document-margin, .note-sheet, .document-margin-notes) .note-child-continue:is(:hover, :focus-visible) { color: var(--ink); }
+.note-child-continue-text { flex: 1 1 auto; min-width: 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.note-child-continue-more { flex: 0 0 auto; font-size: 11.5px; opacity: .75; white-space: nowrap; }
+@media (pointer: coarse), (max-width: 700px) { :is(.document-margin, .note-sheet, .document-margin-notes) .note-child-continue { font-size: 15px; padding: 8px 0 8px 10px; } }
+/* Where a deeper note sits: "… › parent", quiet, above it. … shows the whole path; each step opens that note. */
+.note-crumbs { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 4px; margin: 0 0 4px; padding: 0 2px; min-width: 0;
+  font-size: 11.5px; line-height: 1.4; color: var(--muted); }
+:is(.document-margin, .note-sheet, .document-margin-notes) .note-crumb {
+  min-width: 0; max-width: 100%; margin: 0; padding: 1px 2px; border: 0; border-radius: 3px; background: none; color: inherit; font: inherit;
+  overflow: hidden; white-space: nowrap; text-overflow: ellipsis; cursor: pointer; opacity: .85; }
+.note-crumbs:not(.is-open) .note-crumb:not(.is-more) { flex: 1 1 0; }
+:is(.document-margin, .note-sheet, .document-margin-notes) .note-crumb:is(:hover, :focus-visible) { opacity: 1; color: var(--ink); }
+.note-crumb-sep { opacity: .5; }
+@media (pointer: coarse), (max-width: 700px) { .note-crumbs { font-size: 13px; } :is(.document-margin, .note-sheet, .document-margin-notes) .note-crumb { padding: 5px 3px; } }
+/* The whole path reads as a short list, one step a line, each one a little further in. */
+.note-crumbs.is-open { flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 0; }
+.note-crumbs.is-open .note-crumb-sep { display: none; }
+.note-crumbs.is-open .note-crumb { text-align: left; }
+.note-crumbs.is-open .note-crumb-sep + .note-crumb::before { content: "› "; opacity: .5; }

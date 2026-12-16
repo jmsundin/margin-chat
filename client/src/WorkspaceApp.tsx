@@ -908,6 +908,56 @@ function WorkspaceAppContent({
       return next;
     });
   }
+  /**
+   * Notes on notes go deeper than the margin can indent. A top note's margin shows a window two levels deep:
+   * the window's note in full, its notes in full under their lines, and their notes as one-line "continue"
+   * rows. Opening a deeper note moves the window down to its parent; quiet breadcrumbs above lead back up.
+   * Keyed by the top note (the one on the page's own line).
+   */
+  const [noteWindowRoots, setNoteWindowRoots] = useState<Record<string, string>>({});
+  /** Top notes whose breadcrumbs show the whole path instead of "… › parent". */
+  const [expandedNoteCrumbs, setExpandedNoteCrumbs] = useState<Record<string, boolean>>({});
+  /** The margin note on the page's own line that a note on notes sits under (the note itself when it is that). */
+  function topMarginNote(note: Conversation | undefined) {
+    if (!isCompactDocument(note)) return undefined;
+    let top = note!;
+    for (let parent = top.parentId ? state.conversations[top.parentId] : undefined; isCompactDocument(parent);
+      parent = parent!.parentId ? state.conversations[parent!.parentId] : undefined) top = parent!;
+    return top;
+  }
+  /** The note the top note's window starts at: the stored one while it is still under the top note. */
+  function noteWindowRoot(top: Conversation) {
+    const stored = noteWindowRoots[top.id] ? state.conversations[noteWindowRoots[top.id]] : undefined;
+    return stored && stored.id !== top.id && topMarginNote(stored)?.id === top.id ? stored : top;
+  }
+  // The window follows the note being written in or opened (map, search, a continue row, a breadcrumb), and
+  // stays put while it is in view, so typing never moves it.
+  useEffect(() => {
+    const note = state.conversations[state.activeConversationId];
+    const top = topMarginNote(note);
+    if (!note || !top) return;
+    const root = noteWindowRoot(top);
+    if (note.id === root.id || note.parentId === root.id) return;
+    const inside = getConversationPath(state.conversations, note.id).some((each) => each.id === root.id);
+    // Deeper than the window: it opens at the note's parent, so the note shows in full under its line.
+    const next = inside ? note.parentId! : note.id;
+    setNoteWindowRoots((current) => {
+      const copy = { ...current };
+      if (next === top.id) delete copy[top.id]; else copy[top.id] = next;
+      return copy;
+    });
+  }, [state.activeConversationId]);
+  // Answering a question one level in gets the next question two levels in: the window moves down with the
+  // thought, so the new question shows in full with a place to answer it, never as a line to tap.
+  useEffect(() => {
+    for (const note of Object.values(state.conversations)) {
+      if (!note.document?.marginNote || !note.document.generations.some((generation) => generation.status === "streaming")) continue;
+      const parent = note.parentId ? state.conversations[note.parentId] : undefined;
+      const top = topMarginNote(note);
+      if (!parent || !top || parent.parentId !== noteWindowRoot(top).id || Date.now() - Date.parse(note.createdAt) > 30_000) continue;
+      setNoteWindowRoots((current) => ({ ...current, [top.id]: parent.id }));
+    }
+  }, [state.conversations]);
   function toggleNoteFold(id: string) {
     setFoldedNotes((current) => { const next = { ...current }; if (next[id]) delete next[id]; else next[id] = true; return next; });
   }
@@ -7814,7 +7864,7 @@ function WorkspaceAppContent({
       marginDivider={fullScreenMargin !== null ? <FullScreenMarginDivider width={fullScreenMargin} onResize={setFullScreenMarginWidth}
         onCommit={(width) => { setFullScreenMarginWidth(width); writeFullScreenMarginWidth(width); }} /> : undefined}
       marginMarks={marginMarks} marginNoteWidth={Math.min(320, Math.max(220, getMarginColumnWidth(conversation)))}
-      activeMarginNoteId={activeConversation.id}
+      activeMarginNoteId={topMarginNote(activeConversation)?.id ?? activeConversation.id} activeMarginNoteKey={activeConversation.id}
       pageMode={modes && (mode === "write" || mode === "read" || mode === "code") ? mode === "code" ? "write" : mode : undefined}
       onPageModeChange={modes ? (next) => handlePickDocumentMode(conversation, next) : undefined}
       emptyExamples={modes && writing && view === "chat" && !embedded && !inMargin && !guest ? PAGE_EXAMPLES : undefined}
@@ -8037,6 +8087,20 @@ function WorkspaceAppContent({
       return blockId === null ? !anchor || !blockIds.has(anchor) : anchor === blockId;
     });
     if (!children.length) return null;
+    // Two levels below the window's note, a note is one line that continues the thought where it can be read in full.
+    const top = topMarginNote(note);
+    if (top && noteWindowRoot(top).id !== note.id) return <div className="note-children is-continue" role="group" aria-label="Notes on this line">
+      {children.map((child) => {
+        const label = getEditableDocumentText(child).trim().split(/\r?\n/)[0]?.slice(0, 160) || child.title || "Note";
+        const below = countNotesBelow(child);
+        return <button key={child.id} type="button" className="note-child-continue" data-note-child-id={child.id}
+          onClick={() => { handleFocusVisibleDocument(child.id); if (awaitsReply(child)) window.setTimeout(() => writeAtEndOfNote(child.id), 120); }}
+          aria-label={`Continue: ${label}`}>
+          <span className="note-child-continue-text">{label}</span>
+          <span className="note-child-continue-more" aria-hidden="true">{below ? `${below} more ›` : "›"}</span>
+        </button>;
+      })}
+    </div>;
     return <div className="note-children" role="group" aria-label="Notes on this line">
       {children.map((child) => {
         const folded = Boolean(foldedNotes[child.id]);
@@ -8071,6 +8135,12 @@ function WorkspaceAppContent({
     const editorElement = button.closest(".note-child")?.querySelector<HTMLElement>(`[data-document-id="${noteId}"] .cm-editor`);
     if (!editorElement) return;
     handleFocusVisibleDocument(noteId);
+    writeAtEndOfNote(noteId, editorElement);
+  }
+  /** Puts the caret at the end of a note, on a new line of its own, ready for the next thought. */
+  function writeAtEndOfNote(noteId: string, editorElement = [...document.querySelectorAll<HTMLElement>(`[data-document-id="${noteId}"] .cm-editor`)]
+    .find((element) => element.offsetParent)) { // its own editor comes before its notes' editors
+    if (!editorElement) return;
     // CodeMirror is already loaded whenever one of its editors is on the page.
     void import("@codemirror/view").then(({ EditorView }) => {
       const editor = EditorView.findFromDOM(editorElement);
@@ -8082,6 +8152,33 @@ function WorkspaceAppContent({
         : { changes: { from: doc.length, insert: "\n\n" }, selection: { anchor: doc.length + 2 }, scrollIntoView: true, userEvent: "input" });
       editor.focus();
     });
+  }
+  /** A top margin note as its margin shows it: from its window's note down, with breadcrumbs back up when deeper. */
+  function renderMarginWindow(top: Conversation, view: "chat" | "graph") {
+    const root = noteWindowRoot(top);
+    if (root.id === top.id) return renderMarginFamily(top, view, true);
+    const path = getConversationPath(state.conversations, root.id);
+    const above = path.slice(path.findIndex((each) => each.id === top.id), -1);
+    const page = top.parentId ? state.conversations[top.parentId] : undefined;
+    const crumbs = [...(page ? [page] : []), ...above];
+    const open = Boolean(expandedNoteCrumbs[top.id]);
+    const shown = open ? crumbs : crumbs.slice(-1);
+    const name = (each: Conversation) => each.id === page?.id ? (each.title || "Page")
+      : getEditableDocumentText(each).trim().split(/\r?\n/)[0]?.slice(0, 80) || each.title || "Note";
+    return <div className="margin-note-window">
+      <nav className={`note-crumbs${open ? " is-open" : ""}`} aria-label="Where this note sits">
+        {!open && crumbs.length > 1 ? <><button type="button" className="note-crumb is-more" aria-label="Show the whole path"
+          aria-expanded={false} onClick={() => setExpandedNoteCrumbs((current) => ({ ...current, [top.id]: true }))}>…</button>
+          <span className="note-crumb-sep" aria-hidden="true">›</span></> : null}
+        {shown.map((each, index) => <Fragment key={each.id}>
+          {index ? <span className="note-crumb-sep" aria-hidden="true">›</span> : null}
+          <button type="button" className="note-crumb" title={name(each)} style={open ? { paddingLeft: `${index * 8 + 2}px` } : undefined}
+            onClick={() => { setExpandedNoteCrumbs((current) => { const copy = { ...current }; delete copy[top.id]; return copy; });
+              handleFocusVisibleDocument(each.id === page?.id ? top.id : each.id); }}>{name(each)}</button>
+        </Fragment>)}
+      </nav>
+      {renderMarginFamily(root, view, true)}
+    </div>;
   }
   /** How many notes sit under a note, at every depth: what a folded note hides. */
   function countNotesBelow(note: Conversation): number {
@@ -8132,7 +8229,7 @@ function WorkspaceAppContent({
     const claims = view === "chat" ? getClaimMarginItems(conversation) : [];
     const noteTitle = (note: Conversation) => isPlaceholderDocumentTitle(note.title) || provisionalDocumentTitles.current.get(note.id) === note.title ? undefined : note.title;
     const items = getMarginDocuments(conversation).map((note): DocumentMarginItem => {
-      return { id: note.id, anchored: Boolean(note.branchAnchor), node: renderMarginFamily(note, view, true), foldable: true,
+      return { id: note.id, anchored: Boolean(note.branchAnchor), node: renderMarginWindow(note, view), foldable: true,
         label: getEditableDocumentText(note).trim().split(/\r?\n/)[0]?.slice(0, 80) || note.title,
         title: noteTitle(note), createdAt: note.createdAt,
         // Dragging the open note's corner sets its own width (shown live while dragging).
