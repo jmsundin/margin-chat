@@ -361,6 +361,15 @@ const pageLanguageOf = (blocks: ReadonlyArray<{ kind?: string; content?: string 
 const pastedLinkOf = (blocks: ReadonlyArray<{ kind?: string; content?: string }>) => pageTextFacts(blocks).link;
 /** Width of the margin when it holds only claim cards. */
 const CLAIM_MARGIN_WIDTH = 220;
+// How long Log out waits for the latest edit to reach the vault before offering to sign out anyway.
+const LOGOUT_SAVE_TIMEOUT_MS = 8_000;
+
+function withTimeout<T>(work: Promise<T>, ms: number, message: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = window.setTimeout(() => reject(new Error(message)), ms);
+    work.then((value) => { window.clearTimeout(timer); resolve(value); }, (error) => { window.clearTimeout(timer); reject(error); });
+  });
+}
 // The left sidebar starts closed each time the app opens (thread "Start with the left sidebar
 // closed"). Within one tab or window it is kept in sessionStorage, so a reload leaves it as it was.
 const LEFT_SIDEBAR_SESSION_KEY = "margin-chat:left-sidebar-open";
@@ -1157,6 +1166,8 @@ function WorkspaceAppContent({
     });
   }, onBrowserThreadHandled);
   const [profileSaveError, setProfileSaveError] = useState<string | null>(null);
+  const [signingOut, setSigningOut] = useState(false);
+  const [logoutProblem, setLogoutProblem] = useState<string | null>(null);
   const [profileSaving, setProfileSaving] = useState(false);
   useAppUpdateGuard("workspace", {
     busy: () => Object.values(pendingConversationIds).some(Boolean) || !!topicExpansion.pendingId || Object.values(documentUploadByConversationId).some((item) => item.uploading) || profileSaving,
@@ -7350,13 +7361,26 @@ function WorkspaceAppContent({
   const handleManualCloudBackup = vault.syncNow;
 
   async function handleWorkspaceLogout() {
+    if (signingOut) return;
+    setLogoutProblem(null);
+    setSigningOut(true);
     abortAllChatStreams();
     try {
-      await vault.flushLocal();
+      // A save that never finishes (another tab or a folder holding the vault) must not leave Log out doing nothing.
+      await withTimeout(vault.flushLocal(), LOGOUT_SAVE_TIMEOUT_MS, "Your latest edit is still saving.");
       onLogout();
     } catch (error) {
-      setProfileSaveError(getErrorText(error, "Your latest edit could not be saved. Download your vault before signing out."));
+      setSigningOut(false);
+      setLogoutProblem(getErrorText(error, "Your latest edit could not be saved."));
     }
+  }
+
+  /** Signs out without waiting for the save: unsaved edits are copied aside on this device and come back at the next sign-in. */
+  function handleWorkspaceLogoutAnyway() {
+    vault.rescueLocal();
+    setLogoutProblem(null);
+    setSigningOut(true);
+    onLogout();
   }
 
   const selectionConversation = selectionDraft ? state.conversations[selectionDraft.conversationId] : undefined;
@@ -9200,6 +9224,10 @@ function WorkspaceAppContent({
             }}
             onManageBilling={onManageBilling}
             onLogout={handleWorkspaceLogout}
+            onLogoutAnyway={handleWorkspaceLogoutAnyway}
+            onCancelLogout={() => setLogoutProblem(null)}
+            logoutProblem={logoutProblem}
+            signingOut={signingOut}
             onSaveApiKeys={onUpdateApiKeys}
             onChangePassword={onChangePassword}
             onDeleteAccount={onDeleteAccount}

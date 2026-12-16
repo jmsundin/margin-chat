@@ -60,6 +60,12 @@ interface SettingsPageProps {
   onClearLocalDirectory: () => Promise<void>;
   onClose: () => void;
   onLogout: () => void | Promise<void>;
+  /** Sign out without waiting for a save that failed or is taking too long. */
+  onLogoutAnyway?: () => void;
+  onCancelLogout?: () => void;
+  /** Why Log out stopped: the latest edit didn't reach the vault. */
+  logoutProblem?: string | null;
+  signingOut?: boolean;
   onManageBilling: () => void | Promise<void>;
   onSaveApiKeys: (args: {
     keys: Partial<Record<ApiKeyProvider, string | null>>;
@@ -223,6 +229,10 @@ export default function SettingsPage({
   onClearLocalDirectory,
   onClose,
   onLogout,
+  onLogoutAnyway,
+  onCancelLogout,
+  logoutProblem = null,
+  signingOut = false,
   onManageBilling,
   onSaveApiKeys,
   onStartSubscription,
@@ -513,12 +523,22 @@ export default function SettingsPage({
             {local ? (
               <button className="settings-page-signin" disabled={desktopMode !== "local"} onClick={() => switchDesktopMode("account")}
                 title="Sign in for Cloud sync or AI included. Your notes on this computer stay here." type="button">Sign in</button>
-            ) : <button className={`settings-page-logout${guest ? " is-guest" : ""}`} disabled={isSaving || billingSubmitting || passwordChanging}
-              onClick={() => { if (!passwordChangingRef.current) void onLogout(); }} title={guest ? undefined : "Log out"} type="button">
+            ) : <button className={`settings-page-logout${guest ? " is-guest" : ""}`} disabled={isSaving || billingSubmitting || passwordChanging || signingOut}
+              aria-busy={signingOut || undefined}
+              onClick={() => { if (!passwordChangingRef.current) void onLogout(); }} title={guest ? undefined : signingOut ? "Logging out…" : "Log out"} type="button">
               {guest ? null : <SettingsIcon path="M10 4H5v16h5M14 8l4 4-4 4M18 12H9" />}
-              <span className={guest ? undefined : "settings-page-visually-hidden"}>{guest ? "Sign up free" : "Log out"}</span>
+              <span className={guest ? undefined : "settings-page-visually-hidden"}>{guest ? "Sign up free" : signingOut ? "Logging out…" : "Log out"}</span>
             </button>}
           </div>
+          {logoutProblem ? (
+            <div className="settings-page-logout-problem" role="alert">
+              <p>{logoutProblem} {guest ? null : "If you log out now, this device keeps a copy and puts it back the next time you sign in."}</p>
+              <div className="settings-page-logout-problem-actions">
+                {onCancelLogout ? <button className="thread-dialog-button" onClick={onCancelLogout} type="button">Stay</button> : null}
+                {onLogoutAnyway ? <button className="thread-dialog-button is-primary" onClick={onLogoutAnyway} type="button">{guest ? "Continue anyway" : "Log out anyway"}</button> : null}
+              </div>
+            </div>
+          ) : null}
           <label className="settings-page-search">
             <SettingsIcon path="M11 4.5a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13ZM20 20l-4.2-4.2" />
             <input

@@ -1233,6 +1233,8 @@ export function useMarkdownVault(args: {
       return entry.id;
     }, matchesCloud, message: localSaveError ?? message, uploadFailure, conflicts, saving, localSaveError, localDirectoryStatus,
     async flushLocal() { await saveAppState(); },
+    /** Copies edits that haven't reached the vault yet aside, synchronously; the next start for this account merges them back. */
+    rescueLocal() { rescueUnsavedEdits(); },
     localDirectories,
     async chooseDirectory() {
       // The chooser must run directly in the user gesture, before asynchronous queue work.
