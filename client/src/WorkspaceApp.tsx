@@ -7556,10 +7556,11 @@ function WorkspaceAppContent({
       {isMobileViewport ? null : <button type="button" className="document-header-action" aria-pressed={mapOpen}
         aria-label={mapOpen ? "Hide the map" : "Show the map around this document"} title={`${mapOpen ? "Hide the map" : "Show the map around this document"} (${isApplePlatform() ? "⌘G" : "Ctrl+G"})`}
         onClick={() => mapOpen ? handleToggleDocumentMap() : handleShowOnMap(conversation.id)}><MenuIcon name="map" size={16} /></button>}
-      {canRead ? <button type="button" className="document-header-action" aria-pressed={reading}
+      {/* A phone's top row keeps its room for the title: Read aloud and Full screen stay in ⋯ there (Stop and Leave stay here while on). */}
+      {canRead && (!isMobileViewport || reading) ? <button type="button" className="document-header-action" aria-pressed={reading}
         aria-label={reading ? "Stop reading aloud" : "Read aloud"} title={reading ? "Stop reading aloud" : "Read this document aloud"}
         onClick={() => setReadAloudId((current) => current === conversation.id ? null : conversation.id)}><MenuIcon name="speaker" size={16} /></button> : null}
-      {maximizedDocument?.id === conversation.id && !isMobileViewport ? null : renderFullScreenButton(conversation)}
+      {maximizedDocument?.id === conversation.id ? (isMobileViewport ? renderFullScreenButton(conversation) : null) : isMobileViewport ? null : renderFullScreenButton(conversation)}
     </>;
   }
 
@@ -7722,7 +7723,7 @@ function WorkspaceAppContent({
         onToggleMaximize={!isCompactDocument(conversation) ? (id) => maximizedDocument?.id === id ? setMaximizedDocumentId(null) : toggleMaximizedDocument(id) : undefined}
         onVersionHistory={conversation.document || conversation.kind === "note" ? (id) => setVersionHistory({ id }) : undefined} revealLabel={revealInFolderLabel()}
         groups={state.groups} onAssignGroup={features.groups ? handleAssignConversationGroup : undefined}
-        actionsInHeader={hasHeaderActions(conversation)}
+        actionsInHeader={hasHeaderActions(conversation)} menuKeepsListen={isMobileViewport}
         onFocusFallback={() => {
           const triggers = [...document.querySelectorAll<HTMLButtonElement>("[data-document-tab-id] .document-tab-menu-trigger")]
             .filter((button) => !button.closest("[hidden]"));

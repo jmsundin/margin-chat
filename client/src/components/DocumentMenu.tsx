@@ -95,6 +95,8 @@ export interface DocumentMenuProps {
   onPickWritingView?: () => void;
   /** The document's header already shows Ask AI, Map, Read aloud and Full screen, so the menu leaves them out. */
   actionsInHeader?: boolean;
+  /** A phone's top row has no room for Read aloud and Full screen, so its ⋯ menu keeps them. */
+  menuKeepsListen?: boolean;
 }
 
 const PAGE_MODES = [
@@ -115,7 +117,7 @@ const AGENT_EDIT_OPTIONS: Array<{ policy: "locked" | "open" | null; label: strin
 
 /** The same document actions are available from its tab and its reading pane. */
 export default function DocumentMenu({ conversation, pinned = false, familyPinned = false, minimized = false, closed = false,
-  onTogglePin, onTogglePinScope, onMinimize, onClose, onRestore, onNewMarginNote, onNewSideDocument, onAskAboutNote, onMoveToSideDocument, onMoveToMargin, onOpenBeside, onPutBackInMargin, onToggleHiddenFromAI, onSetAgentEdit, onMakeRoadmap, onShowOnMap, onToggleBoard, flashcardCount = 0, onReviewFlashcards, onMakeFlashcards, onCheckClaims, maximized = false, onToggleMaximize, onRename, onRevealInFolder, onVersionHistory, onReadAloud, readingAloud = false, revealLabel = "Reveal in Finder", groups = {}, onAssignGroup, className = "", onFocusFallback, pageView = false, languageLearning, onPickWritingView, onMoreFeatures, actionsInHeader = false }: DocumentMenuProps) {
+  onTogglePin, onTogglePinScope, onMinimize, onClose, onRestore, onNewMarginNote, onNewSideDocument, onAskAboutNote, onMoveToSideDocument, onMoveToMargin, onOpenBeside, onPutBackInMargin, onToggleHiddenFromAI, onSetAgentEdit, onMakeRoadmap, onShowOnMap, onToggleBoard, flashcardCount = 0, onReviewFlashcards, onMakeFlashcards, onCheckClaims, maximized = false, onToggleMaximize, onRename, onRevealInFolder, onVersionHistory, onReadAloud, readingAloud = false, revealLabel = "Reveal in Finder", groups = {}, onAssignGroup, className = "", onFocusFallback, pageView = false, languageLearning, onPickWritingView, onMoreFeatures, actionsInHeader = false, menuKeepsListen = false }: DocumentMenuProps) {
   const menuId = useId();
   const [open, setOpen] = useState(false);
   const [groupOpen, setGroupOpen] = useState(false);
@@ -213,10 +215,10 @@ export default function DocumentMenu({ conversation, pinned = false, familyPinne
 
   // The shortcut row, as settled when the menu opened; only actions this document offers, topped up from the defaults.
   const shortcutChoices: Partial<Record<MenuShortcut, { icon: MenuIconName; short: string; title: string; run: () => void }>> = {
-    ...onReadAloud && !actionsInHeader ? { readAloud: { icon: "speaker" as const, short: readingAloud ? "Stop" : "Read aloud", title: readingAloud ? "Stop reading aloud" : "Read this document aloud", run: () => use("readAloud", onReadAloud) } } : {},
+    ...onReadAloud && (!actionsInHeader || menuKeepsListen) ? { readAloud: { icon: "speaker" as const, short: readingAloud ? "Stop" : "Read aloud", title: readingAloud ? "Stop reading aloud" : "Read this document aloud", run: () => use("readAloud", onReadAloud) } } : {},
     ...onShowOnMap && !actionsInHeader ? { map: { icon: "map" as const, short: "Map", title: "Show the map around this document (⌘G)", run: () => use("map", onShowOnMap) } } : {},
     ...onVersionHistory ? { history: { icon: "history" as const, short: "History", title: "Version history", run: () => use("history", onVersionHistory) } } : {},
-    ...onToggleMaximize && !actionsInHeader ? { fullScreen: { icon: maximized ? "exitFullScreen" as const : "fullScreen" as const, short: maximized ? "Exit" : "Full screen", title: maximized ? "Leave full screen" : "Full screen", run: () => use("fullScreen", onToggleMaximize) } } : {},
+    ...onToggleMaximize && (!actionsInHeader || menuKeepsListen) ? { fullScreen: { icon: maximized ? "exitFullScreen" as const : "fullScreen" as const, short: maximized ? "Exit" : "Full screen", title: maximized ? "Leave full screen" : "Full screen", run: () => use("fullScreen", onToggleMaximize) } } : {},
     ...onTogglePin ? { pin: { icon: "pin" as const, short: pinned ? "Unpin" : "Pin", title: pinned ? "Unpin document" : "Pin document", run: () => use("pin", onTogglePin) } } : {},
     ...onRename ? { rename: { icon: "rename" as const, short: "Rename", title: "Rename document", run: () => { noteMenuUse("rename"); openRename(); } } } : {},
     ...onMinimize && !phone && !minimized ? { minimize: { icon: "minimize" as const, short: "Minimize", title: "Minimize document", run: () => use("minimize", onMinimize) } } : {},
@@ -284,13 +286,13 @@ export default function DocumentMenu({ conversation, pinned = false, familyPinne
         {onMoveToMargin ? <button type="button" role="menuitem" className="document-menu-item" title="Put this document back in the margin of the one it came from, beside its passage. It keeps its text."
           onClick={() => action(onMoveToMargin)}><MarginNoteIcon size={16} /><span>Move to margin</span></button> : null}
       </div> : null}
-      {onTogglePin || onRename || onVersionHistory || (onReviewFlashcards && flashcardCount > 0) || (!actionsInHeader && (onReadAloud || onShowOnMap || onToggleMaximize)) ? <MenuSection label="This document">
+      {onTogglePin || onRename || onVersionHistory || (onReviewFlashcards && flashcardCount > 0) || (!actionsInHeader && (onReadAloud || onShowOnMap || onToggleMaximize)) || (menuKeepsListen && (onReadAloud || onToggleMaximize)) ? <MenuSection label="This document">
         {/* Pages show Ask AI, Map, Read aloud and Full screen in their header; a note's menu keeps them here. */}
-        {!actionsInHeader && onReadAloud ? <button type="button" role="menuitem" className="document-menu-item" title={readingAloud ? "Close the player and stop reading this document aloud." : "Have this document read to you, with play, pause and skip buttons at the bottom of the screen."}
+        {(!actionsInHeader || menuKeepsListen) && onReadAloud ? <button type="button" role="menuitem" className="document-menu-item" title={readingAloud ? "Close the player and stop reading this document aloud." : "Have this document read to you, with play, pause and skip buttons at the bottom of the screen."}
           onClick={() => use("readAloud", onReadAloud)}><MenuIcon name="speaker" /><span>{readingAloud ? "Stop reading aloud" : "Read aloud"}</span></button> : null}
         {!actionsInHeader && onShowOnMap ? <button type="button" role="menuitem" className="document-menu-item" title="Show the map around this document, beside it (⌘G)."
           onClick={() => use("map", onShowOnMap)}><MenuIcon name="map" /><span>Show on map</span>{phone ? null : <kbd>{isApplePlatform() ? "⌘G" : "Ctrl+G"}</kbd>}</button> : null}
-        {!actionsInHeader && onToggleMaximize ? <button type="button" role="menuitem" className="document-menu-item" onClick={() => use("fullScreen", onToggleMaximize)}>
+        {(!actionsInHeader || menuKeepsListen) && onToggleMaximize ? <button type="button" role="menuitem" className="document-menu-item" onClick={() => use("fullScreen", onToggleMaximize)}>
           <MenuIcon name={maximized ? "exitFullScreen" : "fullScreen"} /><span>{maximized ? "Leave full screen" : "Full screen"}</span>
         </button> : null}
         {onReviewFlashcards && flashcardCount > 0 ? <button type="button" role="menuitem" className="document-menu-item"
