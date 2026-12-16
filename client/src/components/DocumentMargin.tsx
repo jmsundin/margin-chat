@@ -95,6 +95,10 @@ export function tabPeekWidth(edgeRight: number, textRight: number): number {
 const MARK_SIZE = 26;
 /** Between bubbles on neighbouring lines. */
 const BUBBLE_GAP = 4;
+/** Between notes shown open beside the page: room enough that each reads as its own note, with a faint rule halfway. */
+const SHOWN_GAP = 30;
+/** Where a shown note's name is, from the note's top-left in the margin: its first line's middle, just before its first letter. */
+const SHOWN_HEAD = { x: 9, y: 9 };
 /** A note pushed this far below its passage on the right goes to the left of the text instead, when there's room. */
 const CROWDED = 40;
 const LEFT_MIN_WIDTH = 150;
@@ -402,7 +406,7 @@ export default function DocumentMargin({ bodyRef, documentId, label, items, widt
         : allOpen ? item.anchorTop - 4
         : item.folded || marks ? (item.line ? item.line.y - item.height / 2 : item.anchorTop)
         : item.anchorTop - 4;
-      const gap = item.folded ? FOLDED_GAP : GAP;
+      const gap = item.folded ? FOLDED_GAP : allOpen ? SHOWN_GAP : GAP;
       const top = Math.max(cursor, wanted);
       const leftTop = Math.max(leftCursor, wanted);
       // A folded line just steps down under the open note: sending it across the page would be a jump.
@@ -688,6 +692,8 @@ export default function DocumentMargin({ bodyRef, documentId, label, items, widt
     syncScroll();
   }, [activeId, placements]);
 
+  /** The highest shown note: every note under it gets the faint rule that separates it from the one above. */
+  const topShown = Math.min(...Object.values(placements).map((placement) => placement.top));
   if (marks) return <aside className={`document-margin is-marks${fixedWidth ? " is-fixed-width" : ""}${sheet ? " is-phone" : ""}${tabsOut ? " has-tabs-out" : ""}`} ref={asideRef} aria-label={label} data-margin-notes-for={documentId}
     style={{ width: width + widenBy, flexBasis: width + widenBy, ...(tabPeek !== null ? { "--tab-peek": `${tabPeek}px` } : {}) } as CSSProperties}
     onPointerDownCapture={() => { pointerInside.current = Date.now(); }}
@@ -701,13 +707,29 @@ export default function DocumentMargin({ bodyRef, documentId, label, items, widt
         this document) lands here and tucks them back into the margin. */}
     {tabsOut ? <div className="document-margin-tabs-backdrop" aria-hidden="true" onPointerDown={() => setTabsOut(false)} /> : null}
     <div className="document-margin-track" ref={trackRef} style={{ height }}>
+      {/* Every shown note has a line from the end of its passage's first line to its name, so you can see
+          which words each note is about even when notes have stacked below their passages. */}
+      {allOpen ? <svg className="document-margin-links is-shown-links" width={1} height={height} aria-hidden="true">
+        {items.map((item) => {
+          const placement = placements[item.id];
+          if (!placement || placement.anchorTop === null) return null;
+          const x1 = Math.min((placement.line?.end ?? -12) + 5, -6), y1 = placement.line?.y ?? placement.anchorTop + 10;
+          const x2 = SHOWN_HEAD.x - 3, y2 = placement.top + SHOWN_HEAD.y;
+          const bend = (x2 - x1) * 0.5;
+          const lit = item.id === linkedId;
+          return <g key={item.id} className={lit ? "is-linked" : undefined}>
+            <path d={`M${x1} ${y1} C${x1 + bend} ${y1} ${x2 - bend} ${y2} ${x2} ${y2}`} />
+            <circle cx={x2} cy={y2} r={2.25} />
+          </g>;
+        })}
+      </svg> : null}
       {items.map((item) => {
         const placement = placements[item.id];
         const open = allOpen || openId === item.id;
         const text = bubbleText(item);
         // On a phone a note on a passage shows no button: its underlined passage is the button.
         const underlined = sheet && placement?.anchorTop !== null && placement?.anchorTop !== undefined;
-        return <div key={item.id} className={`document-margin-mark-slot${open ? " is-open" : ""}${underlined ? " is-underlined" : ""}`} style={{ top: placement?.top ?? 0, visibility: placement ? undefined : "hidden" }}>
+        return <div key={item.id} className={`document-margin-mark-slot${open ? " is-open" : ""}${underlined ? " is-underlined" : ""}${allOpen && placement && placement.top > topShown ? " has-note-above" : ""}`} style={{ top: placement?.top ?? 0, visibility: placement ? undefined : "hidden" }}>
           {/* Kept for keyboards and screen readers, out of sight: the passage is what you tap. */}
           {/* On a phone, a note about the whole page is a tab tucked part-way off the edge, showing the start of its title (see tabClick). */}
           {allOpen ? null : <button type="button" className={`document-margin-mark${underlined ? " is-offscreen" : sheet ? " is-tab" : ""}${item.ai ? " is-ai" : ""}${open ? " is-open" : ""}${item.id === passageHoverId ? " is-pointed" : ""}${item.pending ? " is-pending" : ""}`}
