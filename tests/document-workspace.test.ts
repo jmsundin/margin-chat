@@ -113,7 +113,8 @@ describe("side-by-side document workspace", () => {
     expect(setDocumentWidth(next, rootId, NaN)).toBe(next);
     expect(setDocumentWidth(next, "missing", 700)).toBe(next);
     expect(getDocumentWidth(setDocumentWidth(next, "a", 50).conversations, "a")).toBe(320);
-    expect(getDocumentWidth(setDocumentWidth(next, "a", 1800).conversations, "a")).toBe(980);
+    expect(getDocumentWidth(setDocumentWidth(next, "a", 1800).conversations, "a")).toBe(1800);
+    expect(getDocumentWidth(setDocumentWidth(next, "a", 99_999).conversations, "a")).toBe(3840);
   });
 
   test("deleting a branch prunes only its saved widths; resetting the final width restores legacy sizing", () => {

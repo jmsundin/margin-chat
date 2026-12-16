@@ -53,6 +53,9 @@
    see is the line you grab. Nothing shows until the pointer is on it; then a thin line runs the full edge. */
 .conversation-tree-expanded > .panel-resize-handle { top: 0; bottom: 0; width: 14px; right: -8px; }
 .conversation-tree-expanded > .panel-resize-handle.is-left-edge { left: -8px; right: auto; }
+/* Scrolling a document into view (opening one beside another, focusing one) stops short of the window's edge, so
+   the edge's grip is never left half off screen where it can't be grabbed. */
+.conversation-tree-expanded > .chat-panel { scroll-margin-inline: 24px; }
 /* Margin notes that hang past the document's edge push its right edge out past them (DocumentMargin sets the overhang). */
 .conversation-tree-expanded > .panel-resize-handle:not(.is-left-edge) { margin-right: calc(-1 * var(--margin-note-overhang, 0px)); }
 .conversation-tree-expanded > .panel-resize-handle::after {

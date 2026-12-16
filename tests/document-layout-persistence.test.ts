@@ -100,11 +100,11 @@ describe("document layout persistence", () => {
     const state = fixture();
     const root = state.conversations[state.rootId];
     root.documentLayout!.widthsById = {
-      [root.id]: 80, "side-first": 1700, "side-second": 513.5, "side-nested": "600",
+      [root.id]: 80, "side-first": 99999, "side-second": 513.5, "side-nested": "600",
       missing: 700, other: 700, toString: 700,
     } as unknown as Record<string, number>;
     const markdown = createMarkdownWorkspace(state);
-    const expected = { [root.id]: 320, "side-first": 980, "side-second": 513.5 };
+    const expected = { [root.id]: 320, "side-first": 3840, "side-second": 513.5 };
     for (const restored of [hydratePersistedState(state), createAppStateFromWorkspaceDocument(createWorkspaceDocument(state)),
       parseMarkdownWorkspace(markdown.manifest, markdown.files)]) {
       expect(restored!.conversations[root.id].documentLayout?.widthsById).toEqual(expected);

@@ -1,4 +1,4 @@
-import { isCompactDocument } from "@margin-chat/workspace-contracts";
+import { DOCUMENT_MAX_WIDTH_PX, DOCUMENT_MIN_WIDTH_PX, isCompactDocument } from "@margin-chat/workspace-contracts";
 import type { AppState, Conversation } from "../types";
 import { getConversationPath } from "./tree";
 import { getDocumentLinkTarget } from "./documentLinks";
@@ -76,7 +76,7 @@ export function setDocumentWidth(state: AppState, id: string, width: number | un
   if (!state.conversations[id] || (width !== undefined && !Number.isFinite(width))) return state;
   const { root, documents, minimizedIds } = getDocumentWorkspace(state.conversations, id);
   if (!root || root.parentId !== null) return state;
-  const nextWidth = width === undefined ? undefined : Math.max(320, Math.min(980, width));
+  const nextWidth = width === undefined ? undefined : Math.max(DOCUMENT_MIN_WIDTH_PX, Math.min(DOCUMENT_MAX_WIDTH_PX, width));
   if (root.documentLayout?.widthsById?.[id] === nextWidth) return state;
   const widthsById = { ...root.documentLayout?.widthsById };
   if (nextWidth === undefined) delete widthsById[id];
