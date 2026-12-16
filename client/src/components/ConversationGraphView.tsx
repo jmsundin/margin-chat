@@ -83,6 +83,7 @@ import { buildLibrary, type ExploreLayout } from "../lib/exploreLibrary";
 import ExploreLibrary from "./ExploreLibrary";
 import { pickAroundNeighbours, type AroundLayout, type AroundNeighbour } from "../lib/aroundRings";
 import MapSearchButton from "./MapSearchButton";
+import FamilyTreeMap from "./FamilyTreeMap";
 import ExploreLayoutMenu from "./ExploreLayoutMenu";
 import { MapZoomTrail, type MapZoomCrumb } from "./MapZoomLevels";
 import { describeSpotlight, spotlightHeat, spotlightNeighbours, type MapSpotlight, type SpotlightHeat } from "../lib/mapSpotlight";
@@ -1374,7 +1375,7 @@ export default function ConversationGraphView({
   // Tiles and Clusters show the map's topics as a library, whatever the Map groups its boxes by.
   // The map around one document (beside the page, or Note/Around) has no themes or topic boxes to file into
   // sections, so the library came up empty ("0 notes") over the map and hid its scope switch: it stays the map.
-  const libraryActive = !!exploreLayout && exploreLayout !== "canvas" && !scopeHidden && navigation.state.contentLens !== "concepts"
+  const libraryActive = !!exploreLayout && exploreLayout !== "canvas" && exploreLayout !== "tree" && !scopeHidden && navigation.state.contentLens !== "concepts"
     && scope.kind !== "focus";
   // Around one note (not the Note family view), Explore draws Rings unless Canvas was picked there.
   // Rings are your notes; on Wikipedia or an AI topic Explore draws that source instead.
@@ -4780,7 +4781,9 @@ export default function ConversationGraphView({
           <div ref={gridRef} className="conversation-graph-grid" style={gridLayerStyle} aria-hidden="true" />
           {renderExploreOverlay && layoutMenu ? renderExploreOverlay(layoutMenu)
             : ringsActive && scope.kind === "focus" && renderAround ? renderAround({ centerId: scope.conversationId, neighbours: aroundNeighbours, leading: layoutMenu, select: selectConversation })
-            : exploreLayout && exploreLayout !== "canvas" && exploreLayout !== "space" && !scopeHidden && renderPublicExplore ? renderPublicExplore(exploreLayout, exploreBar)
+            : exploreLayout === "tree" && !scopeHidden && !renderPublicExplore ? <FamilyTreeMap conversations={conversations}
+              startId={scope.kind === "focus" ? scope.conversationId : selectedConversationId ?? null} leading={exploreBar} onOpen={selectConversation} />
+            : exploreLayout && exploreLayout !== "canvas" && exploreLayout !== "space" && exploreLayout !== "tree" && !scopeHidden && renderPublicExplore ? renderPublicExplore(exploreLayout, exploreBar)
             : libraryRoot && exploreLayout && exploreLayout !== "canvas" ? <ExploreLibrary root={libraryRoot} layout={exploreLayout} conversations={conversations}
               links={documentConnections} selectedId={selectedConversationId} similarity={exploreLayout === "space" ? boxSimilarity : undefined} leading={exploreBar} sourceMenu={exploreSourceMenu} onOpenNote={selectConversation} />
             // On the Canvas the Layout menu and the topic search float in the top left corner rather than taking a row.
