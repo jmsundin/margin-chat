@@ -12,6 +12,7 @@ import { loadPdfjs, openPdf, readPdfPages } from "../lib/pdfDocuments";
 import { readPdfOutline, type PdfOutlineEntry } from "../lib/pdfOutline";
 import { publishPdfNavigation, takePendingPdfPage } from "../lib/pdfNavigation";
 import type { PdfRoadmapSource } from "../lib/pdfRoadmap";
+import { decodePdfFoundContents, encodePdfFoundContents, loadLocalPdfFoundContents, pdfFoundContentsPath, pickPdfFoundContents, saveLocalPdfFoundContents } from "../lib/pdfFoundContents";
 import { findPrintedContents, locatePrintedContents, parsePrintedContents, printedContentsPrompt, PRINTED_CONTENTS_SEARCH_PAGES } from "../lib/pdfPrintedContents";
 import PdfSidebar, { type PdfSidebarTab } from "./PdfSidebar";
 import { HTML_FRAME_SANDBOX, HTML_SOURCE_ID, htmlFrameDocument, htmlLayoutMessage, htmlThemeMessage, readHtmlFrameMessage, type HtmlAnchor, type HtmlRect, type HtmlScreen } from "../lib/htmlDocuments";
@@ -77,16 +78,6 @@ export function pdfPageSpan(pages: { first: number; lastLabel?: string }, labels
 }
 
 const flatCount = (entries: PdfOutlineEntry[]): number => entries.reduce((sum, entry) => sum + 1 + flatCount(entry.items), 0);
-
-const FOUND_CONTENTS_KEY = "margin-chat:pdf-found-contents:";
-
-/** Contents found in a PDF's printed table of contents earlier on this device. */
-function savedFoundContents(key: string): PdfOutlineEntry[] | null {
-  try {
-    const saved = JSON.parse(localStorage.getItem(FOUND_CONTENTS_KEY + key) ?? "null");
-    return Array.isArray(saved) && saved.length ? saved as PdfOutlineEntry[] : null;
-  } catch { return null; }
-}
 
 type Loaded = { status: "loading" } | { status: "missing" } | { status: "error"; message: string } | { status: "ready"; blob: Blob };
 
@@ -260,7 +251,9 @@ function PdfView(props: VaultFileViewerProps & { blob: Blob }) {
   const [labels, setLabels] = useState<string[] | null>(null);
   /** The contents came from the table of contents printed in the book, not the PDF's bookmarks. */
   const [printedContents, setPrintedContents] = useState<"none" | "busy" | "found" | "missing">("none");
-  const foundContentsKey = `${props.file.path}:${props.blob.size}`;
+  const media = useVaultMedia();
+  const mediaRef = useRef(media);
+  mediaRef.current = media;
   const [viewerWidth, setViewerWidth] = useState(0);
   const [viewportHeight, setViewportHeight] = useState(0);
   const viewerRef = useRef<HTMLElement>(null);
@@ -323,14 +316,27 @@ function PdfView(props: VaultFileViewerProps & { blob: Blob }) {
   useEffect(() => {
     if (!pdf || outline) return;
     let cancelled = false;
-    const useFound = (entries: PdfOutlineEntry[]) => {
+    const useFound = async (entries: PdfOutlineEntry[]) => {
       if (cancelled) return;
-      // No bookmarks of its own: contents found in its printed table of contents before stand in for them.
-      const found = entries.length ? null : savedFoundContents(foundContentsKey);
-      setOutline(found ?? entries);
+      if (entries.length) { setOutline(entries); return; }
+      // No bookmarks of its own: contents found in its printed table of contents before, on this
+      // device or another, stand in for them. The vault's copy is what other devices found.
+      const path = props.file.path, size = props.blob.size;
+      const local = loadLocalPdfFoundContents(path, size);
+      const vault = await Promise.resolve(mediaRef.current?.readText?.(pdfFoundContentsPath(path))).then(decodePdfFoundContents, () => null);
+      if (cancelled) return;
+      const found = pickPdfFoundContents(size, local, vault);
+      if (found && found !== local) saveLocalPdfFoundContents(path, found);
+      // Contents found here before they synced go up now, so other devices get them too.
+      if (found && found === local && (!vault || vault.size !== size || vault.savedAt < local.savedAt || !local.savedAt)) {
+        const value = { ...local, savedAt: local.savedAt || Date.now() };
+        saveLocalPdfFoundContents(path, value);
+        void mediaRef.current?.writeText?.(pdfFoundContentsPath(path), encodePdfFoundContents(value)).catch(() => undefined);
+      }
+      setOutline(found?.entries ?? entries);
       if (found) setPrintedContents("found");
     };
-    readPdfOutline(pdf).then(useFound, () => useFound([]));
+    readPdfOutline(pdf).then(useFound, () => useFound([])).catch(() => undefined);
     pdf.getPageLabels().then((found) => {
       // Labels that only repeat the page numbers add nothing.
       if (!cancelled && found?.some((label, index) => label !== String(index + 1))) setLabels(found);
@@ -407,7 +413,7 @@ function PdfView(props: VaultFileViewerProps & { blob: Blob }) {
   /**
    * Contents for a PDF without bookmarks, from the table of contents printed in it: read line by
    * line when its text allows, else written out by AI, then each entry put on the page where its
-   * heading really is. They show in the Contents tab and are kept on this device.
+   * heading really is. They show in the Contents tab and are kept with the vault, for every device.
    */
   async function findContents(pages: string[]): Promise<PdfOutlineEntry[] | null> {
     if (!pdf) return null;
@@ -423,7 +429,10 @@ function PdfView(props: VaultFileViewerProps & { blob: Blob }) {
     if (!outlineFound?.length) { setPrintedContents("missing"); return null; }
     setOutline(outlineFound);
     setPrintedContents("found");
-    try { localStorage.setItem(FOUND_CONTENTS_KEY + foundContentsKey, JSON.stringify(outlineFound)); } catch { /* storage may be full or blocked */ }
+    // Kept with the vault so every device shows these contents without finding them again.
+    const value = { size: props.blob.size, savedAt: Date.now(), entries: outlineFound };
+    saveLocalPdfFoundContents(props.file.path, value);
+    void mediaRef.current?.writeText?.(pdfFoundContentsPath(props.file.path), encodePdfFoundContents(value)).catch(() => undefined);
     return outlineFound;
   }
 
