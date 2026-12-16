@@ -1,0 +1,31 @@
+/* Map's Tree layout: a document on top, what grew from it hanging below on curves. */
+.explore-library.is-tree { --family-side: var(--accent); --family-note: #c7ab72; }
+:root[data-theme="light"] .explore-library.is-tree { --family-note: #947029; }
+.family-tree-scroll { flex: 1; min-height: 0; overflow: auto; padding: 18px 22px 40px; overscroll-behavior: contain; }
+.family-tree-root { display: flex; align-items: center; gap: 10px; min-height: 32px; }
+.family-tree-root-dot { flex: 0 0 auto; width: 10px; height: 10px; margin-left: 3px; border-radius: 50%; background: var(--ink); }
+.family-tree-root-title { min-width: 0; padding: 4px 6px; border: 0; border-radius: 7px; background: transparent; color: var(--ink); font: inherit; font-size: 16px; font-weight: 600; text-align: left; cursor: pointer; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.family-tree-root-title:hover { background: var(--button-surface); }
+.family-tree-level { position: relative; }
+.family-tree-curves { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
+.family-tree-curves path { fill: none; stroke: var(--family-side); stroke-width: 1.5; stroke-linecap: round; }
+.family-tree-curves path.is-note { stroke: var(--family-note); stroke-dasharray: 3 4; }
+.family-tree-list { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 4px 0 2px; list-style: none; }
+.family-tree-level.is-hanging > .family-tree-list { padding-left: 30px; }
+.family-tree-row { display: flex; align-items: center; gap: 6px; min-height: 34px; max-width: 640px; padding: 0 4px; border-radius: 8px; }
+.family-tree-row:hover, .family-tree-row:focus-within { background: var(--button-surface); }
+.family-tree-mark { flex: 0 0 auto; width: 7px; height: 7px; border-radius: 2px; background: var(--family-side); }
+.family-tree-item.is-note > .family-tree-row .family-tree-mark { border-radius: 50%; background: var(--family-note); }
+.family-tree-item.is-main > .family-tree-row .family-tree-mark { border-radius: 50%; background: var(--ink); }
+.family-tree-title { flex: 0 1 auto; min-width: 0; padding: 6px 4px; border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 14px; text-align: left; cursor: pointer; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; -webkit-touch-callout: none; user-select: none; }
+.family-tree-title:hover { text-decoration: underline; text-underline-offset: 3px; }
+.family-tree-count { flex: 0 0 auto; padding: 0 7px; border: 1px solid var(--line); border-radius: 999px; background: transparent; color: var(--muted); font: inherit; font-size: 11.5px; line-height: 20px; cursor: pointer; }
+.family-tree-count:hover { border-color: var(--accent); color: var(--ink); }
+.family-tree-focus { display: grid; place-items: center; flex: 0 0 26px; width: 26px; height: 26px; margin-left: auto; padding: 0; border: 0; border-radius: 7px; background: transparent; color: var(--muted); cursor: pointer; opacity: 0; }
+.family-tree-focus svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.family-tree-row:is(:hover, :focus-within) .family-tree-focus { opacity: 1; }
+.family-tree-focus:hover { background: var(--panel-strong); color: var(--ink); }
+@media (hover: none) { .family-tree-focus { opacity: 1; } .family-tree-row { min-height: 42px; } }
+.family-tree-empty { margin: 10px 0 0 30px; color: var(--muted); font-size: 13px; }
+.family-tree-hint { margin: 22px 0 0; color: var(--muted); font-size: 12px; }
+.explore-library.is-tree button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }

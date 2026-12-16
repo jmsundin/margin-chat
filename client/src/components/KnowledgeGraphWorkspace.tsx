@@ -756,7 +756,7 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
       {publicSpace && !exploring ? <PublicGraph leading={<>{sidebarToggle}{sidebarToggle ? viewToggle : null}{spaceSwitch}</>} onAskAI={onOpenAskAI} request={publicRequest}
         trailing={onOpenSearch ? <><span className="public-graph-spacer" />{publicLayoutMenu}{searchButton}</> : undefined}
         layoutMenu={publicLayoutMenu} onShowGraph={() => choosePublicLayout("canvas")} mode={pathActions ? publicMode : "explore"} onModeChange={choosePublicMode}
-        browse={publicLayout === "canvas" || publicLayout === "space" ? undefined : <ExplorePublic source={publicSource} layout={publicLayout} sourceMenu={renderPublicSourceMenu}
+        browse={publicLayout === "canvas" || publicLayout === "space" || publicLayout === "tree" ? undefined : <ExplorePublic source={publicSource} layout={publicLayout} sourceMenu={renderPublicSourceMenu}
           leading={onOpenSearch ? undefined : publicLayoutMenu}
           onPlace={(place) => { publicPlace.current = place; }}
           actions={publicActions} reader={readerPane} />}
