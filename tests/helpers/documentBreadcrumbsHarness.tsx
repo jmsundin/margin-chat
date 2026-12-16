@@ -140,7 +140,9 @@ try {
   assert.equal(menu().parentElement, browser.document.body, "The level escapes the toolbar's clipping.");
   assert.equal(menu().querySelector(".document-breadcrumb-menu-title strong").textContent, "Urban heat draft", "The page's menu opens on its title.");
   assert(menu().querySelector('.document-breadcrumb-menu-title [aria-label="Rename Urban heat draft"]'), "A pencil beside the title renames the page.");
-  assert.equal(menu().querySelector(".document-breadcrumb-menu-heading").textContent, "2 side docs · 1 note");
+  assert(menu().querySelector(".document-family"), "The page's side documents and notes hang from its title as a small tree.");
+  assert.equal(menu().querySelectorAll(".document-family-curves path").length, 3, "Each child has its own curve.");
+  assert.equal(menu().querySelectorAll(".document-family-curves path.is-note").length, 1, "Notes hang on a dashed curve.");
   assert.deepEqual(rowLabels(), ["Check source", "Cool roofs evidence", "Interview notes"], "Side documents are children of the document they came from.");
   assert.deepEqual(rowTags(), ["Open", "Open", null]);
   await hover(row("interviews"));
@@ -208,8 +210,16 @@ try {
   assert.equal(browser.document.activeElement, rowTitle("check"));
   await key(browser.document.activeElement, "ArrowDown");
   assert.equal(browser.document.activeElement, rowTitle("roofs"));
+  await key(browser.document.activeElement, "Tab");
+  await act(async () => row("roofs").querySelector('[aria-label="Expand Cool roofs evidence here"]').focus());
   await key(browser.document.activeElement, "ArrowRight");
-  assert.equal(browser.document.activeElement.getAttribute("aria-label"), "Expand Cool roofs evidence here");
+  assert.equal(menu().querySelector(".document-family-root strong").textContent, "Cool roofs evidence", "→ walks into a row: one with nothing inside becomes the root.");
+  assert(menu().querySelector(".document-family-empty"), "It says there is nothing inside yet.");
+  assert.equal(menu().querySelector(".document-family-up").getAttribute("aria-label"), "Up to Urban heat draft");
+  assert.equal(latest.activeConversationId, "main", "Walking the tree doesn't open anything.");
+  await key(browser.document.activeElement, "ArrowLeft");
+  assert.equal(menu().querySelector(".document-family-root strong").textContent, "Urban heat draft", "← goes back up.");
+  assert(menu().querySelector(".document-family-row"), "The page's children are back.");
   await key(browser.document.activeElement, "Escape");
   assert.equal(menu(), null);
   assert.equal(browser.document.activeElement, trigger(0), "Escape returns focus to the crumb.");

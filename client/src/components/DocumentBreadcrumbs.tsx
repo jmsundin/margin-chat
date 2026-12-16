@@ -1,8 +1,8 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { Conversation } from "../types";
 import { formatRelativeTime } from "../lib/conversationSearch";
-import { getDocumentBreadcrumbs, getDocumentKind, type DocumentKind } from "../lib/documentBreadcrumbs";
+import { getDocumentBreadcrumbs, getDocumentKind, getPresentedParentId, type DocumentKind } from "../lib/documentBreadcrumbs";
 import { getDocumentPreview } from "../lib/documentSources";
 import { useOutsideDismiss } from "../lib/useOutsideDismiss";
 import "./DocumentBreadcrumbs.css";
@@ -76,6 +76,12 @@ export default function DocumentBreadcrumbs({ conversations, focusedId, onScreen
       heading: level.parent ? `Children of ${titleOf(level.parent)}` : "Peer documents" };
   });
   const [openIndex, setOpenIndex] = useState<number | null>(null);
+  // The family tree under the page's title starts at the page and can walk into a child or up to a parent.
+  const [treeRootId, setTreeRootId] = useState(focusedId);
+  const treeList = useRef<HTMLUListElement>(null);
+  const [curveYs, setCurveYs] = useState<number[]>([]);
+  const swipe = useRef<{ x: number; y: number; id: string | null } | null>(null);
+  const focusTree = useRef(false);
   const [detail, setDetail] = useState<{ id: string; top: number; left: number } | null>(null);
   const bar = useRef<HTMLElement>(null);
   const list = useRef<HTMLOListElement>(null);
@@ -134,7 +140,8 @@ export default function DocumentBreadcrumbs({ conversations, focusedId, onScreen
   }
 
   useEffect(() => () => cancelTimer(), []);
-  useEffect(() => { setOpenIndex(null); setDetail(null); }, [focusedId]);
+  useEffect(() => { setOpenIndex(null); setDetail(null); setTreeRootId(focusedId); }, [focusedId]);
+  useEffect(() => { if (openIndex === null) setTreeRootId(focusedId); }, [openIndex, focusedId]);
   useEffect(() => { if (openIndex !== null && openIndex >= crumbs.length) close(); }, [crumbs.length, openIndex]);
   useOutsideDismiss(openIndex !== null, () => close(), bar, panel);
   useLayoutEffect(() => {
@@ -212,10 +219,109 @@ export default function DocumentBreadcrumbs({ conversations, focusedId, onScreen
     titles[next]?.focus(); titles[next]?.scrollIntoView?.({ block: "nearest" });
   }
 
+  const treeRoot = conversations[treeRootId] ?? conversations[focusedId];
+  const treeChildren = treeRoot ? childrenByParent.get(treeRoot.id) ?? [] : [];
+  const treeParentId = treeRoot ? getPresentedParentId(conversations, treeRoot.id) : null;
+  const treePath: Conversation[] = [];
+  for (let id = treeParentId; id && conversations[id] && !treePath.some((item) => item.id === id);) {
+    treePath.unshift(conversations[id]);
+    id = getPresentedParentId(conversations, id);
+  }
+
+  useLayoutEffect(() => {
+    // Each child hangs from the root on its own curve, ending level with the middle of its row.
+    const element = treeList.current;
+    if (!element) { setCurveYs((ys) => ys.length ? [] : ys); return; }
+    const ys = [...element.children].map((item) => (item as HTMLElement).offsetTop + (item as HTMLElement).offsetHeight / 2);
+    setCurveYs((previous) => previous.length === ys.length && previous.every((y, index) => y === ys[index]) ? previous : ys);
+  });
+
+  useLayoutEffect(() => {
+    // Walking the tree from the keyboard keeps focus in it: on the first child, or on the way back up.
+    if (!focusTree.current) return;
+    focusTree.current = false;
+    const scope = panel.current ?? bar.current;
+    const family = scope?.querySelector(".document-family") ?? (plain ? globalThis.document.querySelector(".document-family.is-phone") : null);
+    (family?.querySelector<HTMLElement>(".document-family-row .document-breadcrumb-row-title") ?? family?.querySelector<HTMLElement>(".document-family-up, .document-breadcrumb-rename"))?.focus();
+  }, [treeRootId]);
+
+  /** Into a row: the next level that peeks at its end becomes the root; a row with nothing inside takes focus itself. */
+  function treeInto(id: string) {
+    const peek = (childrenByParent.get(id) ?? [])[0];
+    setDetail(null);
+    focusTree.current = globalThis.document.activeElement?.closest(".document-family") != null;
+    setTreeRootId(peek?.id ?? id);
+  }
+  function treeUp() {
+    if (!treeParentId) return;
+    setDetail(null);
+    focusTree.current = globalThis.document.activeElement?.closest(".document-family") != null;
+    setTreeRootId(treeParentId);
+  }
+  function treeOpen(id: string) {
+    close();
+    if (id !== focusedId) onExpand(id);
+  }
+  function treePointerDown(event: ReactPointerEvent<HTMLElement>, id: string | null) {
+    if (event.pointerType === "mouse") return;
+    swipe.current = { x: event.clientX, y: event.clientY, id };
+  }
+  function treePointerUp(event: ReactPointerEvent<HTMLElement>) {
+    const start = swipe.current;
+    swipe.current = null;
+    if (!start) return;
+    const dx = event.clientX - start.x;
+    const dy = event.clientY - start.y;
+    if (Math.abs(dx) < 48 || Math.abs(dy) > Math.abs(dx) * 0.6) return;
+    if (dx < 0 && start.id) treeInto(start.id);
+    else if (dx > 0) treeUp();
+  }
+
+  function renderTree(phone: boolean) {
+    if (!treeRoot) return null;
+    const rootTitle = titleOf(treeRoot);
+    const rootIsPage = treeRoot.id === focusedId;
+    const last = curveYs.length ? curveYs[curveYs.length - 1] : 0;
+    return <div className={`document-family${phone ? " is-phone" : ""}`}
+      onPointerDown={(event) => treePointerDown(event, null)} onPointerUp={treePointerUp} onPointerCancel={() => { swipe.current = null; }}
+      onKeyDown={(event) => { if (event.key === "ArrowLeft" && treeParentId) { event.preventDefault(); event.stopPropagation(); treeUp(); } }}>
+      {treePath.length ? <button type="button" className="document-family-up" onClick={treeUp}
+        aria-label={`Up to ${titleOf(treePath[treePath.length - 1])}`}>
+        <Icon name="back" className="document-family-up-icon" />
+        <span className="document-family-path">{treePath.map(titleOf).join(" › ")}</span>
+      </button> : null}
+      <div className="document-breadcrumb-menu-title document-family-root">
+        <span className="document-family-root-dot" aria-hidden="true" />
+        {rootIsPage ? <strong title={rootTitle}>{rootTitle}</strong>
+          : <button type="button" className="document-family-root-open" title={`Go to ${rootTitle}`} onClick={() => treeOpen(treeRoot.id)}><strong>{rootTitle}</strong></button>}
+        {onRename && !(phone && rootIsPage) ? <button type="button" className="document-breadcrumb-rename" aria-label={`Rename ${rootTitle}`} title="Rename document"
+          onClick={() => { const id = treeRoot.id; close(); onRename(id); }}>
+          <Icon name="rename" className="document-breadcrumb-action-icon" />
+        </button> : null}
+      </div>
+      {treeChildren.length ? <div className="document-family-branches">
+        <svg className="document-family-curves" aria-hidden="true" width="40" height={Math.max(1, last + 2)}>
+          {treeChildren.map((child, index) => {
+            const y = curveYs[index];
+            if (y === undefined) return null;
+            const note = getDocumentKind(child) === "note";
+            return <path key={child.id} className={note ? "is-note" : "is-side"}
+              d={`M8 0 C 8 ${Math.max(6, y * 0.7)}, 12 ${y}, 30 ${y}`} />;
+          })}
+        </svg>
+        <ul ref={treeList} className="document-family-list">
+          {treeChildren.map((child) => renderRow(child, true))}
+        </ul>
+      </div> : <p className="document-family-empty">Nothing inside yet.</p>}
+      <p className="document-family-hint">{phone ? "Tap to go · swipe left to look inside · swipe right to go up" : "Click to go · → looks inside · ← goes up"}</p>
+    </div>;
+  }
+
   if (plain) {
     return <nav className="document-breadcrumbs is-plain" aria-label="Focused document path">
-      <ol className="document-breadcrumbs-list">
-        {crumbs.map(({ document, ahead }, index) => <li key={document.id} className={`document-breadcrumb${ahead ? " is-ahead" : ""}`}>
+      {/* The tree below starts with the page itself, so the path lists only the pages above it. */}
+      {crumbs.length > 1 ? <ol className="document-breadcrumbs-list">
+        {crumbs.slice(0, -1).map(({ document, ahead }, index) => <li key={document.id} className={`document-breadcrumb${ahead ? " is-ahead" : ""}`}>
           {index ? <span className="document-breadcrumb-separator" aria-hidden="true">›</span> : null}
           <button type="button" className="document-breadcrumb-link" data-breadcrumb-document-id={document.id}
             aria-current={document.id === focusedId ? "page" : undefined} disabled={document.id === focusedId} onClick={() => onExpand(document.id)}>
@@ -224,49 +330,53 @@ export default function DocumentBreadcrumbs({ conversations, focusedId, onScreen
               <span className="thread-streaming-dot" aria-hidden="true" /></span> : null}
           </button>
         </li>)}
-      </ol>
-      {below.length ? <div className="document-breadcrumbs-below">
-        <div className="document-header-section-label">{belowLabel}</div>
-        <ul className="document-breadcrumbs-list">
-          {below.map((document) => <li key={document.id} className="document-breadcrumb">
-            <button type="button" className="document-breadcrumb-link" data-breadcrumb-document-id={document.id} onClick={() => onExpand(document.id)}>
-              <Icon name={getDocumentKind(document)} className="document-breadcrumb-icon" />
-              <span className="document-breadcrumb-label">{titleOf(document)}</span>
-            </button>
-          </li>)}
-        </ul>
-      </div> : null}
+      </ol> : null}
+      <div className="document-breadcrumbs-below">{renderTree(true)}</div>
     </nav>;
   }
 
-  function renderRow(document: Conversation) {
+  function renderRow(document: Conversation, inTree = false) {
     const title = titleOf(document);
+    const inside = inTree ? childrenByParent.get(document.id) ?? [] : [];
+    const peek = inside[0];
     const here = document.id === focusedId;
     const onScreen = onScreenIds.has(document.id);
     const minimized = minimizedIds.has(document.id);
     const tag = here ? "Here" : onScreen ? "Open" : minimized ? "Minimized" : null;
-    return <div key={document.id} data-breadcrumb-document-id={document.id}
-      className={`document-breadcrumb-row${here ? " is-here" : onScreen || minimized ? " is-open" : ""}`}
-      onPointerEnter={(event) => showDetail(document.id, event.currentTarget)}
-      onFocus={(event) => showDetail(document.id, event.currentTarget)}>
+    const Row = inTree ? "li" : "div";
+    return <Row key={document.id} data-breadcrumb-document-id={document.id}
+      className={`document-breadcrumb-row${inTree ? ` document-family-row is-${getDocumentKind(document)}` : ""}${here ? " is-here" : onScreen || minimized ? " is-open" : ""}`}
+      onPointerEnter={(event) => { if (event.pointerType === "mouse" && panel.current) showDetail(document.id, event.currentTarget); }}
+      onFocus={(event) => { if (panel.current) showDetail(document.id, event.currentTarget); }}
+      onPointerDown={inTree ? (event) => { event.stopPropagation(); treePointerDown(event, document.id); } : undefined}
+      onPointerUp={inTree ? (event) => { event.stopPropagation(); treePointerUp(event); } : undefined}
+      onKeyDown={inTree ? (event) => {
+        if (event.key === "ArrowRight") { event.preventDefault(); event.stopPropagation(); treeInto(document.id); }
+        else if (event.key === "ArrowLeft") { event.preventDefault(); event.stopPropagation(); treeUp(); }
+      } : undefined}>
       <button type="button" className="document-breadcrumb-row-title" aria-current={here ? "page" : undefined}
         aria-describedby={detail?.id === document.id ? detailId : undefined}
-        onClick={() => choose(document.id, onExpand)}>
-        <Icon name={getDocumentKind(document)} className="document-breadcrumb-icon" />
+        onClick={() => inTree ? treeOpen(document.id) : choose(document.id, onExpand)}>
+        {inTree ? <span className="document-family-mark" aria-hidden="true" /> : <Icon name={getDocumentKind(document)} className="document-breadcrumb-icon" />}
         <span className="document-breadcrumb-row-label">{title}</span>
         {streamingIds.has(document.id) ? <span className="document-breadcrumb-streaming" title="AI writing">
           <span className="thread-streaming-dot" aria-hidden="true" /></span> : null}
         {tag ? <span className={`document-breadcrumb-tag is-${tag.toLowerCase()}`}>{tag}</span> : null}
       </button>
-      <button type="button" className="document-breadcrumb-action" disabled={here}
+      {peek ? <button type="button" className="document-family-peek" aria-label={`Look inside ${title}: ${titleOf(peek)}${inside.length > 1 ? ` and ${inside.length - 1} more` : ""}`}
+        title="Look inside" onClick={() => treeInto(document.id)}>
+        <span className="document-family-peek-label">{titleOf(peek)}</span>
+        {inside.length > 1 ? <span className="document-family-peek-count">+{inside.length - 1}</span> : null}
+      </button> : null}
+      {inTree && plain ? null : <span className={inTree ? "document-family-actions" : "document-breadcrumb-actions"}><button type="button" className="document-breadcrumb-action" disabled={here}
         aria-label={`Expand ${title} here`} title="Expand here" onClick={() => choose(document.id, onExpand)}>
         <Icon name="expand" className="document-breadcrumb-action-icon" />
       </button>
       <button type="button" className="document-breadcrumb-action" disabled={here}
         aria-label={`Open ${title} beside`} title="Open beside" onClick={() => choose(document.id, onOpenBeside)}>
         <Icon name="beside" className="document-breadcrumb-action-icon" />
-      </button>
-    </div>;
+      </button></span>}
+    </Row>;
   }
 
   const detailDocument = detail ? conversations[detail.id] : undefined;
@@ -329,21 +439,11 @@ export default function DocumentBreadcrumbs({ conversations, focusedId, onScreen
       onBlur={(event) => {
         if (!bar.current?.contains(event.relatedTarget) && !panel.current?.contains(event.relatedTarget)) close();
       }}>
-      {open.document.id === focusedId ? <div className="document-breadcrumb-menu-title">
-        <strong title={titleOf(open.document)}>{titleOf(open.document)}</strong>
-        {onRename ? <button type="button" className="document-breadcrumb-rename" aria-label={`Rename ${titleOf(open.document)}`} title="Rename document"
-          onClick={() => { const id = open.document.id; close(); onRename(id); }}>
-          <Icon name="rename" className="document-breadcrumb-action-icon" />
-        </button> : null}
-      </div> : null}
       <div ref={rows} className="document-breadcrumb-menu-list" onPointerLeave={() => setDetail(null)}>
-        {open.below.length ? <>
-          <div className="document-breadcrumb-menu-heading">{belowLabel}</div>
-          {open.below.map(renderRow)}
-        </> : null}
-        {open.options.length ? <>
+        {open.document.id === focusedId ? renderTree(false) : null}
+        {open.options.length && (open.document.id !== focusedId || treeRoot?.id === focusedId) ? <>
           <div className="document-breadcrumb-menu-heading">{open.heading}</div>
-          {open.options.map(renderRow)}
+          {open.options.map((option) => renderRow(option))}
         </> : null}
       </div>
     </nav>, document.body) : null}
