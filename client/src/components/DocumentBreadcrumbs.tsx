@@ -24,6 +24,8 @@ interface Props {
   plain?: boolean;
   /** When each document was last opened, so the trail below the focused document follows the latest child. */
   openedAt?: ReadonlyMap<string, number>;
+  /** The pencil beside the page's own title, at the top of its menu: opens Rename document. */
+  onRename?: (id: string) => void;
 }
 
 const KIND_LABELS: Record<DocumentKind, string> = {
@@ -38,6 +40,7 @@ const ICONS = {
   back: "M15 6l-6 6 6 6",
   expand: "M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7",
   beside: "M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM12 4v16",
+  rename: "M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4",
 };
 
 function Icon({ name, className }: { name: keyof typeof ICONS; className: string }) {
@@ -55,19 +58,23 @@ function hasOtherOptions(level: { document: Conversation; options: Conversation[
 }
 
 /** One breadcrumb follows the focused document; each level lists its peers to expand here or open beside. */
-export default function DocumentBreadcrumbs({ conversations, focusedId, onScreenIds, minimizedIds, streamingIds, backTitle, onBack, onExpand, onOpenBeside, trailing, plain = false, openedAt }: Props) {
+export default function DocumentBreadcrumbs({ conversations, focusedId, onScreenIds, minimizedIds, streamingIds, backTitle, onBack, onExpand, onOpenBeside, trailing, plain = false, openedAt, onRename }: Props) {
   const { levels, children: below, childrenByParent } = useMemo(() => getDocumentBreadcrumbs(conversations, focusedId, openedAt), [conversations, focusedId, openedAt]);
   // Below the focused document the path goes on by title: the latest child opened at each level.
   // The path ends at the page you're on. What grows from it (side documents and margin notes, closed ones too)
-  // waits behind one small chip after it, such as "2 side docs · 3 notes", instead of continuing the path into
-  // pages you aren't on.
+  // is in the page's own title menu, under a count such as "2 side docs · 3 notes", instead of continuing the
+  // path into pages you aren't on. The menu opens with the title and a pencil to rename it.
   const belowNotes = below.filter((option) => option.document?.marginNote).length;
   const belowSides = below.length - belowNotes;
   const belowLabel = [belowSides ? `${belowSides} side doc${belowSides === 1 ? "" : "s"}` : "", belowNotes ? `${belowNotes} note${belowNotes === 1 ? "" : "s"}` : ""].filter(Boolean).join(" · ");
-  const crumbs = [...levels.map((level) => ({ key: level.document.id, document: level.document, options: level.options,
-    ahead: false, children: false, heading: level.parent ? `Children of ${titleOf(level.parent)}` : "Peer documents" })),
-  ...below.length && !plain ? [{ key: `children-of-${focusedId}`, document: below[0]!, options: below, ahead: true, children: true,
-    heading: `Children of ${titleOf(conversations[focusedId]!)}` }] : []];
+  const crumbs = levels.map((level) => {
+    const here = level.document.id === focusedId;
+    return { key: level.document.id, document: level.document, ahead: false,
+      // Peers are worth listing only when there is another one to pick.
+      options: here && !hasOtherOptions(level) ? [] : level.options,
+      below: here ? below : [],
+      heading: level.parent ? `Children of ${titleOf(level.parent)}` : "Peer documents" };
+  });
   const [openIndex, setOpenIndex] = useState<number | null>(null);
   const [detail, setDetail] = useState<{ id: string; top: number; left: number } | null>(null);
   const bar = useRef<HTMLElement>(null);
@@ -80,7 +87,8 @@ export default function DocumentBreadcrumbs({ conversations, focusedId, onScreen
   const hoverOpenedAt = useRef(0);
   const panelId = useId();
   const detailId = useId();
-  const open = openIndex === null || !crumbs[openIndex] || (!crumbs[openIndex].children && !hasOtherOptions(crumbs[openIndex])) ? null : crumbs[openIndex];
+  const opens = (crumb: typeof crumbs[number]) => crumb.document.id === focusedId ? Boolean(onRename || crumb.below.length || crumb.options.length) : hasOtherOptions(crumb);
+  const open = openIndex === null || !crumbs[openIndex] || !opens(crumbs[openIndex]) ? null : crumbs[openIndex];
 
   function cancelTimer() { if (timer.current !== null) clearTimeout(timer.current); timer.current = null; }
   function close(returnFocus = false) {
@@ -151,7 +159,7 @@ export default function DocumentBreadcrumbs({ conversations, focusedId, onScreen
       });
     }
     position();
-    if (focusFirst.current) { rows.current?.querySelector<HTMLButtonElement>(".document-breadcrumb-row-title")?.focus(); focusFirst.current = false; }
+    if (focusFirst.current) { (rows.current?.querySelector<HTMLButtonElement>(".document-breadcrumb-row-title") ?? popup.querySelector<HTMLButtonElement>("button"))?.focus(); focusFirst.current = false; }
     const onScroll = (event: Event) => {
       if (event.target instanceof Node && popup.contains(event.target)) { setDetail(null); return; }
       position();
@@ -159,7 +167,7 @@ export default function DocumentBreadcrumbs({ conversations, focusedId, onScreen
     window.addEventListener("resize", position);
     window.addEventListener("scroll", onScroll, true);
     return () => { window.removeEventListener("resize", position); window.removeEventListener("scroll", onScroll, true); };
-  }, [openIndex, open?.options.length]);
+  }, [openIndex, open?.options.length, open?.below.length]);
 
   useEffect(() => {
     const surface = panel.current;
@@ -217,7 +225,48 @@ export default function DocumentBreadcrumbs({ conversations, focusedId, onScreen
           </button>
         </li>)}
       </ol>
+      {below.length ? <div className="document-breadcrumbs-below">
+        <div className="document-header-section-label">{belowLabel}</div>
+        <ul className="document-breadcrumbs-list">
+          {below.map((document) => <li key={document.id} className="document-breadcrumb">
+            <button type="button" className="document-breadcrumb-link" data-breadcrumb-document-id={document.id} onClick={() => onExpand(document.id)}>
+              <Icon name={getDocumentKind(document)} className="document-breadcrumb-icon" />
+              <span className="document-breadcrumb-label">{titleOf(document)}</span>
+            </button>
+          </li>)}
+        </ul>
+      </div> : null}
     </nav>;
+  }
+
+  function renderRow(document: Conversation) {
+    const title = titleOf(document);
+    const here = document.id === focusedId;
+    const onScreen = onScreenIds.has(document.id);
+    const minimized = minimizedIds.has(document.id);
+    const tag = here ? "Here" : onScreen ? "Open" : minimized ? "Minimized" : null;
+    return <div key={document.id} data-breadcrumb-document-id={document.id}
+      className={`document-breadcrumb-row${here ? " is-here" : onScreen || minimized ? " is-open" : ""}`}
+      onPointerEnter={(event) => showDetail(document.id, event.currentTarget)}
+      onFocus={(event) => showDetail(document.id, event.currentTarget)}>
+      <button type="button" className="document-breadcrumb-row-title" aria-current={here ? "page" : undefined}
+        aria-describedby={detail?.id === document.id ? detailId : undefined}
+        onClick={() => choose(document.id, onExpand)}>
+        <Icon name={getDocumentKind(document)} className="document-breadcrumb-icon" />
+        <span className="document-breadcrumb-row-label">{title}</span>
+        {streamingIds.has(document.id) ? <span className="document-breadcrumb-streaming" title="AI writing">
+          <span className="thread-streaming-dot" aria-hidden="true" /></span> : null}
+        {tag ? <span className={`document-breadcrumb-tag is-${tag.toLowerCase()}`}>{tag}</span> : null}
+      </button>
+      <button type="button" className="document-breadcrumb-action" disabled={here}
+        aria-label={`Expand ${title} here`} title="Expand here" onClick={() => choose(document.id, onExpand)}>
+        <Icon name="expand" className="document-breadcrumb-action-icon" />
+      </button>
+      <button type="button" className="document-breadcrumb-action" disabled={here}
+        aria-label={`Open ${title} beside`} title="Open beside" onClick={() => choose(document.id, onOpenBeside)}>
+        <Icon name="beside" className="document-breadcrumb-action-icon" />
+      </button>
+    </div>;
   }
 
   const detailDocument = detail ? conversations[detail.id] : undefined;
@@ -239,7 +288,7 @@ export default function DocumentBreadcrumbs({ conversations, focusedId, onScreen
           const streaming = streamingIds.has(crumb.document.id) ? <span className="document-breadcrumb-streaming" title="AI writing">
             <span className="thread-streaming-dot" aria-hidden="true" /></span> : null;
           // A level with no other documents has nothing to pick, so it shows no menu: just the title.
-          if (!crumb.children && !hasOtherOptions(crumb)) return <li key={crumb.key} className={`document-breadcrumb is-alone${crumb.ahead ? " is-ahead" : ""}`}>
+          if (!opens(crumb)) return <li key={crumb.key} className="document-breadcrumb is-alone">
             {index ? <span className="document-breadcrumb-separator" aria-hidden="true">›</span> : null}
             <button type="button" className="document-breadcrumb-trigger" data-breadcrumb-document-id={crumb.document.id}
               ref={(element) => { if (element) triggers.current.set(index, element); else triggers.current.delete(index); }}
@@ -248,30 +297,17 @@ export default function DocumentBreadcrumbs({ conversations, focusedId, onScreen
               {streaming}
             </button>
           </li>;
-          if (crumb.children) return <li key={crumb.key} className="document-breadcrumb is-children"
-            onPointerEnter={(event) => enter(index, event.pointerType, event.buttons)} onPointerLeave={leave}>
-            <button type="button" className="document-breadcrumb-trigger document-breadcrumb-children"
-              ref={(element) => { if (element) triggers.current.set(index, element); else triggers.current.delete(index); }}
-              aria-expanded={openIndex === index} aria-controls={openIndex === index ? panelId : undefined}
-              aria-label={`${crumb.heading}: ${belowLabel}`} title={crumb.heading}
-              onClick={() => openIndex === index && Date.now() - hoverOpenedAt.current > 600 ? close() : show(index)}
-              onKeyDown={(event) => {
-                if (event.key === "ArrowDown") { event.preventDefault(); event.stopPropagation(); show(index, true); }
-                else if (event.key === "Escape" && openIndex !== null) { event.preventDefault(); event.stopPropagation(); close(true); }
-              }}>
-              <Icon name="beside" className="document-breadcrumb-children-icon" />
-              <span>{belowLabel}</span>
-              <Icon name="chevron" className="document-breadcrumb-chevron" />
-            </button>
-          </li>;
-          return <li key={crumb.key} className={`document-breadcrumb${crumb.ahead ? " is-ahead" : ""}`}
+          // The page's own title: its menu holds Rename, its side documents and notes, and its peers.
+          const countLabel = current ? belowLabel : "";
+          return <li key={crumb.key} className={`document-breadcrumb${current ? " is-current" : ""}`}
             onPointerEnter={(event) => enter(index, event.pointerType, event.buttons)} onPointerLeave={leave}>
             {index ? <span className="document-breadcrumb-separator" aria-hidden="true">›</span> : null}
             <button type="button" className="document-breadcrumb-trigger"
               ref={(element) => { if (element) triggers.current.set(index, element); else triggers.current.delete(index); }}
               aria-current={current ? "page" : undefined} aria-expanded={openIndex === index}
               aria-controls={openIndex === index ? panelId : undefined}
-              aria-label={`${label} (${crumb.heading}: ${crumb.options.length})`}
+              aria-label={current ? `${label}${countLabel ? ` (${countLabel})` : ""}: rename, side documents and notes` : `${label} (${crumb.heading}: ${crumb.options.length})`}
+              title={current ? countLabel ? `${label} · ${countLabel}` : label : undefined}
               // A click right after hover opened the level keeps it open instead of toggling it shut.
               onClick={() => openIndex === index && Date.now() - hoverOpenedAt.current > 600 ? close() : show(index)}
               onKeyDown={(event) => {
@@ -280,6 +316,7 @@ export default function DocumentBreadcrumbs({ conversations, focusedId, onScreen
               }}>
               <span className="document-breadcrumb-label">{label}</span>
               {streaming}
+              {current && crumb.below.length ? <span className="document-breadcrumb-count" aria-hidden="true">{crumb.below.length}</span> : null}
               <Icon name="chevron" className="document-breadcrumb-chevron" />
             </button>
           </li>;
@@ -287,42 +324,27 @@ export default function DocumentBreadcrumbs({ conversations, focusedId, onScreen
       </ol>
       {trailing}
     </nav>
-    {open && openIndex !== null ? createPortal(<nav ref={panel} id={panelId} className="document-breadcrumb-menu" aria-label={open.heading}
+    {open && openIndex !== null ? createPortal(<nav ref={panel} id={panelId} className="document-breadcrumb-menu" aria-label={open.document.id === focusedId ? titleOf(open.document) : open.heading}
       onPointerEnter={cancelTimer} onPointerLeave={leave} onKeyDown={moveFocus}
       onBlur={(event) => {
         if (!bar.current?.contains(event.relatedTarget) && !panel.current?.contains(event.relatedTarget)) close();
       }}>
-      <div className="document-breadcrumb-menu-heading">{open.heading}</div>
+      {open.document.id === focusedId ? <div className="document-breadcrumb-menu-title">
+        <strong title={titleOf(open.document)}>{titleOf(open.document)}</strong>
+        {onRename ? <button type="button" className="document-breadcrumb-rename" aria-label={`Rename ${titleOf(open.document)}`} title="Rename document"
+          onClick={() => { const id = open.document.id; close(); onRename(id); }}>
+          <Icon name="rename" className="document-breadcrumb-action-icon" />
+        </button> : null}
+      </div> : null}
       <div ref={rows} className="document-breadcrumb-menu-list" onPointerLeave={() => setDetail(null)}>
-        {open.options.map((document) => {
-          const title = titleOf(document);
-          const here = document.id === focusedId;
-          const onScreen = onScreenIds.has(document.id);
-          const minimized = minimizedIds.has(document.id);
-          const tag = here ? "Here" : onScreen ? "Open" : minimized ? "Minimized" : null;
-          return <div key={document.id} data-breadcrumb-document-id={document.id}
-            className={`document-breadcrumb-row${here ? " is-here" : onScreen || minimized ? " is-open" : ""}`}
-            onPointerEnter={(event) => showDetail(document.id, event.currentTarget)}
-            onFocus={(event) => showDetail(document.id, event.currentTarget)}>
-            <button type="button" className="document-breadcrumb-row-title" aria-current={here ? "page" : undefined}
-              aria-describedby={detail?.id === document.id ? detailId : undefined}
-              onClick={() => choose(document.id, onExpand)}>
-              <Icon name={getDocumentKind(document)} className="document-breadcrumb-icon" />
-              <span className="document-breadcrumb-row-label">{title}</span>
-              {streamingIds.has(document.id) ? <span className="document-breadcrumb-streaming" title="AI writing">
-                <span className="thread-streaming-dot" aria-hidden="true" /></span> : null}
-              {tag ? <span className={`document-breadcrumb-tag is-${tag.toLowerCase()}`}>{tag}</span> : null}
-            </button>
-            <button type="button" className="document-breadcrumb-action" disabled={here}
-              aria-label={`Expand ${title} here`} title="Expand here" onClick={() => choose(document.id, onExpand)}>
-              <Icon name="expand" className="document-breadcrumb-action-icon" />
-            </button>
-            <button type="button" className="document-breadcrumb-action" disabled={here}
-              aria-label={`Open ${title} beside`} title="Open beside" onClick={() => choose(document.id, onOpenBeside)}>
-              <Icon name="beside" className="document-breadcrumb-action-icon" />
-            </button>
-          </div>;
-        })}
+        {open.below.length ? <>
+          <div className="document-breadcrumb-menu-heading">{belowLabel}</div>
+          {open.below.map(renderRow)}
+        </> : null}
+        {open.options.length ? <>
+          <div className="document-breadcrumb-menu-heading">{open.heading}</div>
+          {open.options.map(renderRow)}
+        </> : null}
       </div>
     </nav>, document.body) : null}
     {open && detail && detailDocument ? createPortal(<div id={detailId} role="tooltip" className="document-breadcrumb-detail"

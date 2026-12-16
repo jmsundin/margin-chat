@@ -204,9 +204,9 @@ function clampScale(scale: number) {
   return Math.min(MAX_SCALE, Math.max(MIN_SCALE, Math.round(scale * 100) / 100));
 }
 
-function ZoomBar(props: { label: string; scale: number | null; fit: boolean; onScale: (scale: number) => void; onFit: () => void; target?: HTMLElement | null; children?: React.ReactNode }) {
+function ZoomBar(props: { label: string; scale: number | null; fit: boolean; onScale: (scale: number) => void; onFit?: () => void; target?: HTMLElement | null; children?: React.ReactNode; className?: string }) {
   const percent = props.scale ? `${Math.round(props.scale * 100)}%` : "…";
-  const bar = <div className={`vault-file-toolbar${props.target ? " is-in-header" : ""}`} role="toolbar" aria-label={`${props.label} view`}>
+  const bar = <div className={`vault-file-toolbar${props.target ? " is-in-header" : ""}${props.className ? ` ${props.className}` : ""}`} role="toolbar" aria-label={`${props.label} view`}>
     {props.children}
     <span className="vault-file-toolbar-spacer" />
     <button type="button" aria-label="Zoom out" title="Zoom out" disabled={!props.scale || props.scale <= MIN_SCALE}
@@ -214,7 +214,7 @@ function ZoomBar(props: { label: string; scale: number | null; fit: boolean; onS
     <span className="vault-file-zoom" aria-live="polite">{percent}</span>
     <button type="button" aria-label="Zoom in" title="Zoom in" disabled={!props.scale || props.scale >= MAX_SCALE}
       onClick={() => props.scale && props.onScale(clampScale(props.scale * 1.2))}>+</button>
-    <button type="button" aria-pressed={props.fit} title="Fit to width" onClick={props.onFit}>Fit width</button>
+    {props.onFit ? <button type="button" aria-pressed={props.fit} title="Fit to width" onClick={props.onFit}>Fit width</button> : null}
   </div>;
   return props.target ? createPortal(bar, props.target) : bar;
 }
@@ -258,6 +258,10 @@ function PdfView(props: VaultFileViewerProps & { blob: Blob }) {
   const [viewportHeight, setViewportHeight] = useState(0);
   const viewerRef = useRef<HTMLElement>(null);
   const frameRef = useRef<HTMLDivElement>(null);
+  /** The floating page controls: shown at the top, hidden while reading down, back on any scroll up. */
+  const [controlsShown, setControlsShown] = useState(true);
+  /** The next scroll is a zoom keeping its spot, not the reader moving, so the controls stay as they are. */
+  const zoomJump = useRef(false);
   const overlay = viewerWidth > 0 && viewerWidth < SIDEBAR_BESIDE_MIN_WIDTH;
 
   function changeSidebar(next: { open: boolean; tab: PdfSidebarTab }) {
@@ -608,8 +612,9 @@ function PdfView(props: VaultFileViewerProps & { blob: Blob }) {
     const element = anchor && frame?.querySelector<HTMLElement>(`[data-pdf-page="${anchor.page}"]`);
     const scroller = frame?.closest<HTMLElement>(".document-body");
     if (!anchor || !frame || !element || !scroller) return;
-    // The jump is the zoom's, not the reader scrolling down, so the phone header stays put.
+    // The jump is the zoom's, not the reader scrolling down, so the phone header and the page controls stay put.
     markZoomScroll(scroller);
+    zoomJump.current = true;
     const rect = element.getBoundingClientRect();
     scroller.scrollTop += rect.top + anchor.y * rect.height - anchor.clientY;
     frame.scrollLeft += rect.left + anchor.x * rect.width - anchor.clientX;
@@ -634,6 +639,23 @@ function PdfView(props: VaultFileViewerProps & { blob: Blob }) {
     const listener = () => reportPage();
     scroller.addEventListener("scroll", listener, { passive: true });
     return () => scroller.removeEventListener("scroll", listener);
+  }, [pdf]);
+  useEffect(() => {
+    // Like a browser's address bar: reading down puts the page controls away, any scroll up brings them back.
+    // They float over the pages, so showing or hiding them never moves the text.
+    const scroller = frameRef.current?.closest<HTMLElement>(".document-body");
+    if (!scroller) return;
+    let last = scroller.scrollTop;
+    const onScroll = () => {
+      const top = scroller.scrollTop;
+      if (zoomJump.current) { zoomJump.current = false; last = top; return; }
+      if (top < 40) { last = top; setControlsShown(true); return; }
+      if (Math.abs(top - last) < 8) return;
+      setControlsShown(top < last);
+      last = top;
+    };
+    scroller.addEventListener("scroll", onScroll, { passive: true });
+    return () => scroller.removeEventListener("scroll", onScroll);
   }, [pdf]);
 
   function measured(page: number, size: PageSize) {
@@ -674,14 +696,18 @@ function PdfView(props: VaultFileViewerProps & { blob: Blob }) {
   return <section className={`vault-file-viewer vault-file-pdf${sidebar.open && pdf ? " has-sidebar" : ""}${overlay ? " is-narrow" : ""}`}
     ref={viewerRef} aria-label={`PDF: ${props.file.path}`}
     style={viewportHeight ? { ["--vault-pdf-sidebar-height" as string]: `${viewportHeight}px` } : undefined}>
-    <ZoomBar label="PDF" target={props.toolbarTarget} scale={shownScale} fit={fit} onFit={() => zoomFromToolbar({ fit: true })} onScale={(scale) => zoomFromToolbar({ scale })}>
-      <button type="button" className="vault-pdf-sidebar-toggle" aria-pressed={sidebar.open} disabled={!pdf}
-        aria-label={sidebar.open ? "Hide thumbnails and contents" : "Show thumbnails and contents"} title={sidebar.open ? "Hide thumbnails and contents" : "Show thumbnails and contents"}
-        onClick={() => changeSidebar({ ...sidebar, open: !sidebar.open })}>
+    {/* The page controls float over the top of the pages: Thumbnails and contents in the top left corner, the
+        page and zoom in the top right. Reading down puts them away; scrolling up brings them back. */}
+    <div className={`vault-pdf-float${controlsShown ? "" : " is-hidden"}`} inert={!controlsShown}>
+      {sidebar.open && pdf ? null : <button type="button" className="vault-pdf-sidebar-toggle vault-pdf-float-button" aria-pressed={sidebar.open} disabled={!pdf}
+        aria-label="Show thumbnails and contents" title="Show thumbnails and contents"
+        onClick={() => changeSidebar({ ...sidebar, open: true })}>
         <svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round"><rect x="1.75" y="2.25" width="12.5" height="11.5" rx="1.5" /><path d="M6 2.25v11.5M3.25 5h1.25M3.25 7.5h1.25M3.25 10h1.25" strokeLinecap="round" /></svg>
-      </button>
-      <span className="vault-file-page-count">{pdf ? `Page ${labels?.[currentPage - 1] && labels[currentPage - 1] !== String(currentPage) ? `${labels[currentPage - 1]} (${currentPage})` : currentPage} of ${pdf.numPages}` : "Opening…"}</span>
-    </ZoomBar>
+      </button>}
+      <ZoomBar label="PDF" className="vault-pdf-float-zoom" scale={shownScale} fit={fit} onScale={(scale) => { zoomJump.current = true; zoomFromToolbar({ scale }); }}>
+        <span className="vault-file-page-count">{pdf ? `${labels?.[currentPage - 1] && labels[currentPage - 1] !== String(currentPage) ? `${labels[currentPage - 1]} (${currentPage})` : currentPage} / ${pdf.numPages}` : "Opening…"}</span>
+      </ZoomBar>
+    </div>
     <div className="vault-pdf-layout">
     {sidebar.open && pdf ? <PdfSidebar pdf={pdf} tab={sidebar.tab} onTab={(tab) => changeSidebar({ ...sidebar, tab })} sizes={sizes} labels={labels}
       outline={outline} currentPage={currentPage} onJump={jumpTo} onClose={() => changeSidebar({ ...sidebar, open: false })}

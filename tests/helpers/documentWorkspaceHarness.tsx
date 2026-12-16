@@ -326,7 +326,7 @@ try {
   assert.equal(container.querySelector(`[data-document-id="${nestedId}"]`), null);
   assert.equal(container.querySelector(`.document-breadcrumb [data-breadcrumb-document-id="${nestedId}"]`), null,
     "The path ends at the page you're on: a minimized grandchild is not a step in it.");
-  assert(container.querySelector(".document-breadcrumb.is-children"), "The page's side documents wait behind one chip after the path.");
+  assert(container.querySelector('.document-breadcrumb.is-current .document-breadcrumb-count'), "The page's side documents wait in its title's menu, counted beside the title.");
   assert(getDocumentWorkspace(latest.conversations, nestedId).minimizedIds.includes(nestedId));
   assert.equal(latest.activeConversationId, sideId);
   assert.equal(latest.conversations[nestedId].parentId, sideId);

@@ -101,7 +101,8 @@ import { DEFAULT_NOTEBOOK_PREFS, THINKS_SHORTCUT_LABEL, isThinksShortcut, readNo
 import MinimizedChildNodes, { getMinimizedChildNodesWidth, type MinimizedChildNode } from "./components/MinimizedChildNodes";
 import DocumentBreadcrumbs from "./components/DocumentBreadcrumbs";
 import type { GraphDockControls } from "./components/ConversationGraphView";
-import DocumentMenu from "./components/DocumentMenu";
+import DocumentMenu, { RenameDocumentDialog } from "./components/DocumentMenu";
+import { MenuIcon } from "./components/menuIcons";
 import DocumentModeSwitch from "./components/DocumentModeSwitch";
 import ReadAloudPlayer from "./components/ReadAloudPlayer";
 import { DOCUMENT_MODE_LABELS, automaticModeReason, clearDocumentModePick, codeShareOf, documentModeOf, saveDocumentModePick, useDocumentModePicks, type DocumentMode } from "./lib/documentModes";
@@ -1727,6 +1728,8 @@ function WorkspaceAppContent({
   const [languageStudy, setLanguageStudy] = useState<{ documentId: string; nonce: number } | null>(null);
   /** The document Read aloud is reading, with its player floating at the bottom of the screen. */
   const [readAloudId, setReadAloudId] = useState<string | null>(null);
+  /** The document whose Rename dialog is open from the pencil beside its title. */
+  const [renameDocumentId, setRenameDocumentId] = useState<string | null>(null);
   const [flashcardReview, setFlashcardReview] = useState<{ title: string; docIds?: ReadonlySet<string>; docId?: string } | null>(null);
   const flashcardCountByDoc = useMemo(() => {
     const counts = new Map<string, number>();
@@ -7399,6 +7402,7 @@ function WorkspaceAppContent({
       minimizedIds={new Set(getDocumentWorkspace(state.conversations, activeConversation.id).minimizedIds)}
       backTitle={backId ? state.conversations[backId].title || "Untitled document" : null} onBack={handleDocumentBack}
       onExpand={handleExpandDocumentHere} onOpenBeside={handleOpenDocumentBeside} plain={plain} openedAt={documentOpenedAt}
+      onRename={setRenameDocumentId}
       // On a computer the compass sits beside the path it continues; phones list the views as tabs below it.
       // The map beside the document (⌘G) shows its neighbours, so the path needs no compass or outline next to it.
       trailing={undefined} />;
@@ -7457,6 +7461,34 @@ function WorkspaceAppContent({
   }
 
   /** Full screen: the document alone, with the header and side panels put away. The same place in its header leads back out. */
+  /**
+   * Ask AI, Map, Read aloud and Full screen, always in a page's header (a phone's top row), so the ⋯ menu
+   * doesn't hold them. Notes and boards keep them in their ⋯ menu.
+   */
+  function hasHeaderActions(conversation: Conversation) {
+    return !isCompactDocument(conversation) && conversation.nodeType !== "board";
+  }
+  function renderDocumentHeaderActions(conversation: Conversation) {
+    if (!hasHeaderActions(conversation)) return null;
+    const title = conversation.title || "Untitled document";
+    const canAsk = conversation.document || conversation.kind === "note" || isPlayPage(conversation) && !isHiddenFromAI(conversation);
+    const canRead = conversation.document || conversation.kind === "note";
+    const mapOpen = shownSheet.mode !== "page" && conversation.id === activeConversation.id;
+    const reading = readAloudId === conversation.id;
+    return <>
+      {canAsk ? <button type="button" className="document-header-action" aria-label={`Ask AI about ${title}`} title="Ask AI about this document"
+        onClick={() => { rememberAskScope("note"); setNoteChatFor(conversation.id); }}><MenuIcon name="ask" size={16} /></button> : null}
+      {/* A phone's top row already has its own Map button. */}
+      {isMobileViewport ? null : <button type="button" className="document-header-action" aria-pressed={mapOpen}
+        aria-label={mapOpen ? "Hide the map" : "Show the map around this document"} title={`${mapOpen ? "Hide the map" : "Show the map around this document"} (${isApplePlatform() ? "⌘G" : "Ctrl+G"})`}
+        onClick={() => mapOpen ? handleToggleDocumentMap() : handleShowOnMap(conversation.id)}><MenuIcon name="map" size={16} /></button>}
+      {canRead ? <button type="button" className="document-header-action" aria-pressed={reading}
+        aria-label={reading ? "Stop reading aloud" : "Read aloud"} title={reading ? "Stop reading aloud" : "Read this document aloud"}
+        onClick={() => setReadAloudId((current) => current === conversation.id ? null : conversation.id)}><MenuIcon name="speaker" size={16} /></button> : null}
+      {maximizedDocument?.id === conversation.id && !isMobileViewport ? null : renderFullScreenButton(conversation)}
+    </>;
+  }
+
   function renderFullScreenButton(conversation: Conversation = activeConversation) {
     if (isCompactDocument(conversation)) return null;
     if (maximizedDocument?.id === conversation.id) {
@@ -7616,6 +7648,7 @@ function WorkspaceAppContent({
         onToggleMaximize={!isCompactDocument(conversation) ? (id) => maximizedDocument?.id === id ? setMaximizedDocumentId(null) : toggleMaximizedDocument(id) : undefined}
         onVersionHistory={conversation.document || conversation.kind === "note" ? (id) => setVersionHistory({ id }) : undefined} revealLabel={revealInFolderLabel()}
         groups={state.groups} onAssignGroup={features.groups ? handleAssignConversationGroup : undefined}
+        actionsInHeader={hasHeaderActions(conversation)}
         onFocusFallback={() => {
           const triggers = [...document.querySelectorAll<HTMLButtonElement>("[data-document-tab-id] .document-tab-menu-trigger")]
             .filter((button) => !button.closest("[hidden]"));
@@ -7642,9 +7675,9 @@ function WorkspaceAppContent({
         } : undefined}
         onNewLesson={features.language || conversation.languageLearning ? () => setLessonDialog({ fromId: conversation.id }) : undefined}
         onUpload={handleCreateMenuUpload} /> : null;
-    if (!claimCount && !roadmap && !steps.length && !modeSwitch && !newButtons) return null;
+    const actions = view === "chat" && !isMobileViewport ? renderDocumentHeaderActions(conversation) : null;
+    if (!claimCount && !roadmap && !steps.length && !modeSwitch && !newButtons && !actions) return null;
     return <>
-      {newButtons}
       {modeSwitch}
       {roadmap ? <button type="button" className="document-roadmap-chip" title="Show this roadmap on the map"
         onClick={() => showRoadmapOnMap(conversation.id)}>Roadmap <span>{roadmap.finished}/{roadmap.total}</span></button> : null}
@@ -7656,6 +7689,9 @@ function WorkspaceAppContent({
         onClick={() => setHiddenClaims((current) => ({ ...current, [conversation.id]: !current[conversation.id] }))}>
         Claims <span>{claimCount}</span>
       </button> : null}
+      {actions}
+      {/* + sits right before ⋯, on the same row. */}
+      {newButtons}
     </>;
   }
 
@@ -8664,8 +8700,9 @@ function WorkspaceAppContent({
                       {showSpaceStart || !isMobileViewport ? null : <DocumentMapButton open={shownSheet.mode !== "page"} onToggle={handleToggleDocumentMap} />}
                       {/* On a phone a page's Play and page controls sit in this row, beside its title. */}
                       {isMobileViewport && isPlayPage(headerConversation) ? <span className="html-page-header-slot" ref={setHtmlHeaderSlot} /> : null}
-                      {isMobileViewport && maximizedDocument ? renderFullScreenButton() : null}
                       {isMobileViewport && !showSpaceStart ? renderDocumentModeSwitch(headerConversation) : null}
+                      {isMobileViewport && !showSpaceStart ? renderDocumentHeaderActions(headerConversation)
+                        : isMobileViewport && maximizedDocument ? renderFullScreenButton() : null}
                       {/* Ask AI is in search (⌘K), with nothing typed or with a question, so it needs no button of its own. */}
                       {isMobileViewport ? renderDocumentMenu(headerConversation) : quietHeader ? null : <>
                         <button type="button" className="document-header-toggle" aria-expanded={desktopHeaderOpen}
@@ -8678,6 +8715,11 @@ function WorkspaceAppContent({
                     </div>
                   </div>
                   {isMobileViewport ? (mobileHeaderOpen ? <div id="document-header-details" className="document-header-details">
+                    {showSpaceStart ? null : <div className="document-header-details-title">
+                      <strong>{headerConversation.title || "Untitled document"}</strong>
+                      <button type="button" className="document-header-rename" aria-label={`Rename ${headerConversation.title || "Untitled document"}`} title="Rename document"
+                        onClick={() => { setMobileHeaderOpen(false); setRenameDocumentId(headerConversation.id); }}><MenuIcon name="rename" size={18} /></button>
+                    </div>}
                     {renderSpaceSwitcher(true)}
                     {activeSpace && visitorRootIds.includes(activeRootId) ? <button type="button" className="space-action"
                       onClick={() => handleKeepInSpace(activeRootId)}>Keep {activeRootConversation.title || "Untitled document"} in {activeSpace.name}</button> : null}
@@ -9219,6 +9261,8 @@ function WorkspaceAppContent({
         return { title: page.title, text: page.text.split("\n").filter((line) => !/^\s*!\[/u.test(line)).join("\n").replace(/^#\s+.*\n+/u, "").trim() };
       }}
       onOpenDocument={(id) => handleSelectConversation(id)} onClose={() => { setLanguageLibraryOpen(false); setLanguageStudy(null); }} /> : null}
+    {renameDocumentId && state.conversations[renameDocumentId] ? <RenameDocumentDialog key={renameDocumentId} conversation={state.conversations[renameDocumentId]}
+      onRename={(title) => handleRenameThread(renameDocumentId, title)} onClose={() => setRenameDocumentId(null)} /> : null}
     {readAloudId && state.conversations[readAloudId] ? <ReadAloudPlayer key={readAloudId} documentId={readAloudId}
       title={state.conversations[readAloudId].title} blocks={getEditableDocument(state.conversations[readAloudId]).blocks}
       language={state.conversations[readAloudId].languageLearning?.target} onClose={() => setReadAloudId(null)} /> : null}

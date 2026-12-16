@@ -93,6 +93,8 @@ export interface DocumentMenuProps {
    * how Write shows its Markdown, and picking one switches the document to Write.
    */
   onPickWritingView?: () => void;
+  /** The document's header already shows Ask AI, Map, Read aloud and Full screen, so the menu leaves them out. */
+  actionsInHeader?: boolean;
 }
 
 const PAGE_MODES = [
@@ -113,7 +115,7 @@ const AGENT_EDIT_OPTIONS: Array<{ policy: "locked" | "open" | null; label: strin
 
 /** The same document actions are available from its tab and its reading pane. */
 export default function DocumentMenu({ conversation, pinned = false, familyPinned = false, minimized = false, closed = false,
-  onTogglePin, onTogglePinScope, onMinimize, onClose, onRestore, onNewMarginNote, onNewSideDocument, onAskAboutNote, onMoveToSideDocument, onMoveToMargin, onOpenBeside, onPutBackInMargin, onToggleHiddenFromAI, onSetAgentEdit, onMakeRoadmap, onShowOnMap, onToggleBoard, flashcardCount = 0, onReviewFlashcards, onMakeFlashcards, onCheckClaims, maximized = false, onToggleMaximize, onRename, onRevealInFolder, onVersionHistory, onReadAloud, readingAloud = false, revealLabel = "Reveal in Finder", groups = {}, onAssignGroup, className = "", onFocusFallback, pageView = false, languageLearning, onPickWritingView, onMoreFeatures }: DocumentMenuProps) {
+  onTogglePin, onTogglePinScope, onMinimize, onClose, onRestore, onNewMarginNote, onNewSideDocument, onAskAboutNote, onMoveToSideDocument, onMoveToMargin, onOpenBeside, onPutBackInMargin, onToggleHiddenFromAI, onSetAgentEdit, onMakeRoadmap, onShowOnMap, onToggleBoard, flashcardCount = 0, onReviewFlashcards, onMakeFlashcards, onCheckClaims, maximized = false, onToggleMaximize, onRename, onRevealInFolder, onVersionHistory, onReadAloud, readingAloud = false, revealLabel = "Reveal in Finder", groups = {}, onAssignGroup, className = "", onFocusFallback, pageView = false, languageLearning, onPickWritingView, onMoreFeatures, actionsInHeader = false }: DocumentMenuProps) {
   const menuId = useId();
   const [open, setOpen] = useState(false);
   const [groupOpen, setGroupOpen] = useState(false);
@@ -130,13 +132,6 @@ export default function DocumentMenu({ conversation, pinned = false, familyPinne
   const authorship = useAuthorshipMode();
   const spaceActions = useContext(SpaceMenuContext);
   const [renameOpen, setRenameOpen] = useState(false);
-  const [renameTitle, setRenameTitle] = useState("");
-  const renameDialog = useRef<HTMLFormElement>(null);
-  const renameInput = useRef<HTMLInputElement>(null);
-  const renameInputId = useId();
-  const renameHintId = useId();
-  const suggestedTitle = useSuggestedDocumentTitle({ conversationId: conversation.id, open: renameOpen && !!onRename,
-    value: renameTitle, setValue: setRenameTitle, input: renameInput });
   const [position, setPosition] = useState({ left: 0, top: 0 });
   const menu = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -197,42 +192,6 @@ export default function DocumentMenu({ conversation, pinned = false, familyPinne
     };
   }, [open, more]);
 
-  useEffect(() => {
-    if (!renameOpen) return;
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    renameInput.current?.focus();
-    renameInput.current?.select();
-    function handleKeyDown(event: globalThis.KeyboardEvent) {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        event.stopImmediatePropagation();
-        setRenameOpen(false);
-      } else if (event.key === "Tab") {
-        const controls = [...(renameDialog.current?.querySelectorAll<HTMLElement>('input, button:not(:disabled)') ?? [])];
-        const first = controls[0], last = controls.at(-1);
-        if (event.shiftKey && document.activeElement === first) {
-          event.preventDefault();
-          last?.focus();
-        } else if (!event.shiftKey && document.activeElement === last) {
-          event.preventDefault();
-          first?.focus();
-        }
-      }
-    }
-    function keepFocusInside(event: FocusEvent) {
-      if (event.target instanceof Node && !renameDialog.current?.contains(event.target)) renameInput.current?.focus();
-    }
-    document.addEventListener("keydown", handleKeyDown, true);
-    document.addEventListener("focusin", keepFocusInside);
-    return () => {
-      document.removeEventListener("keydown", handleKeyDown, true);
-      document.removeEventListener("focusin", keepFocusInside);
-      document.body.style.overflow = previousOverflow;
-      if (trigger.current?.isConnected) trigger.current.focus();
-      else focusFallback.current?.();
-    };
-  }, [renameOpen]);
 
   const hasMore = Boolean(onAssignGroup || onRevealInFolder || spaceActions || onMakeFlashcards || onMakeRoadmap
     || onCheckClaims || onToggleBoard || onToggleHiddenFromAI || onSetAgentEdit || pageView || onMoreFeatures || (onMinimize && phone && !minimized));
@@ -249,31 +208,24 @@ export default function DocumentMenu({ conversation, pinned = false, familyPinne
   }
 
   function openRename() {
-    close(true); setRenameTitle(conversation.title); setRenameOpen(true);
+    close(true); setRenameOpen(true);
   }
 
   // The shortcut row, as settled when the menu opened; only actions this document offers, topped up from the defaults.
   const shortcutChoices: Partial<Record<MenuShortcut, { icon: MenuIconName; short: string; title: string; run: () => void }>> = {
-    ...onReadAloud ? { readAloud: { icon: "speaker" as const, short: readingAloud ? "Stop" : "Read aloud", title: readingAloud ? "Stop reading aloud" : "Read this document aloud", run: () => use("readAloud", onReadAloud) } } : {},
-    ...onShowOnMap ? { map: { icon: "map" as const, short: "Map", title: "Show the map around this document (⌘G)", run: () => use("map", onShowOnMap) } } : {},
+    ...onReadAloud && !actionsInHeader ? { readAloud: { icon: "speaker" as const, short: readingAloud ? "Stop" : "Read aloud", title: readingAloud ? "Stop reading aloud" : "Read this document aloud", run: () => use("readAloud", onReadAloud) } } : {},
+    ...onShowOnMap && !actionsInHeader ? { map: { icon: "map" as const, short: "Map", title: "Show the map around this document (⌘G)", run: () => use("map", onShowOnMap) } } : {},
     ...onVersionHistory ? { history: { icon: "history" as const, short: "History", title: "Version history", run: () => use("history", onVersionHistory) } } : {},
-    ...onToggleMaximize ? { fullScreen: { icon: maximized ? "exitFullScreen" as const : "fullScreen" as const, short: maximized ? "Exit" : "Full screen", title: maximized ? "Leave full screen" : "Full screen", run: () => use("fullScreen", onToggleMaximize) } } : {},
+    ...onToggleMaximize && !actionsInHeader ? { fullScreen: { icon: maximized ? "exitFullScreen" as const : "fullScreen" as const, short: maximized ? "Exit" : "Full screen", title: maximized ? "Leave full screen" : "Full screen", run: () => use("fullScreen", onToggleMaximize) } } : {},
     ...onTogglePin ? { pin: { icon: "pin" as const, short: pinned ? "Unpin" : "Pin", title: pinned ? "Unpin document" : "Pin document", run: () => use("pin", onTogglePin) } } : {},
     ...onRename ? { rename: { icon: "rename" as const, short: "Rename", title: "Rename document", run: () => { noteMenuUse("rename"); openRename(); } } } : {},
     ...onMinimize && !phone && !minimized ? { minimize: { icon: "minimize" as const, short: "Minimize", title: "Minimize document", run: () => use("minimize", onMinimize) } } : {},
     ...onClose ? { close: { icon: "close" as const, short: "Close", title: "Close document", run: () => use("close", onClose) } } : {},
-    ...onAskAboutNote ? { ask: { icon: "ask" as const, short: "Ask", title: "Ask about this", run: () => use("ask", onAskAboutNote) } } : {},
+    ...onAskAboutNote && !actionsInHeader ? { ask: { icon: "ask" as const, short: "Ask", title: "Ask about this", run: () => use("ask", onAskAboutNote) } } : {},
     ...onReviewFlashcards && flashcardCount > 0 ? { review: { icon: "cards" as const, short: "Review", title: "Review cards", run: () => use("review", onReviewFlashcards) } } : {},
   };
   const shortcutRow = [...new Set([...rowKeys, ...DEFAULT_SHORTCUTS, ...Object.keys(shortcutChoices) as MenuShortcut[]])]
     .filter((key) => shortcutChoices[key]).slice(0, SHORTCUT_COUNT).map((key) => ({ key, ...shortcutChoices[key]! }));
-
-  function rename() {
-    const nextTitle = renameTitle.trim();
-    if (!nextTitle) return;
-    onRename?.(conversation.id, nextTitle);
-    setRenameOpen(false);
-  }
 
   return <>
     <button ref={trigger} type="button" className={`document-menu-trigger ${className}`.trim()} draggable={false}
@@ -299,7 +251,7 @@ export default function DocumentMenu({ conversation, pinned = false, familyPinne
         if (event.key === "Tab") close(true);
       }}>
       {/* The menu opens on a row of up to four big shortcuts learned from what you use, then the same short list in a
-          fixed order (Listen & see, This document, Window). The row holds copies, so nothing in the list ever moves.
+          fixed order (This document, Window). The row holds copies, so nothing in the list ever moves.
           Making things lives in the header's + menu; organizing, AI access and page view wait under More. */}
       {!more ? <>
       {shortcutRow.length >= 2 ? <div role="group" aria-label="Your shortcuts" className="document-menu-shortcuts">
@@ -321,23 +273,24 @@ export default function DocumentMenu({ conversation, pinned = false, familyPinne
           <SideDocumentIcon size={16} /><span>New side document</span>{phone ? null : <kbd>{mod}D</kbd>}
         </button> : null}
       </div> : null}
-      {onOpenBeside || onPutBackInMargin || onAskAboutNote || onMoveToSideDocument || onMoveToMargin ? <div role="group" className="document-menu-section">
+      {onOpenBeside || onPutBackInMargin || (onAskAboutNote && !actionsInHeader) || onMoveToSideDocument || onMoveToMargin ? <div role="group" className="document-menu-section">
         {onOpenBeside ? <button type="button" role="menuitem" className="document-menu-item" title="Open this note beside its page, wider. It stays the same note."
           onClick={() => action(onOpenBeside)}><MenuIcon name="beside" /><span>Open beside</span></button> : null}
         {onPutBackInMargin ? <button type="button" role="menuitem" className="document-menu-item" title="Put this note back in its page's margin, beside its passage."
           onClick={() => action(onPutBackInMargin)}><MarginNoteIcon size={16} /><span>Put back in margin</span></button> : null}
-        {onAskAboutNote ? <button type="button" role="menuitem" className="document-menu-item" onClick={() => use("ask", onAskAboutNote)}><MenuIcon name="ask" /><span>Ask…</span></button> : null}
+        {onAskAboutNote && !actionsInHeader ? <button type="button" role="menuitem" className="document-menu-item" onClick={() => use("ask", onAskAboutNote)}><MenuIcon name="ask" /><span>Ask…</span></button> : null}
         {onMoveToSideDocument ? <button type="button" role="menuitem" className="document-menu-item" title="Open this note as its own document beside the one it's on. It keeps its text and its link to the passage."
           onClick={() => action(onMoveToSideDocument)}><SideDocumentIcon size={16} /><span>Turn into side document</span></button> : null}
         {onMoveToMargin ? <button type="button" role="menuitem" className="document-menu-item" title="Put this document back in the margin of the one it came from, beside its passage. It keeps its text."
           onClick={() => action(onMoveToMargin)}><MarginNoteIcon size={16} /><span>Move to margin</span></button> : null}
       </div> : null}
-      {onReadAloud || onShowOnMap || onToggleMaximize || (onReviewFlashcards && flashcardCount > 0) ? <MenuSection label="Listen & see">
-        {onReadAloud ? <button type="button" role="menuitem" className="document-menu-item" title={readingAloud ? "Close the player and stop reading this document aloud." : "Have this document read to you, with play, pause and skip buttons at the bottom of the screen."}
+      {onTogglePin || onRename || onVersionHistory || (onReviewFlashcards && flashcardCount > 0) || (!actionsInHeader && (onReadAloud || onShowOnMap || onToggleMaximize)) ? <MenuSection label="This document">
+        {/* Pages show Ask AI, Map, Read aloud and Full screen in their header; a note's menu keeps them here. */}
+        {!actionsInHeader && onReadAloud ? <button type="button" role="menuitem" className="document-menu-item" title={readingAloud ? "Close the player and stop reading this document aloud." : "Have this document read to you, with play, pause and skip buttons at the bottom of the screen."}
           onClick={() => use("readAloud", onReadAloud)}><MenuIcon name="speaker" /><span>{readingAloud ? "Stop reading aloud" : "Read aloud"}</span></button> : null}
-        {onShowOnMap ? <button type="button" role="menuitem" className="document-menu-item" title="Show the map around this document, beside it (⌘G)."
+        {!actionsInHeader && onShowOnMap ? <button type="button" role="menuitem" className="document-menu-item" title="Show the map around this document, beside it (⌘G)."
           onClick={() => use("map", onShowOnMap)}><MenuIcon name="map" /><span>Show on map</span>{phone ? null : <kbd>{isApplePlatform() ? "⌘G" : "Ctrl+G"}</kbd>}</button> : null}
-        {onToggleMaximize ? <button type="button" role="menuitem" className="document-menu-item" onClick={() => use("fullScreen", onToggleMaximize)}>
+        {!actionsInHeader && onToggleMaximize ? <button type="button" role="menuitem" className="document-menu-item" onClick={() => use("fullScreen", onToggleMaximize)}>
           <MenuIcon name={maximized ? "exitFullScreen" : "fullScreen"} /><span>{maximized ? "Leave full screen" : "Full screen"}</span>
         </button> : null}
         {onReviewFlashcards && flashcardCount > 0 ? <button type="button" role="menuitem" className="document-menu-item"
@@ -346,8 +299,6 @@ export default function DocumentMenu({ conversation, pinned = false, familyPinne
           <MenuIcon name="cards" /><span>Review cards</span>
           <span className="document-menu-group-name">{flashcardCount}</span>
         </button> : null}
-      </MenuSection> : null}
-      {onTogglePin || onRename || onVersionHistory ? <MenuSection label="This document">
         {onTogglePin ? <button type="button" role="menuitem" className="document-menu-item" onClick={() => use("pin", onTogglePin)}>
           <MenuIcon name="pin" /><span>{pinned ? "Unpin document" : "Pin document"}</span>
         </button> : null}
@@ -480,27 +431,8 @@ export default function DocumentMenu({ conversation, pinned = false, familyPinne
       </div> : null}
       </>}
     </div>, document.body) : null}
-    {renameOpen && onRename ? createPortal(<div className="document-rename-backdrop"
-      onPointerDown={(event) => event.stopPropagation()}
-      onKeyDown={(event) => event.stopPropagation()}
-      onClick={(event) => { event.stopPropagation(); if (event.target === event.currentTarget) setRenameOpen(false); }}>
-      <form ref={renameDialog} className="document-rename-dialog" role="dialog" aria-modal="true" aria-label="Rename document"
-        onSubmit={(event) => { event.preventDefault(); rename(); }}>
-        <h2>Rename document</h2>
-        <label htmlFor={renameInputId}>Document name</label>
-        <input ref={renameInput} id={renameInputId} aria-label="Document name" value={renameTitle} autoComplete="off"
-          aria-describedby={suggestedTitle ? renameHintId : undefined}
-          onChange={(event) => setRenameTitle(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter" && !event.nativeEvent.isComposing) { event.preventDefault(); rename(); }
-          }} />
-        {suggestedTitle ? <p id={renameHintId} className="document-rename-hint">Suggested from the document. Type to replace it.</p> : null}
-        <div className="document-rename-actions">
-          <button type="button" onClick={() => setRenameOpen(false)}>Cancel</button>
-          <button type="submit" disabled={!renameTitle.trim()}>Save</button>
-        </div>
-      </form>
-    </div>, document.body) : null}
+    {renameOpen && onRename ? <RenameDocumentDialog conversation={conversation} onRename={(nextTitle) => onRename(conversation.id, nextTitle)}
+      onClose={() => setRenameOpen(false)} returnFocus={trigger.current} onFocusFallback={() => focusFallback.current?.()} /> : null}
     {groupOpen && onAssignGroup ? <GroupPickerModal isOpen groups={groups} currentGroupId={groupId}
       suggestion={groupPicker.getSuggestion?.(conversation.id)} isSuggesting={groupPicker.isSuggesting} status={groupPicker.status}
       onSelect={(id) => onAssignGroup(conversation.id, id)}
@@ -521,4 +453,92 @@ function MenuSection({ label, children }: { label: string; children: ReactNode }
     <div id={id} className="document-menu-heading" aria-hidden="true">{label}</div>
     {children}
   </div>;
+}
+
+/** The Rename document dialog, from the ⋯ menu or the pencil beside a document's title. */
+export function RenameDocumentDialog({ conversation, onRename, onClose, returnFocus, onFocusFallback }: {
+  conversation: Conversation;
+  onRename: (title: string) => void;
+  onClose: () => void;
+  /** Gets focus back when the dialog closes, if it is still on the page. */
+  returnFocus?: HTMLElement | null;
+  onFocusFallback?: () => void;
+}) {
+  const [renameTitle, setRenameTitle] = useState(conversation.title);
+  const renameDialog = useRef<HTMLFormElement>(null);
+  const renameInput = useRef<HTMLInputElement>(null);
+  const renameInputId = useId();
+  const renameHintId = useId();
+  const suggestedTitle = useSuggestedDocumentTitle({ conversationId: conversation.id, open: true,
+    value: renameTitle, setValue: setRenameTitle, input: renameInput });
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  const focusBack = useRef({ returnFocus, onFocusFallback });
+  focusBack.current = { returnFocus, onFocusFallback };
+
+  useEffect(() => {
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    renameInput.current?.focus();
+    renameInput.current?.select();
+    function handleKeyDown(event: globalThis.KeyboardEvent) {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        closeRef.current();
+      } else if (event.key === "Tab") {
+        const controls = [...(renameDialog.current?.querySelectorAll<HTMLElement>('input, button:not(:disabled)') ?? [])];
+        const first = controls[0], last = controls.at(-1);
+        if (event.shiftKey && document.activeElement === first) {
+          event.preventDefault();
+          last?.focus();
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault();
+          first?.focus();
+        }
+      }
+    }
+    function keepFocusInside(event: FocusEvent) {
+      if (event.target instanceof Node && !renameDialog.current?.contains(event.target)) renameInput.current?.focus();
+    }
+    document.addEventListener("keydown", handleKeyDown, true);
+    document.addEventListener("focusin", keepFocusInside);
+    return () => {
+      document.removeEventListener("keydown", handleKeyDown, true);
+      document.removeEventListener("focusin", keepFocusInside);
+      document.body.style.overflow = previousOverflow;
+      const { returnFocus: element, onFocusFallback: fallback } = focusBack.current;
+      if (element?.isConnected) element.focus();
+      else fallback?.();
+    };
+  }, []);
+
+  function rename() {
+    const nextTitle = renameTitle.trim();
+    if (!nextTitle) return;
+    onRename(nextTitle);
+    onClose();
+  }
+
+  return createPortal(<div className="document-rename-backdrop"
+    onPointerDown={(event) => event.stopPropagation()}
+    onKeyDown={(event) => event.stopPropagation()}
+    onClick={(event) => { event.stopPropagation(); if (event.target === event.currentTarget) onClose(); }}>
+    <form ref={renameDialog} className="document-rename-dialog" role="dialog" aria-modal="true" aria-label="Rename document"
+      onSubmit={(event) => { event.preventDefault(); rename(); }}>
+      <h2>Rename document</h2>
+      <label htmlFor={renameInputId}>Document name</label>
+      <input ref={renameInput} id={renameInputId} aria-label="Document name" value={renameTitle} autoComplete="off"
+        aria-describedby={suggestedTitle ? renameHintId : undefined}
+        onChange={(event) => setRenameTitle(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" && !event.nativeEvent.isComposing) { event.preventDefault(); rename(); }
+        }} />
+      {suggestedTitle ? <p id={renameHintId} className="document-rename-hint">Suggested from the document. Type to replace it.</p> : null}
+      <div className="document-rename-actions">
+        <button type="button" onClick={onClose}>Cancel</button>
+        <button type="submit" disabled={!renameTitle.trim()}>Save</button>
+      </div>
+    </form>
+  </div>, document.body);
 }

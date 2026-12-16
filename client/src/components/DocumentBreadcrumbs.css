@@ -60,7 +60,12 @@
 .document-breadcrumb-link .document-breadcrumb-label { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .document-breadcrumb-link[aria-current="page"] { background: transparent; font-weight: 600; cursor: default; opacity: 1; }
 
-/* The page's side documents, behind one small chip after the path (the path itself ends at the page you're on). */
-.document-breadcrumb.is-children { margin-left: 6px; }
-.document-breadcrumb-trigger.document-breadcrumb-children { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); font-size: 12px; white-space: nowrap; }
-.document-breadcrumb-children-icon { width: 13px; height: 13px; flex: none; }
+/* The page's own title opens its menu: the title with a pencil to rename it, then its side documents and notes. */
+.document-breadcrumb-count { flex: 0 0 auto; min-width: 16px; padding: 0 5px; box-sizing: border-box; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); font-size: 11px; font-weight: 400; line-height: 16px; text-align: center; }
+.document-breadcrumb-menu-title { display: flex; align-items: center; flex: 0 0 auto; gap: 8px; padding: 4px 4px 6px 8px; margin-bottom: 4px; border-bottom: 1px solid var(--line); }
+.document-breadcrumb-menu-title strong { flex: 1; min-width: 0; overflow: hidden; font-size: 14px; white-space: nowrap; text-overflow: ellipsis; }
+.document-breadcrumb-rename { display: grid; place-items: center; flex: 0 0 28px; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 7px; background: transparent; color: var(--muted); cursor: pointer; }
+.document-breadcrumb-rename:hover { background: var(--button-surface); color: var(--ink); }
+@media (max-width: 640px) { .document-breadcrumb-rename { flex-basis: 40px; width: 40px; height: 40px; } }
+.document-breadcrumbs-below { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+.document-breadcrumbs.is-plain .document-breadcrumbs-below .document-breadcrumbs-list { flex-direction: column; align-items: stretch; }
