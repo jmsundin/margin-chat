@@ -284,3 +284,9 @@
 @media (max-width: 700px) and (prefers-reduced-motion: reduce) {
   .document-workspace-header { transition: none; }
 }
+
+/* The phone's top row is full (Map, mode, Ask AI, Read aloud, Full screen, ⋯): the title's dot and chevron sit tight so its name gets the room. */
+@media (max-width: 480px) {
+  .document-header-title { gap: 5px; padding: 0 4px 0 6px; font-size: 14.5px; }
+  .document-header-title .document-header-chevron { width: 13px; height: 13px; }
+}

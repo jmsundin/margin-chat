@@ -88,3 +88,10 @@
 .document-mode-menu .document-mode-stance { display: flex; gap: 2px; margin: 4px 6px 4px; padding: 3px; border-radius: 8px; background: var(--button-surface); }
 .document-mode-menu .document-mode-ai-settings { display: flex; align-items: center; color: var(--muted); font-size: 12.5px; }
 .document-mode-ai-settings kbd { margin-left: auto; font: 11px ui-monospace, SFMono-Regular, Menlo, monospace; }
+
+/* A phone's top row also holds Map, Ask AI, Read aloud and Full screen: the default Write mode shows as its
+   dot alone so the page's title stays readable; any other mode keeps its name. */
+@media (max-width: 480px) {
+  .document-workspace-actions .document-mode-trigger[data-mode="write"] { gap: 4px; padding-inline: 10px 8px; }
+  .document-workspace-actions .document-mode-trigger[data-mode="write"] > .document-mode-label { display: none; }
+}
