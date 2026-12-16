@@ -111,6 +111,9 @@ function pane(id: string) { return element(`.conversation-canvas > [data-documen
 function breadcrumbMenu(): any { return browser.document.querySelector(".document-breadcrumb-menu"); }
 /** Opens the breadcrumb level that lists `id` and returns its row, leaving the level open. */
 async function breadcrumbRow(id: string): Promise<any> {
+  // A level left open by the last call already lists it.
+  const listed = breadcrumbMenu()?.querySelector(`[data-breadcrumb-document-id="${id}"]`);
+  if (listed) return listed;
   for (const trigger of [...container.querySelectorAll(".document-breadcrumb-trigger")] as any[]) {
     await click(trigger);
     const found = breadcrumbMenu()?.querySelector(`[data-breadcrumb-document-id="${id}"]`);

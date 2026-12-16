@@ -727,7 +727,7 @@ export default function DocumentPanel(props: DocumentPanelProps) {
         </svg>
       </button>)}
     </nav> : null}
-      {(props.bareHeader ? (conversation.vaultFile || conversation.hiddenFromAI || document.marginNote || props.fullScreenToggle)
+      {(props.bareHeader ? ((conversation.vaultFile && conversation.vaultFile.kind !== "pdf") || conversation.hiddenFromAI || document.marginNote || props.fullScreenToggle)
         : (conversation.vaultFile || props.fullScreenToggle || props.headerLeading || props.onMinimize || props.onClose || conversation.parentId || props.parentBreadcrumbs || props.headerControls || props.childNavigation || props.marginNotesToggle || props.presentationToggle || props.documentMenu || conversation.hiddenFromAI)) ? <header className="document-header">
         <div className="document-header-toolbar">
           {props.headerLeading}
@@ -735,7 +735,8 @@ export default function DocumentPanel(props: DocumentPanelProps) {
           {props.parentBreadcrumbs ? props.parentBreadcrumbs : conversation.parentId && !props.bareHeader ? <div className="document-origin" ref={props.registerBranchOriginRef}>
             {!document.marginNote && conversation.branchAnchor ? <span title={conversation.branchAnchor.quote}>{conversation.branchAnchor.quote}</span> : null}
           </div> : null}
-          {conversation.vaultFile ? <div className="document-file-controls" ref={setFileControls} /> : null}
+          {/* A PDF's page controls float over its pages instead. */}
+          {conversation.vaultFile && conversation.vaultFile.kind !== "pdf" ? <div className="document-file-controls" ref={setFileControls} /> : null}
           {conversation.hiddenFromAI ? <span className="document-ai-hidden" role="note"
             title="AI and connected apps can't read this document. Turn it off in the document menu.">Hidden from AI</span> : null}
           <div className={`document-header-actions${document.marginNote ? " document-margin-actions" : ""}`}>
