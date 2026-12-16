@@ -80,7 +80,12 @@ export default function DocumentBreadcrumbs({ conversations, focusedId, onScreen
   const [treeRootId, setTreeRootId] = useState(focusedId);
   const treeList = useRef<HTMLUListElement>(null);
   const [curveYs, setCurveYs] = useState<number[]>([]);
-  const swipe = useRef<{ x: number; y: number; id: string | null } | null>(null);
+  const swipe = useRef<TreeSwipe | null>(null);
+  const treeView = useRef<HTMLDivElement>(null);
+  const treeStage = useRef<HTMLDivElement>(null);
+  // Set while the tree changes level, so the next layout can fly the chosen node into its new place.
+  const arrival = useRef<{ id: string; dir: "in" | "up"; from: DOMRect | null } | null>(null);
+  const swallowClick = useRef(false);
   const focusTree = useRef(false);
   const [detail, setDetail] = useState<{ id: string; top: number; left: number } | null>(null);
   const bar = useRef<HTMLElement>(null);
@@ -240,23 +245,77 @@ export default function DocumentBreadcrumbs({ conversations, focusedId, onScreen
     // Walking the tree from the keyboard keeps focus in it: on the first child, or on the way back up.
     if (!focusTree.current) return;
     focusTree.current = false;
-    const scope = panel.current ?? bar.current;
-    const family = scope?.querySelector(".document-family") ?? (plain ? globalThis.document.querySelector(".document-family.is-phone") : null);
+    // Only the live level: a copy of the old one may still be sliding out beside it.
+    const family = treeView.current;
     (family?.querySelector<HTMLElement>(".document-family-row .document-breadcrumb-row-title") ?? family?.querySelector<HTMLElement>(".document-family-up, .document-breadcrumb-rename"))?.focus();
   }, [treeRootId]);
 
-  /** Into a row: the next level that peeks at its end becomes the root; a row with nothing inside takes focus itself. */
-  function treeInto(id: string) {
-    const peek = (childrenByParent.get(id) ?? [])[0];
+  useLayoutEffect(() => {
+    // The new level slides in from the side you swiped toward while the chosen node flies from where it was
+    // to where it now sits (a row up into the root's place, or the old root down into its row), then glows.
+    const move = arrival.current;
+    arrival.current = null;
+    const view = treeView.current;
+    if (!move || !view) return;
+    const target = move.dir === "in" ? view.querySelector<HTMLElement>(".document-family-root")
+      : rowWithId(view, move.id);
+    const slide = move.dir === "in" ? 56 : -56;
+    animate(view, [{ transform: `translateX(${slide}px)` }, { transform: "none" }], TREE_SLIDE);
+    if (!target) return;
+    if (move.from) {
+      const to = target.getBoundingClientRect();
+      // The view slides with the same timing, so the node's own path subtracts that slide to fly straight.
+      animate(target, [{ transform: `translate(${move.from.left - to.left - slide}px, ${move.from.top - to.top}px)` }, { transform: "none" }], TREE_SLIDE);
+    }
+    target.classList.remove("is-arrived");
+    void target.offsetWidth;
+    target.classList.add("is-arrived");
+  }, [treeRootId]);
+
+  /** Walks the tree to another level. `from` is the element the chosen node is leaving from on screen. */
+  function moveTree(nextRootId: string, dir: "in" | "up", from: Element | null, offset = 0) {
+    if (!treeRoot || nextRootId === treeRoot.id) return;
     setDetail(null);
     focusTree.current = globalThis.document.activeElement?.closest(".document-family") != null;
-    setTreeRootId(peek?.id ?? id);
+    if (moves()) {
+      leaveGhost(dir, offset, dir === "in" ? from : null);
+      arrival.current = { id: dir === "in" ? nextRootId : treeRoot.id, dir, from: from?.getBoundingClientRect() ?? null };
+    }
+    setTreeRootId(nextRootId);
   }
-  function treeUp() {
+  /** A copy of the level being left slides out and fades, so the old and new levels read as pages side by side. */
+  function leaveGhost(dir: "in" | "up", offset: number, chosen: Element | null) {
+    const view = treeView.current;
+    const stage = treeStage.current;
+    if (!view || !stage || typeof view.animate !== "function") return;
+    const ghost = view.cloneNode(true) as HTMLElement;
+    ghost.removeAttribute("id");
+    ghost.setAttribute("aria-hidden", "true");
+    ghost.setAttribute("inert", "");
+    ghost.classList.add("is-leaving");
+    ghost.style.cssText = `top:${view.offsetTop}px;left:${view.offsetLeft}px;width:${view.offsetWidth}px;`;
+    // The chosen node lifts out of the old level: it is the one that flies to the new place.
+    const id = chosen?.getAttribute("data-breadcrumb-document-id");
+    const lifted = dir === "in" && id ? rowWithId(ghost, id)
+      : dir === "up" ? ghost.querySelector(".document-family-root") : null;
+    if (lifted instanceof HTMLElement) lifted.style.visibility = "hidden";
+    ghost.querySelectorAll<HTMLElement>("[style*=transform]").forEach((element) => { element.style.transform = ""; });
+    stage.append(ghost);
+    const end = offset + (dir === "in" ? -72 : 72);
+    // It is gone well before the new level settles, so the two never read as one jumble.
+    const run = ghost.animate([{ transform: `translateX(${offset}px)`, opacity: 1 }, { opacity: 0, offset: 0.55 }, { transform: `translateX(${end}px)`, opacity: 0 }],
+      { duration: 220, easing: "ease-in", fill: "forwards" });
+    run.onfinish = () => ghost.remove();
+    setTimeout(() => ghost.remove(), 600);
+  }
+
+  /** Into a row: that node becomes the root and its own children hang below it. */
+  function treeInto(id: string, from: Element | null) {
+    moveTree(id, "in", from);
+  }
+  function treeUp(offset = 0) {
     if (!treeParentId) return;
-    setDetail(null);
-    focusTree.current = globalThis.document.activeElement?.closest(".document-family") != null;
-    setTreeRootId(treeParentId);
+    moveTree(treeParentId, "up", treeView.current?.querySelector(".document-family-root") ?? null, offset);
   }
   function treeOpen(id: string) {
     close();
@@ -264,7 +323,28 @@ export default function DocumentBreadcrumbs({ conversations, focusedId, onScreen
   }
   function treePointerDown(event: ReactPointerEvent<HTMLElement>, id: string | null) {
     if (event.pointerType === "mouse") return;
-    swipe.current = { x: event.clientX, y: event.clientY, id };
+    swipe.current = { x: event.clientX, y: event.clientY, id, row: id ? event.currentTarget : null, dir: null, dx: 0 };
+  }
+  /** The finger drags what it will move: a row slides left toward its inside, the whole level slides right toward its parent. */
+  function treePointerMove(event: ReactPointerEvent<HTMLElement>) {
+    const start = swipe.current;
+    if (!start) return;
+    const dx = event.clientX - start.x;
+    const dy = event.clientY - start.y;
+    if (!start.dir) {
+      if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { swipe.current = null; return; }
+      if (Math.abs(dx) < 10) return;
+      start.dir = dx < 0 && start.id ? "in" : dx > 0 && treeParentId ? "up" : "none";
+      start.element = start.dir === "in" ? start.row : treeView.current;
+      start.element?.classList.add("is-swiping", `is-swiping-${start.dir}`);
+    }
+    const element = start.element;
+    if (!element) return;
+    // Past the point where letting go walks, it moves more slowly, like a spring at its stop.
+    const pull = start.dir === "none" ? dx * 0.15 : start.dir === "in" ? -resist(-Math.min(0, dx)) : resist(Math.max(0, dx));
+    start.dx = pull;
+    element.style.transform = `translateX(${pull}px)`;
+    element.classList.toggle("is-swipe-ready", start.dir !== "none" && Math.abs(dx) >= SWIPE_DISTANCE);
   }
   function treePointerUp(event: ReactPointerEvent<HTMLElement>) {
     const start = swipe.current;
@@ -272,9 +352,21 @@ export default function DocumentBreadcrumbs({ conversations, focusedId, onScreen
     if (!start) return;
     const dx = event.clientX - start.x;
     const dy = event.clientY - start.y;
-    if (Math.abs(dx) < 48 || Math.abs(dy) > Math.abs(dx) * 0.6) return;
-    if (dx < 0 && start.id) treeInto(start.id);
-    else if (dx > 0) treeUp();
+    const element = start.element;
+    if (start.dir) swallowClick.current = true;
+    const walk = Math.abs(dx) >= SWIPE_DISTANCE && Math.abs(dy) <= Math.abs(dx) * 0.6;
+    if (walk && dx < 0 && start.id) {
+      treeInto(start.id, start.row);
+      settle(element, false);
+    } else if (walk && dx > 0 && treeParentId) {
+      treeUp(start.dir === "up" ? start.dx : 0);
+      settle(element, false);
+    } else settle(element, true);
+  }
+  function treePointerCancel() {
+    const start = swipe.current;
+    swipe.current = null;
+    settle(start?.element ?? null, true);
   }
 
   function renderTree(phone: boolean) {
@@ -283,9 +375,12 @@ export default function DocumentBreadcrumbs({ conversations, focusedId, onScreen
     const rootIsPage = treeRoot.id === focusedId;
     const last = curveYs.length ? curveYs[curveYs.length - 1] : 0;
     return <div className={`document-family${phone ? " is-phone" : ""}`}
-      onPointerDown={(event) => treePointerDown(event, null)} onPointerUp={treePointerUp} onPointerCancel={() => { swipe.current = null; }}
+      onPointerDown={(event) => treePointerDown(event, null)} onPointerMove={treePointerMove} onPointerUp={treePointerUp} onPointerCancel={treePointerCancel}
+      onClickCapture={(event) => { if (swallowClick.current) { swallowClick.current = false; event.preventDefault(); event.stopPropagation(); } }}
+      onPointerDownCapture={() => { swallowClick.current = false; }}
       onKeyDown={(event) => { if (event.key === "ArrowLeft" && treeParentId) { event.preventDefault(); event.stopPropagation(); treeUp(); } }}>
-      {treePath.length ? <button type="button" className="document-family-up" onClick={treeUp}
+      <div ref={treeView} className={`document-family-view${rootIsPage ? "" : " is-walked"}`}>
+      {treePath.length ? <button type="button" className="document-family-up" onClick={() => treeUp()}
         aria-label={`Up to ${titleOf(treePath[treePath.length - 1])}`}>
         <Icon name="back" className="document-family-up-icon" />
         <span className="document-family-path">{treePath.map(titleOf).join(" › ")}</span>
@@ -313,7 +408,9 @@ export default function DocumentBreadcrumbs({ conversations, focusedId, onScreen
           {treeChildren.map((child) => renderRow(child, true))}
         </ul>
       </div> : <p className="document-family-empty">Nothing inside yet.</p>}
-      <p className="document-family-hint">{phone ? "Tap to go · swipe left to look inside · swipe right to go up" : "Click to go · → looks inside · ← goes up"}</p>
+      </div>
+      <div ref={treeStage} className="document-family-stage" aria-hidden="true" />
+      <p className="document-family-hint">{phone ? "Tap to open · swipe a row left to see inside · swipe right to go back up" : "Click to open · → looks inside · ← goes up"}</p>
     </div>;
   }
 
@@ -349,9 +446,11 @@ export default function DocumentBreadcrumbs({ conversations, focusedId, onScreen
       onPointerEnter={(event) => { if (event.pointerType === "mouse" && panel.current) showDetail(document.id, event.currentTarget); }}
       onFocus={(event) => { if (panel.current) showDetail(document.id, event.currentTarget); }}
       onPointerDown={inTree ? (event) => { event.stopPropagation(); treePointerDown(event, document.id); } : undefined}
+      onPointerMove={inTree ? (event) => { event.stopPropagation(); treePointerMove(event); } : undefined}
       onPointerUp={inTree ? (event) => { event.stopPropagation(); treePointerUp(event); } : undefined}
+      onPointerCancel={inTree ? (event) => { event.stopPropagation(); treePointerCancel(); } : undefined}
       onKeyDown={inTree ? (event) => {
-        if (event.key === "ArrowRight") { event.preventDefault(); event.stopPropagation(); treeInto(document.id); }
+        if (event.key === "ArrowRight") { event.preventDefault(); event.stopPropagation(); treeInto(document.id, event.currentTarget); }
         else if (event.key === "ArrowLeft") { event.preventDefault(); event.stopPropagation(); treeUp(); }
       } : undefined}>
       <button type="button" className="document-breadcrumb-row-title" aria-current={here ? "page" : undefined}
@@ -364,7 +463,7 @@ export default function DocumentBreadcrumbs({ conversations, focusedId, onScreen
         {tag ? <span className={`document-breadcrumb-tag is-${tag.toLowerCase()}`}>{tag}</span> : null}
       </button>
       {peek ? <button type="button" className="document-family-peek" aria-label={`Look inside ${title}: ${titleOf(peek)}${inside.length > 1 ? ` and ${inside.length - 1} more` : ""}`}
-        title="Look inside" onClick={() => treeInto(document.id)}>
+        title="Look inside" onClick={(event) => moveTree(peek.id, "in", event.currentTarget)}>
         <span className="document-family-peek-label">{titleOf(peek)}</span>
         {inside.length > 1 ? <span className="document-family-peek-count">+{inside.length - 1}</span> : null}
       </button> : null}
@@ -463,4 +562,40 @@ export default function DocumentBreadcrumbs({ conversations, focusedId, onScreen
       </div>
     </div>, document.body) : null}
   </>;
+}
+
+interface TreeSwipe {
+  x: number;
+  y: number;
+  id: string | null;
+  row: HTMLElement | null;
+  /** Set once the finger has clearly moved sideways: into a row, up a level, or nowhere to go. */
+  dir: "in" | "up" | "none" | null;
+  element?: HTMLElement | null;
+  dx: number;
+}
+
+const SWIPE_DISTANCE = 48;
+const TREE_SLIDE: KeyframeAnimationOptions = { duration: 280, easing: "cubic-bezier(.2, .8, .2, 1)" };
+
+function moves() {
+  return !globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+}
+function animate(element: HTMLElement, keyframes: Keyframe[], options: KeyframeAnimationOptions) {
+  if (moves() && typeof element.animate === "function") element.animate(keyframes, options);
+}
+function rowWithId(scope: HTMLElement, id: string) {
+  return [...scope.querySelectorAll<HTMLElement>(".document-family-row")].find((row) => row.dataset.breadcrumbDocumentId === id) ?? null;
+}
+function resist(distance: number) {
+  return distance <= SWIPE_DISTANCE ? distance : SWIPE_DISTANCE + (distance - SWIPE_DISTANCE) * 0.35;
+}
+/** Ends a drag: springs back to place, or just drops the drag styles when the level is about to change. */
+function settle(element: HTMLElement | null | undefined, springBack: boolean) {
+  if (!element) return;
+  element.classList.remove("is-swiping", "is-swiping-in", "is-swiping-up", "is-swiping-none", "is-swipe-ready");
+  if (!springBack || typeof element.animate !== "function" || !element.style.transform) { element.style.transform = ""; return; }
+  const from = element.style.transform;
+  element.style.transform = "";
+  element.animate([{ transform: from }, { transform: "none" }], { duration: 220, easing: "cubic-bezier(.2, .8, .2, 1)" });
 }
