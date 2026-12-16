@@ -110,7 +110,7 @@ export default function DocumentModeSwitch({ title, mode, offered, onPick, onLea
       onClick={() => open ? close(true) : setOpen(true)}
       onKeyDown={(event) => { if (event.key === "ArrowDown") { event.preventDefault(); setOpen(true); } }}>
       <span className="document-mode-dot" aria-hidden="true" />
-      <span>{DOCUMENT_MODE_LABELS[mode]}</span>
+      <span className="document-mode-label">{DOCUMENT_MODE_LABELS[mode]}</span>
       <span aria-hidden="true" className="document-mode-caret">▾</span>
     </button>
     {open ? createPortal(<div ref={popup} id={popupId} role="menu" aria-label="View and AI" tabIndex={-1}
