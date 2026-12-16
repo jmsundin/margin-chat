@@ -6,6 +6,12 @@
 .related-reading-open { display: flex; flex: 1; flex-direction: column; gap: 2px; min-width: 0; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
 .related-reading-open strong { overflow: hidden; font-size: 14px; white-space: nowrap; text-overflow: ellipsis; }
 .related-reading-open span { display: -webkit-box; overflow: hidden; color: var(--muted); font-size: 12px; line-height: 1.45; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+/* The same idea: the matched passage reads as a quote, up to three lines. */
+.related-reading-row.is-meaning .related-reading-open span { color: var(--ink); opacity: .78; font-style: italic; -webkit-line-clamp: 3; }
+/* The topic list under it is quieter: no border, smaller. */
+.related-reading-list.is-secondary { gap: 2px; }
+.related-reading-list.is-secondary .related-reading-row { padding: 4px 4px 4px 12px; border-color: transparent; }
+.related-reading-list.is-secondary .related-reading-open strong { font-size: 13px; font-weight: 600; }
 .related-reading-open:hover strong { color: var(--accent); }
 .related-reading-actions { display: flex; flex: none; align-items: center; gap: 6px; }
 .related-reading-actions button, .related-reading-article button { min-height: 32px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--button-surface); color: var(--ink); font: inherit; font-size: 12px; cursor: pointer; }

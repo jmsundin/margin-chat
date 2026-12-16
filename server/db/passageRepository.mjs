@@ -438,18 +438,12 @@ export async function readFilePassages(client, { userId, fileId, limit = 400 }) 
   };
 }
 
-// For each embedded passage of one document (its first few), the nearest
+// For each passage of one document (`mine`, its first few), the nearest
 // passages of every other source. Grouping them into whole documents is left
-// to the caller (server/vault/relatedDocuments.mjs).
-const NEAR_DOCUMENT = `
-  with mine as (
-    select passage_index, content, heading, block_id, embedding
-    from marginchat_vault_passages
-    where session_id = $1 and source_kind = 'conversation' and source_id = $2
-      and embedding is not null and embedding_model = $3
-    order by passage_index
-    limit $4
-  )
+// to the caller (server/vault/relatedDocuments.mjs). The two queries below
+// differ only in where `mine` comes from: $1 session, $2 this document,
+// $3 model, $5 passages per one of mine, $6 the vault-file ID prefix.
+const NEAR_REST = `
   select m.passage_index as mine_index, m.content as mine_content, m.heading as mine_heading, m.block_id as mine_block_id,
     n.source_kind, n.source_id, n.title, n.heading, n.content, n.block_id, n.page_number, n.distance,
     src.item_kind, src.updated_at
@@ -471,14 +465,42 @@ const NEAR_DOCUMENT = `
       when n.source_kind = 'conversation' then n.source_id when n.source_kind = 'vault-file' then $6 || n.source_id end)
   order by n.distance`;
 
+const NEAR_DOCUMENT = `
+  with mine as (
+    select passage_index, content, heading, block_id, embedding
+    from marginchat_vault_passages
+    where session_id = $1 and source_kind = 'conversation' and source_id = $2
+      and embedding is not null and embedding_model = $3
+    order by passage_index
+    limit $4
+  )
+` + NEAR_REST;
+
+// The same for passages the app sent with embeddings made just now ($4 their
+// text, $7 their embeddings), so a note written a moment ago, or changed since
+// it was indexed, is compared as it reads now.
+const NEAR_TEXT = `
+  with mine as (
+    select (t.ord - 1)::int as passage_index, t.content, null::text as heading, null::text as block_id, t.embedding::halfvec as embedding
+    from unnest($4::text[], $7::text[]) with ordinality as t(content, embedding, ord)
+  )
+` + NEAR_REST;
+
 /**
  * Passages of other documents nearest in meaning to the passages of document
  * `documentId`, one row per pair: `mine` (its passage) and the other passage.
+ * Its stored passages are used, or `texts` ({ content, vector }) when given.
  * Empty when the document has no embedded passages yet.
  */
-export async function nearDocumentPassages(client, { userId, documentId, model, passages = 12, perPassage = 12, timeoutMs = 5_000 }) {
+export async function nearDocumentPassages(client, { userId, documentId, model, passages = 12, perPassage = 12, texts = null, timeoutMs = 5_000 }) {
   const sessionId = await sessionIdFor(client, userId);
   if (!sessionId) return [];
+  // Passages as the app has them now, each with its embedding.
+  const fresh = Array.isArray(texts)
+    ? texts.filter((text) => typeof text?.content === "string" && text.vector?.length).slice(0, 40)
+      .map((text) => ({ content: text.content, vector: `[${Array.from(text.vector, (value) => (Number.isFinite(value) ? value : 0)).join(",")}]` }))
+    : null;
+  if (fresh && !fresh.length) return [];
   const rows = await inTransaction(client, async () => {
     await client.query(`set local statement_timeout = ${Math.max(100, Math.min(30_000, Math.trunc(timeoutMs)))}`);
     await client.query("savepoint vector_settings");
@@ -489,8 +511,13 @@ export async function nearDocumentPassages(client, { userId, documentId, model, 
     } catch {
       await client.query("rollback to savepoint vector_settings");
     }
+    const perOne = Math.max(1, Math.min(40, Math.trunc(perPassage)));
+    if (fresh) {
+      return (await client.query(NEAR_TEXT, [sessionId, toWorkspaceEntityId(sessionId, documentId), model,
+        fresh.map((text) => text.content), perOne, toWorkspaceEntityId(sessionId, ""), fresh.map((text) => text.vector)])).rows;
+    }
     return (await client.query(NEAR_DOCUMENT, [sessionId, toWorkspaceEntityId(sessionId, documentId), model,
-      Math.max(1, Math.min(40, Math.trunc(passages))), Math.max(1, Math.min(40, Math.trunc(perPassage))), toWorkspaceEntityId(sessionId, "")])).rows;
+      Math.max(1, Math.min(40, Math.trunc(passages))), perOne, toWorkspaceEntityId(sessionId, "")])).rows;
   });
   return rows.map((row) => ({
     mine: { passageIndex: Number(row.mine_index ?? 0), content: row.mine_content, heading: row.mine_heading ?? null, blockId: row.mine_block_id ?? null },

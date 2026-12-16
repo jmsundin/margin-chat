@@ -28,6 +28,14 @@ export interface RelatedDocument {
   updatedAt?: string | null;
 }
 
+export interface RelatedCloudOptions {
+  limit?: number;
+  signal?: AbortSignal;
+  /** The document's title and paragraphs as they read now; without them the server uses what it indexed. */
+  title?: string;
+  texts?: string[];
+}
+
 export interface CloudRelatedResult { results: Array<Omit<RelatedDocument, "basis"> & { sourceKind?: string; kind?: string }>; indexed: boolean; warning?: string }
 
 /** Suggestions per list. */
@@ -37,6 +45,22 @@ const WORD_MIN_SCORE = 0.1;
 const WORD_MIN_SHARED = 2;
 const MIN_WORDS = 5;
 const DISPLAY_SHARED = 3;
+/** A shared two-word phrase ("reverse engineer") says more than either word alone. */
+const PHRASE_WEIGHT = 1.5;
+/**
+ * Words that carry a sentence but not a subject, so two notes sharing them say nothing
+ * ("Both mention regarding, general"). Kept here, not in relatedBeside's list, so nothing else
+ * changes how it matches.
+ */
+const VAGUE = new Set(("regarding concerning versus general generally specific specifically actually basically "
+  + "certain certainly different differently important especially example examples instead kind kinds part parts "
+  + "point points question questions reason reasons idea ideas able sure true whole simply probably usually "
+  + "already enough every everything nothing anything someone something problem problems challenge challenges "
+  + "approach approaches way ways mind start started help helps helpful useful").split(" "));
+/** Paragraphs sent to the server to compare by meaning, and how long one may get. */
+const MEANING_TEXTS = 8;
+const MEANING_TEXT_MIN = 40;
+const MEANING_TEXT_MAX = 1_200;
 /** Pairs marked "Not related" on this device. */
 const NOT_RELATED_KEY = "margin-chat:not-related";
 const NOT_RELATED_MAX = 500;
@@ -54,10 +78,23 @@ function documentText(conversation: Conversation): string {
 function countWords(text: string) {
   const counts = new Map<string, number>();
   const display = new Map<string, string>();
-  for (const word of terms(text)) counts.set(word, (counts.get(word) ?? 0) + 1);
-  for (const raw of text.toLowerCase().match(/[\p{L}\p{N}][\p{L}\p{N}'-]*/gu) ?? []) {
-    const [stem] = terms(raw);
-    if (stem && !display.has(stem)) display.set(stem, raw);
+  // Words in order, with null where a stop word or line break separates them, so phrases never
+  // jump over a word ("learning in general" is not the phrase "learning general").
+  let previous: { stem: string; raw: string } | null = null;
+  for (const line of text.toLowerCase().split(/\n+/)) {
+    previous = null;
+    for (const raw of line.match(/[\p{L}\p{N}][\p{L}\p{N}'-]*/gu) ?? []) {
+      const [stem] = terms(raw);
+      if (!stem || VAGUE.has(raw) || VAGUE.has(stem)) { previous = null; continue; }
+      counts.set(stem, (counts.get(stem) ?? 0) + 1);
+      if (!display.has(stem)) display.set(stem, raw);
+      if (previous) {
+        const phrase = `${previous.stem} ${stem}`;
+        counts.set(phrase, (counts.get(phrase) ?? 0) + 1);
+        if (!display.has(phrase)) display.set(phrase, `${previous.raw} ${raw}`);
+      }
+      previous = { stem, raw };
+    }
   }
   return { counts, display };
 }
@@ -81,11 +118,11 @@ export function buildWordIndex(state: Pick<AppState, "conversations">): WordInde
   for (const [term, count] of df) idf.set(term, Math.log(1 + size / count));
   const vectors = new Map<string, WordVector>();
   for (const [id, { counts, display }] of counted) {
-    if (counts.size < MIN_WORDS) continue;
+    if ([...counts.keys()].filter((term) => !term.includes(" ")).length < MIN_WORDS) continue;
     const weights = new Map<string, number>();
     let sum = 0;
     for (const [term, count] of counts) {
-      const weight = (1 + Math.log(count)) * (idf.get(term) ?? 0);
+      const weight = (1 + Math.log(count)) * (idf.get(term) ?? 0) * (term.includes(" ") ? PHRASE_WEIGHT : 1);
       weights.set(term, weight);
       sum += weight * weight;
     }
@@ -109,13 +146,50 @@ export function relatedByWords(index: WordIndex, documentId: string, exclude: Re
       dot += weight * theirs;
       shared.push([term, weight * theirs]);
     }
-    if (shared.length < WORD_MIN_SHARED) continue;
+    // A shared phrase counts as its two words, which are shared too.
+    if (shared.filter(([term]) => !term.includes(" ")).length < WORD_MIN_SHARED) continue;
     const similarity = dot / (mine.norm * other.norm);
     if (similarity < WORD_MIN_SCORE) continue;
     found.push({ id, title: index.titles.get(id) ?? "Untitled", similarity, basis: "words",
-      shared: shared.sort((a, b) => b[1] - a[1]).slice(0, DISPLAY_SHARED).map(([term]) => mine.display.get(term) ?? term) });
+      shared: sharedForDisplay(shared).map((term) => mine.display.get(term) ?? term) });
   }
   return found.sort((a, b) => b.similarity - a.similarity || a.title.localeCompare(b.title)).slice(0, limit);
+}
+
+/** The most telling shared terms, phrases first, leaving out a word its phrase already shows. */
+function sharedForDisplay(shared: [string, number][]): string[] {
+  const ranked = shared.sort((a, b) => (Number(b[0].includes(" ")) - Number(a[0].includes(" "))) || b[1] - a[1]).map(([term]) => term);
+  const picked: string[] = [];
+  for (const term of ranked) {
+    if (picked.length >= DISPLAY_SHARED) break;
+    if (picked.some((phrase) => phrase.includes(" ") && phrase.split(" ").includes(term))) continue;
+    if (term.includes(" ") && picked.some((phrase) => phrase.includes(" ") && phrase.split(" ").some((word) => term.split(" ").includes(word)))) continue;
+    picked.push(term);
+  }
+  return picked;
+}
+
+/**
+ * The document's paragraphs as they read now, for the server to compare by meaning: the person's
+ * own writing first (it says what the note is about), short lines joined to their neighbours.
+ */
+export function meaningTexts(conversation: Conversation): string[] {
+  const own = ownPassages(conversation).map((passage) => plainText(passage.content));
+  const all = own.some((text) => text.trim()) ? own : (conversation.document?.blocks ?? []).map((block) => plainText(block.content));
+  const texts: string[] = [];
+  let current = "";
+  for (const raw of all) {
+    const text = raw.replace(/\s+/g, " ").trim();
+    if (!text) continue;
+    current = current ? `${current} ${text}` : text;
+    if (current.length >= MEANING_TEXT_MIN * 3) { texts.push(current.slice(0, MEANING_TEXT_MAX)); current = ""; }
+    if (texts.length >= MEANING_TEXTS) break;
+  }
+  if (current && texts.length < MEANING_TEXTS) {
+    if (current.length >= MEANING_TEXT_MIN || !texts.length) texts.push(current.slice(0, MEANING_TEXT_MAX));
+    else texts[texts.length - 1] = `${texts[texts.length - 1]} ${current}`.slice(0, MEANING_TEXT_MAX);
+  }
+  return texts.filter((text) => text.length >= MEANING_TEXT_MIN);
 }
 
 /** The server's answer as suggestions, without documents already connected or marked not related. */

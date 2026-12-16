@@ -89,4 +89,32 @@ describe("documents related in meaning", () => {
     const none = await service.related({ userId: "u1", documentId: "missing" });
     expect(none).toEqual({ results: [], indexed: false });
   });
+
+  test("compares a note as it reads now, even before it is indexed, and embeds each paragraph once", async () => {
+    const { client, add } = await setUp();
+    await add("glymph", "Glymphatic system", [{ text: "The brain clears waste mostly during sleep.", vector: direction(1, 2, 0.2) }]);
+    await add("tax", "Tax forms", [{ text: "File by April.", vector: direction(9) }]);
+    const asked: string[][] = [];
+    const embed = async ({ inputs }: { inputs: string[] }) => {
+      asked.push(inputs);
+      return inputs.map(() => JSON.parse(direction(1)) as number[]);
+    };
+    const database: any = {
+      listStalePassageSources: () => ({ sources: [], remaining: 0 }), searchPassages: () => [],
+      readVaultIndexSettings: () => ({ cloudEmbeddings: true }),
+      nearDocumentPassages: (args: any) => nearDocumentPassages(client, args),
+    };
+    const service = createVaultPassageService({ database, embed: embed as any, env: { OPENAI_API_KEY: "test" } as any });
+    const text = "Fluid washes through the brain at night while we sleep deeply.";
+    // Not indexed: without its text there is nothing to compare.
+    expect((await service.related({ userId: "u1", documentId: "new" })).indexed).toBe(false);
+    const found = await service.related({ userId: "u1", documentId: "new", title: "Night", texts: [text, "too short"] });
+    expect(found.indexed).toBe(true);
+    expect(found.results.map((entry: { id: string }) => entry.id)).toEqual(["glymph"]);
+    expect(found.results[0].mine.snippet).toBe(text);
+    expect(asked).toEqual([["Night\n\n" + text]]);
+    await service.related({ userId: "u1", documentId: "new", title: "Night", texts: [text] });
+    expect(asked).toHaveLength(1);
+  });
 });
+

@@ -15,6 +15,7 @@ import { LocalVaultUnavailableError, bytesToBase64, canRecoverWithFreshVaultCopy
   startFreshVaultCopy, takeVaultRecoveryNotice, vaultFileBytes } from "./vaultLocal";
 import { attachmentPath, MAX_VAULT_MEDIA_BYTES, MAX_VAULT_MEDIA_LABEL, mediaContentType, resolveVaultMediaPath, vaultEmbedMarkdown } from "./documentMedia";
 import type { VaultMedia } from "./vaultMedia";
+import type { RelatedCloudOptions } from "./relatedDocuments";
 import { VaultSync, pendingVaultChanges } from "./vaultSync";
 import { VaultFileUploadError, VaultFileUploadsError, type DirectoryStats, type VaultDownloadProgress, type VaultEntry, type VaultFile, type VaultManifest, type VaultIndex, type VaultIndexEntry, type VaultSearchEvent, type VaultSnapshot, type VaultConflict } from "./vaultTypes";
 import { planVaultEviction, preserveDeferredWorkspaceReferences, recentVaultEntries, vaultHydrationClosure } from "./vaultHydration";
@@ -1196,7 +1197,7 @@ export function useMarkdownVault(args: {
       : undefined,
     /** Documents close in meaning to one document, found by the server (paid cloud vault only). */
     relatedCloud: enabled && engine.transport.related
-      ? (documentId: string, options?: { limit?: number; signal?: AbortSignal }) => engine.transport.related!(documentId, options)
+      ? (documentId: string, options?: RelatedCloudOptions) => engine.transport.related!(documentId, options)
       : undefined,
     /** Download documents still only in the cloud, by id, without changing what is shown (a roadmap's steps). */
     async loadCloudDocuments(ids: string[]) {

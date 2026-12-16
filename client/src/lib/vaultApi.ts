@@ -367,8 +367,10 @@ export function createVaultTransport(userId?: string, onProjectionStatus?: (stat
         if (event) onEvent(event);
       }
     },
-    async related(documentId, { limit = 12, signal } = {}) {
-      const response = await accountRequest(`/api/vault/related?${new URLSearchParams({ id: documentId, limit: String(limit) })}`, {
+    async related(documentId, { limit = 12, signal, title, texts } = {}) {
+      // With the document's paragraphs as they read now, the server compares those (POST); else its indexed passages.
+      const response = await accountRequest(texts?.length ? "/api/vault/related" : `/api/vault/related?${new URLSearchParams({ id: documentId, limit: String(limit) })}`, {
+        ...(texts?.length ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: documentId, limit, title: title ?? "", texts }) } : {}),
         signal: signal && typeof AbortSignal.any === "function" ? AbortSignal.any([signal, AbortSignal.timeout(30_000)]) : signal ?? AbortSignal.timeout(30_000),
       });
       return readRelated(await response.json());

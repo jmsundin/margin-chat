@@ -1,4 +1,4 @@
-import type { CloudRelatedResult } from "./relatedDocuments";
+import type { CloudRelatedResult, RelatedCloudOptions } from "./relatedDocuments";
 import type { MarkdownWorkspaceManifest } from "./workspaceMarkdown";
 
 export interface VaultFile {
@@ -179,7 +179,7 @@ export interface VaultTransport {
   /** Streams search results to `onEvent` as the server finds them. */
   search?(query: string, options: { limit?: number; signal?: AbortSignal }, onEvent: (event: VaultSearchEvent) => void): Promise<void>;
   /** Documents close in meaning to one document, with the passages that matched (server/vault/relatedDocuments.mjs). */
-  related?(documentId: string, options?: { limit?: number; signal?: AbortSignal }): Promise<CloudRelatedResult>;
+  related?(documentId: string, options?: RelatedCloudOptions): Promise<CloudRelatedResult>;
   read(path: string, entry: VaultEntry): Promise<VaultFile>;
   commit(changes: VaultChange[]): Promise<VaultCommitReceipt>;
 }

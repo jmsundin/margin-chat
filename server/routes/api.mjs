@@ -1141,10 +1141,21 @@ export function createApiHandler({
           return;
         }
         if (route?.id === "vaultRelated") {
-          const documentId = url.searchParams.get("id") ?? "";
+          // POST carries the document's paragraphs as the app has them now (see passageIndex related).
+          const body = request.method === "POST" ? await readJsonBody(request, 64_000) : {};
+          const documentId = String(body?.id ?? url.searchParams.get("id") ?? "");
           if (!documentId || documentId.length > 300) throw new HttpError(400, "Name the document to find related documents for.");
-          const limit = Math.max(1, Math.min(30, Number(url.searchParams.get("limit")) || 12));
-          const related = vaultPassages.available ? await vaultPassages.related({ userId, documentId, limit }) : { results: [], indexed: false };
+          const limit = Math.max(1, Math.min(30, Number(body?.limit ?? url.searchParams.get("limit")) || 12));
+          const texts = Array.isArray(body?.texts) ? body.texts.filter((text) => typeof text === "string").slice(0, 20) : null;
+          const aborted = new AbortController();
+          response.on("close", () => aborted.abort());
+          // Embedding new paragraphs is metered like any other AI request.
+          const context = texts?.length
+            ? await executeChatReply.createUsageContext({ user: authContext.user, signal: aborted.signal, operation: "vault-related" })
+            : {};
+          const related = vaultPassages.available
+            ? await vaultPassages.related({ userId, documentId, limit, texts, title: typeof body?.title === "string" ? body.title : "", context })
+            : { results: [], indexed: false };
           await sendStreamingJson(response, 200, related, { "Cache-Control": "private, no-store" });
           return;
         }
