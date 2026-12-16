@@ -1,4 +1,5 @@
-import type { ThreadSummary } from "../types";
+import { getDocumentBlockAuthorship } from "@margin-chat/workspace-contracts";
+import type { Conversation, ThreadSummary } from "../types";
 import { writeSyncedSetting } from "./interfaceSettings";
 
 /** How the sidebar lists documents, like the sort menu in Obsidian's file list. */
@@ -166,14 +167,22 @@ export function groupByDate(threads: ThreadSummary[], timeOf: (thread: ThreadSum
 
 export type SidebarDocumentKind = "note" | "pdf" | "image" | "html" | "file";
 export type SidebarDocumentTime = SidebarDateSection["id"];
+/** Quick filters: documents you opened, or documents AI wrote (which you may not have opened yet). */
+export type SidebarDocumentOrigin = "opened" | "ai";
 
 /** What the Documents list is narrowed to. An empty list in a group means that group doesn't filter. */
 export interface SidebarDocumentFilters {
+  origins: SidebarDocumentOrigin[];
   kinds: SidebarDocumentKind[];
   times: SidebarDocumentTime[];
 }
 
-export const NO_SIDEBAR_FILTERS: SidebarDocumentFilters = { kinds: [], times: [] };
+export const NO_SIDEBAR_FILTERS: SidebarDocumentFilters = { origins: [], kinds: [], times: [] };
+
+export const SIDEBAR_FILTER_ORIGINS: ReadonlyArray<{ id: SidebarDocumentOrigin; label: string }> = [
+  { id: "opened", label: "Recently opened" },
+  { id: "ai", label: "Created by AI" },
+];
 
 export const SIDEBAR_FILTER_KINDS: ReadonlyArray<{ id: SidebarDocumentKind; label: string }> = [
   { id: "note", label: "Notes" },
@@ -188,6 +197,7 @@ export const SIDEBAR_FILTER_TIMES: ReadonlyArray<{ id: SidebarDocumentTime; labe
 
 export const SIDEBAR_DOCUMENT_FILTERS_SETTING = "margin-chat:sidebar-document-filters";
 
+const ORIGIN_IDS = new Set<string>(SIDEBAR_FILTER_ORIGINS.map((origin) => origin.id));
 const KIND_IDS = new Set<string>(SIDEBAR_FILTER_KINDS.map((kind) => kind.id));
 const TIME_IDS = new Set<string>(DATE_SECTIONS.map((time) => time.id));
 
@@ -197,7 +207,7 @@ export function loadSidebarDocumentFilters(): SidebarDocumentFilters {
     if (stored && typeof stored === "object") {
       const pick = <T extends string>(values: unknown, allowed: Set<string>) =>
         Array.isArray(values) ? values.filter((value): value is T => typeof value === "string" && allowed.has(value)) : [];
-      return { kinds: pick<SidebarDocumentKind>(stored.kinds, KIND_IDS), times: pick<SidebarDocumentTime>(stored.times, TIME_IDS) };
+      return { origins: pick<SidebarDocumentOrigin>(stored.origins, ORIGIN_IDS), kinds: pick<SidebarDocumentKind>(stored.kinds, KIND_IDS), times: pick<SidebarDocumentTime>(stored.times, TIME_IDS) };
     }
   } catch { /* Unreadable or unavailable storage: no filters. */ }
   return NO_SIDEBAR_FILTERS;
@@ -208,23 +218,54 @@ export function saveSidebarDocumentFilters(filters: SidebarDocumentFilters) {
 }
 
 export function countSidebarFilters(filters: SidebarDocumentFilters) {
-  return filters.kinds.length + filters.times.length;
+  return (filters.origins?.length ?? 0) + filters.kinds.length + filters.times.length;
 }
 
 export const documentKindOf = (thread: Pick<ThreadSummary, "fileKind">): SidebarDocumentKind => thread.fileKind ?? "note";
 
 /**
+ * Whether AI wrote the document: a connected app (Claude, ChatGPT…) made it, or
+ * most of its text came from a model (edited AI text still counts). PDFs, images
+ * and chats are never "created by AI".
+ */
+export function isCreatedByAi(conversation: Pick<Conversation, "id" | "kind" | "document" | "messages" | "vaultFile"> | undefined) {
+  if (!conversation || conversation.vaultFile || conversation.kind === "chat") return false;
+  if (conversation.id.startsWith("mcp-")) return true;
+  let ai = 0;
+  let total = 0;
+  for (const block of conversation.document?.blocks ?? []) {
+    const length = block.content.trim().length;
+    if (!length) continue;
+    total += length;
+    if (getDocumentBlockAuthorship(block, conversation.messages) !== "user") ai += length;
+  }
+  return total > 0 && ai * 2 > total;
+}
+
+export interface SidebarFilterFacts<T> {
+  /** When the document was last opened or added, for the time row. */
+  timeOf: (thread: T) => number;
+  /** You opened it, on any device. */
+  opened?: (thread: T) => boolean;
+  /** AI wrote it (isCreatedByAi). */
+  byAi?: (thread: T) => boolean;
+  now?: number;
+}
+
+/**
  * Keeps the documents that match every group that has picks (AND across groups).
- * Inside a group a document can only be one thing (one type, one time span), so
- * picks there widen the group: PDFs + Images shows both.
+ * Inside a group picks widen it (PDFs + Images shows both; Recently opened +
+ * Created by AI shows either).
  */
 export function filterDocuments<T extends Pick<ThreadSummary, "fileKind">>(threads: T[], filters: SidebarDocumentFilters,
-  timeOf: (thread: T) => number, now = Date.now()): T[] {
+  { timeOf, opened = () => false, byAi = () => false, now = Date.now() }: SidebarFilterFacts<T>): T[] {
   if (!countSidebarFilters(filters)) return threads;
+  const origins = new Set(filters.origins ?? []);
   const kinds = new Set(filters.kinds);
   const times = new Set(filters.times);
   const starts = dateSectionStarts(now);
   return threads.filter((thread) => {
+    if (origins.size && !(origins.has("opened") && opened(thread) || origins.has("ai") && byAi(thread))) return false;
     if (kinds.size && !kinds.has(documentKindOf(thread))) return false;
     if (times.size) {
       const at = timeOf(thread);

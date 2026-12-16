@@ -13,7 +13,7 @@ import ChatOutline from "./ChatOutline";
 import { sortDocumentsByCreation } from "../lib/sidebarThreads";
 import type { ConversationGroup, MainViewMode, ThreadSummary } from "../types";
 import {
-  NO_SIDEBAR_FILTERS, SIDEBAR_DOCUMENT_SORTS, SIDEBAR_FILTER_KINDS, SIDEBAR_FILTER_TIMES, countSidebarFilters, groupByDate,
+  NO_SIDEBAR_FILTERS, SIDEBAR_DOCUMENT_SORTS, SIDEBAR_FILTER_KINDS, SIDEBAR_FILTER_ORIGINS, SIDEBAR_FILTER_TIMES, countSidebarFilters, groupByDate,
   type SidebarDateSection, type SidebarDocumentFilters, type SidebarDocumentSort,
 } from "../lib/sidebarDocumentOrder";
 import type { SidebarDocumentOrder } from "../lib/useSidebarDocumentOrder";
@@ -776,14 +776,14 @@ export default function ThreadSidebar({
 
   function toggleFilter<K extends keyof SidebarDocumentFilters>(group: K, id: SidebarDocumentFilters[K][number]) {
     if (!onDocumentFiltersChange) return;
-    const current = documentFilters[group] as string[];
+    const current = (documentFilters[group] ?? []) as string[];
     const next = current.includes(id) ? current.filter((value) => value !== id) : [...current, id];
     onDocumentFiltersChange({ ...documentFilters, [group]: next });
   }
 
   function renderFilterChips<K extends keyof SidebarDocumentFilters>(group: K, label: string,
     options: ReadonlyArray<{ id: SidebarDocumentFilters[K][number]; label: string }>) {
-    const picked = documentFilters[group] as string[];
+    const picked = (documentFilters[group] ?? []) as string[];
     return (
       <div className="sidebar-filter-group" role="group" aria-label={label}>
         <span className="sidebar-filter-group-label">{label}</span>
@@ -844,6 +844,7 @@ export default function ThreadSidebar({
                 {filterCount ? <button type="button" className="sidebar-filter-clear"
                   onClick={() => onDocumentFiltersChange(NO_SIDEBAR_FILTERS)}>Clear</button> : null}
               </div>
+              {renderFilterChips("origins", "Show", SIDEBAR_FILTER_ORIGINS)}
               {renderFilterChips("kinds", "Type", SIDEBAR_FILTER_KINDS)}
               {renderFilterChips("times", "Last opened or added", SIDEBAR_FILTER_TIMES)}
               <small className="sidebar-filter-hint">Pick as many as you like. A document has to match every row you pick from.</small>
@@ -857,6 +858,7 @@ export default function ThreadSidebar({
   function renderFilterStatus() {
     if (!filterCount || !onDocumentFiltersChange || documentOrder?.unfilteredCount === undefined) return null;
     const picked = [
+      ...SIDEBAR_FILTER_ORIGINS.filter((origin) => documentFilters.origins?.includes(origin.id)),
       ...SIDEBAR_FILTER_KINDS.filter((kind) => documentFilters.kinds.includes(kind.id)),
       ...SIDEBAR_FILTER_TIMES.filter((time) => documentFilters.times.includes(time.id)),
     ].map((option) => option.label);
