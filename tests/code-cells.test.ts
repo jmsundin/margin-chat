@@ -129,6 +129,10 @@ describe("cells that use the cells around them", () => {
     expect(cpp.indexOf("using namespace std;")).toBeLessThan(cpp.indexOf("int main() {"));
     const full = "#include <stdio.h>\nint main(void) { return 0; }";
     expect(cProgram(full, "c")).toBe(full);
+    expect(["c89", "C89", "c90", "ansi-c"].map(runnableLanguage)).toEqual(["c89", "c89", "c89", "c89"]);
+    const kr = '#include <stdio.h>\nmain() { printf("hello, world\\n"); }';
+    expect(cProgram(kr, "c89")).toBe(kr);
+    expect(cProgram('printf("%d\\n", 1);', "c89")).not.toContain("stdbool");
   });
 
   test("Rust statements get fn main; `use` lines stay on top", () => {
@@ -242,10 +246,13 @@ describe("runners", () => {
     // A stand-in for Clang: it "compiles" any code to a small WASI program built from
     // printf("hello %d\n", 6 * 7); fprintf(stderr, "warn\n"); return 3;
     // and fails code that says BROKEN, as a compile error would.
+    const seenArgs: string[][] = [];
     Object.assign(globalThis, { __fakeClang: {
       runClang: (args: string[], files: Record<string, string>, options: { stderr?: (bytes: Uint8Array | null) => void }) => {
         if (args[0] === "clang" && args[1] === "--version") return {};
         const code = Object.values(files)[0];
+        seenArgs.push(args);
+        if (code.includes("main()") && args.includes("-std=c17")) { options.stderr?.(new TextEncoder().encode("main.c:1:1: error: type specifier missing, defaults to 'int'; ISO C99 and later do not support implicit int [-Wimplicit-int]\n")); throw new Error("Exited with status 1"); }
         if (code.includes("BROKEN")) { options.stderr?.(new TextEncoder().encode("main.c:1:1: error: unknown type name 'BROKEN'\n")); throw new Error("Exited with status 1"); }
         if (code.includes("throw")) { options.stderr?.(new TextEncoder().encode("main.cpp:1:1: error: cannot use 'throw' with exceptions disabled\n")); throw new Error("Exited with status 1"); }
         return { "main.wasm": new Uint8Array(readFileSync(new URL("./fixtures/hello-wasi.wasm", import.meta.url))) };
@@ -271,6 +278,16 @@ describe("runners", () => {
     await worker.send({ type: "run", id: "ex", language: "cpp", code: "throw 1;" });
     const exception = await worker.until((message) => message.id === "ex" && message.type === "done");
     expect(String(exception.error)).toContain("exceptions (try, throw) can't run");
+    // K&R's `main()` fails as C17 with a hint to use c89, and builds as C89.
+    await worker.send({ type: "run", id: "kr17", language: "c", code: "main() { }" });
+    const kr17 = await worker.until((message) => message.id === "kr17" && message.type === "done");
+    expect(String(kr17.error)).toContain("```c89");
+    await worker.send({ type: "run", id: "kr89", language: "c89", code: "main() { }" });
+    await worker.until((message) => message.id === "kr89" && message.type === "done");
+    const c89Args = seenArgs[seenArgs.length - 1];
+    expect(c89Args).toContain("-std=gnu89");
+    expect(c89Args).toContain("main.c");
+    expect(c89Args).toContain("-Wno-implicit-int");
   });
 
   test("Rust sends the code to the Rust Playground and passes its answer on", async () => {

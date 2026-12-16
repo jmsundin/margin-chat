@@ -10,6 +10,7 @@ const BRACES = ["{", "}", "(", ")", ";", "=", "\"", "[", "]", "<", ">", "'", ":"
 const SYMBOLS: Record<CodeLanguage, string[]> = {
   java: BRACES,
   c: [...BRACES, "#", "%"],
+  c89: [...BRACES, "#", "%"],
   cpp: [...BRACES, "#", "%"],
   rust: [...BRACES, "#"],
   javascript: BRACES,

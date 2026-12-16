@@ -53,7 +53,7 @@ function languageExtension(language: CodeLanguage): Extension {
     case "javascript": return javascript();
     case "typescript": return javascript({ typescript: true });
     case "java": return java();
-    case "c": case "cpp": return cpp();
+    case "c": case "c89": case "cpp": return cpp();
     case "rust": return rust();
     case "html": return html();
     case "css": return css();
@@ -134,7 +134,7 @@ export default function CodeCell({ language, source, index, dark }: CodeCellProp
             context: () => ({ cells: latest.current.scope?.cells ?? [], own: (latest.current.scope?.offset ?? 0) + latest.current.index }),
             onError: stopSuggestionsOn,
           })] : []),
-          EditorState.tabSize.of(language === "python" || language === "java" || language === "c" || language === "cpp" || language === "rust" ? 4 : 2),
+          EditorState.tabSize.of(language === "python" || language === "java" || language === "c" || language === "c89" || language === "cpp" || language === "rust" ? 4 : 2),
           EditorState.readOnly.of(!editable), EditorView.editable.of(editable),
           editorPlaceholder(kind === "preview" ? `Write ${CODE_LANGUAGE_LABELS[language]} here` : `Write ${CODE_LANGUAGE_LABELS[language]} here, then Run`),
           EditorView.contentAttributes.of({ "aria-labelledby": labelId, spellcheck: "false", autocorrect: "off", autocapitalize: "off", ...(editable ? { [CODE_KEYS_ATTRIBUTE]: language } : {}) }),

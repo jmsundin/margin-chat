@@ -260,10 +260,15 @@ function clangWorker() {
       return;
     }
     if (message.type !== "run" || !clang) return;
-    const { id, language, code } = message as { id: string; language: "c" | "cpp"; code: string };
-    const source = language === "c" ? "main.c" : "main.cpp";
+    const { id, language, code } = message as { id: string; language: "c" | "c89" | "cpp"; code: string };
+    const source = language === "cpp" ? "main.cpp" : "main.c";
+    // C89 (fence ```c89) runs K&R-era code as printed: `main()` with no type,
+    // old-style parameter lists and undeclared functions build, with
+    // warnings only where they point at a likely mistake.
     const args = language === "c"
       ? ["clang", "-std=c17", "-O1", "-Wall", source, "-o", "main.wasm"]
+      : language === "c89"
+      ? ["clang", "-std=gnu89", "-O1", "-Wall", "-Wno-implicit-int", "-Wno-deprecated-non-prototype", "-Wno-strict-prototypes", source, "-o", "main.wasm"]
       : ["clang++", "-std=c++23", "-O1", "-Wall", "-fno-exceptions", source, "-o", "main.wasm"];
     let diagnostics = "";
     const collect = (bytes: Uint8Array | null) => { diagnostics += text(bytes); };
@@ -274,6 +279,7 @@ function clangWorker() {
     } catch (error) {
       let reason = diagnostics.trim() || String((error as Error)?.message ?? error);
       if (/exceptions disabled/u.test(reason)) reason += "\n\nC++ exceptions (try, throw) can't run in documents yet.";
+      if (language === "c" && /ISO C99 and later do not support implicit|implicit declaration of function/u.test(reason)) reason += "\n\nOld-style C (like K&R's examples)? Change this block's ```c to ```c89 to run it as C89.";
       self.postMessage({ id, type: "done", ok: false, error: reason.replace(/wasm-ld: error: \S+\.o: /gu, "linker: ") });
       return;
     }
