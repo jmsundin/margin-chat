@@ -1,5 +1,5 @@
 import type { Conversation, DocumentBlock, DocumentGeneration, EditableDocument } from "@margin-chat/workspace-contracts";
-import { getDocumentBlockAuthorship, insertDocumentGeneration, remapDocumentRange } from "./editableDocument";
+import { getDocumentBlockAuthorship, getEditableDocument, insertDocumentGeneration, remapDocumentRange } from "./editableDocument";
 
 function familyId(document: EditableDocument, generation: DocumentGeneration): string {
   const visited = new Set<string>();
@@ -103,4 +103,30 @@ export function remapDocumentReplacement(generation: DocumentGeneration, beforeB
   const range = after ? remapDocumentRange(before.content, after.content, replacement.offset, replacement.offset) : null;
   return { ...generation, replacement: range ? { ...replacement, offset: range.from }
     : { ...replacement, blockId: `restore:${generation.id}`, offset: 0 } };
+}
+
+/**
+ * Remove one entry from the prompt history: the prompt, its reruns and their saved versions.
+ * Text the AI already wrote into the page stays, so nothing the reader sees in the document is lost.
+ * A prompt that is still writing can't be removed.
+ */
+export function removeDocumentPrompt(conversation: Conversation, promptId: string, updatedAt = new Date().toISOString()): Conversation {
+  // Older chats show a projected document until their first edit; removing a prompt saves it.
+  const document = getEditableDocument(conversation);
+  if (!document.prompts.some((prompt) => prompt.id === promptId)) return conversation;
+  const originals = new Set(document.generations.filter((generation) => generation.promptId === promptId).map((generation) => familyId(document, generation)));
+  const removedGenerations = new Set(document.generations
+    .filter((generation) => generation.promptId === promptId || originals.has(familyId(document, generation)))
+    .map((generation) => generation.id));
+  if (document.generations.some((generation) => removedGenerations.has(generation.id) && generation.status === "streaming")) return conversation;
+  const removedPrompts = new Set([promptId, ...document.generations.filter((generation) => removedGenerations.has(generation.id)).map((generation) => generation.promptId)]);
+  // A prompt that another kept version still uses stays, so the document remains valid.
+  for (const generation of document.generations) if (!removedGenerations.has(generation.id)) removedPrompts.delete(generation.promptId);
+  removedPrompts.add(promptId);
+  const generations = document.generations.filter((generation) => !removedGenerations.has(generation.id));
+  if (generations.some((generation) => removedPrompts.has(generation.promptId))) return conversation;
+  return { ...conversation, updatedAt, document: { ...document,
+    prompts: document.prompts.filter((prompt) => !removedPrompts.has(prompt.id)),
+    generations,
+  } };
 }

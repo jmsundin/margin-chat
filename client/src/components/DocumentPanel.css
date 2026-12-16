@@ -63,6 +63,11 @@
 .document-prompt-list > li { border-top:1px solid var(--line); }
 .document-prompt-entry { display:grid; gap:3px; width:100%; padding:9px 4px; border:0; border-radius:7px; background:transparent; color:var(--ink); font:inherit; text-align:left; cursor:pointer; }
 .document-prompt-entry:hover { background:var(--button-active-surface); }
+.document-prompt-row { display:flex; align-items:flex-start; gap:2px; }
+.document-prompt-row > .document-prompt-entry { flex:1; min-width:0; }
+.document-prompt-delete { flex:none; width:28px; height:28px; margin-top:6px; padding:0; border:0; border-radius:7px; background:transparent; color:var(--muted); font-size:18px; line-height:1; cursor:pointer; }
+.document-prompt-delete:hover, .document-prompt-delete:focus-visible { color:var(--ink); background:var(--button-active-surface); }
+.document-prompt-history.is-modal .document-prompt-delete { width:40px; height:40px; margin-top:4px; font-size:22px; }
 .document-prompt-entry-text { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; line-height:1.4; }
 .document-prompt-details { padding:0 4px 12px; }
 .document-prompt-history-backdrop { position:fixed; inset:0; z-index:var(--z-modal); display:flex; align-items:flex-end; background:rgba(0,0,0,.45); }
