@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createEmptyState } from "../client/src/initialState";
-import { buildWordIndex, markNotRelated, relatedByWords, relatedExclusions, relatedFromCloud, wikipediaQueryFor } from "../client/src/lib/relatedDocuments";
+import { buildWordIndex, markNotRelated, meaningTexts, relatedByWords, relatedExclusions, relatedFromCloud, wikipediaQueryFor } from "../client/src/lib/relatedDocuments";
 import { readRelated } from "../client/src/lib/vaultApi";
 import RelatedReading from "../client/src/components/RelatedReading";
 import type { Conversation } from "../client/src/types";
@@ -64,15 +64,59 @@ describe("documents related to the open one", () => {
   test("Keep reading lists them with why, and Wikipedia only once asked for", () => {
     const related = relatedFromCloud(readRelated({ indexed: true, results: [{ id: "glymph", title: "Glymphatic system", similarity: 0.8, theirs: { snippet: "clears waste" } }] }), state, new Set());
     const actions = { onShowWikipedia: () => undefined, onOpen: () => undefined, onOpenBeside: () => undefined, onLink: () => undefined, onNotRelated: () => undefined, onKeepArticle: () => undefined };
-    const off = renderToStaticMarkup(<RelatedReading related={related} wikipedia={null} wikipediaOn={false} {...actions} />);
-    expect(off).toContain("Related in your vault");
+    const off = renderToStaticMarkup(<RelatedReading idea={related} topic={[]} wikipedia={null} wikipediaOn={false} {...actions} />);
+    expect(off).toContain("Same idea in your vault");
     expect(off).toContain("“clears waste”");
     expect(off).toContain("Show Wikipedia too");
     expect(off).not.toContain("From Wikipedia");
-    const on = renderToStaticMarkup(<RelatedReading related={[]} wikipediaOn wikipedia={[{ id: "Q1", aliases: [], label: "Memory consolidation", description: "process",
+    const on = renderToStaticMarkup(<RelatedReading idea={[]} topic={[]} wikipediaOn wikipedia={[{ id: "Q1", aliases: [], label: "Memory consolidation", description: "process",
       wikidataUrl: "https://www.wikidata.org/wiki/Q1", wikipediaUrl: "https://en.wikipedia.org/wiki/Memory_consolidation", retrievedAt: at }]} {...actions} />);
     expect(on).toContain("From Wikipedia");
     expect(on).toContain("Memory consolidation");
     expect(on).toContain("Keep in vault");
+  });
+
+  test("the same idea comes first, then what only shares the topic's words, smaller", () => {
+    const idea = relatedFromCloud(readRelated({ indexed: true, results: [{ id: "glymph", title: "Glymphatic system", similarity: 0.7, theirs: { snippet: "clears waste" } }] }), state, new Set());
+    const topic = relatedByWords(buildWordIndex(state), "sleep", new Set(["sleep"])).map((entry) => ({ ...entry, id: "other-0", title: "Other 0" }));
+    const actions = { onShowWikipedia: () => undefined, onOpen: () => undefined, onOpenBeside: () => undefined, onLink: () => undefined, onNotRelated: () => undefined, onKeepArticle: () => undefined };
+    const both = renderToStaticMarkup(<RelatedReading idea={idea} topic={topic} wikipedia={null} wikipediaOn={false} {...actions} />);
+    expect(both.indexOf("Same idea in your vault")).toBeLessThan(both.indexOf("Also on this topic"));
+    expect(both).toContain("related-reading-list is-secondary");
+    // Without a match by meaning (no cloud vault), the word list stands alone.
+    const alone = renderToStaticMarkup(<RelatedReading idea={[]} topic={topic} wikipedia={null} wikipediaOn={false} {...actions} />);
+    expect(alone).toContain("Related in your vault");
+    expect(alone).not.toContain("Same idea");
+  });
+});
+
+describe("matching by words says something specific", () => {
+  const NOTE = "The challenge for me is whether or not I should reverse engineer the goal I have in mind and how to get there versus just learning in general regarding software engineering and my computer science.";
+  const PROFILE = "Jon works in software regarding banking. He studied medicine and some computer science, and reads science regularly regarding longevity.";
+  const BINARY = "Reverse engineer a compiled binary to learn what it does. Ghidra helps reverse engineer programs; start from the goal of the program.";
+  const filler = ["Weekend plans regarding the garden, in general a slow start", "Regarding the party, in general invite neighbours and friends early"].map((text, n) => doc(`f${n}`, `Filler ${n}`, text));
+  const state = vault(doc("note", "Choosing between goals", NOTE), doc("jon", "Jon", PROFILE), doc("re", "notes on C", BINARY), ...filler);
+
+  test("filler words like regarding and general are never the reason", () => {
+    const found = relatedByWords(buildWordIndex(state), "note", new Set(["note"]), 5);
+    for (const entry of found) for (const word of entry.shared ?? []) expect(["regarding", "general", "versus"]).not.toContain(word);
+  });
+
+  test("a shared phrase is shown as the phrase, ahead of single words", () => {
+    const found = relatedByWords(buildWordIndex(state), "note", new Set(["note"]), 5);
+    const re = found.find((entry) => entry.id === "re");
+    expect(re?.shared?.[0]).toBe("reverse engineer");
+    expect(re?.shared).not.toContain("reverse");
+    expect(found.find((entry) => entry.id === "jon")?.shared).toContain("computer science");
+  });
+
+  test("sends the person's paragraphs, short lines joined, for matching by meaning", () => {
+    const blocks = ["# Plan", "Short line.", NOTE, "", "Another thought about how far to go before picking a direction for the next year."]
+      .map((content, n) => ({ id: `b${n}`, kind: "markdown", content, createdAt: at, updatedAt: at }));
+    const note = { ...doc("m", "M", ""), document: { schemaVersion: 1, prompts: [], generations: [], blocks } } as unknown as Conversation;
+    const texts = meaningTexts(note);
+    expect(texts[0].startsWith("Plan Short line. The challenge")).toBe(true);
+    expect(texts.every((text) => text.length >= 40)).toBe(true);
+    expect(texts.join(" ")).toContain("Another thought");
   });
 });

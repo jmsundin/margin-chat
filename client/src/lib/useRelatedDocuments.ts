@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import type { AppState, Conversation } from "@margin-chat/workspace-contracts";
 import { onSyncedSettingChange, writeSyncedSetting } from "./interfaceSettings";
-import { buildWordIndex, relatedByWords, relatedExclusions, relatedFromCloud, wikipediaQueryFor, RELATED_LIMIT, type CloudRelatedResult, type RelatedDocument, type WordIndex } from "./relatedDocuments";
+import { buildWordIndex, meaningTexts, relatedByWords, relatedExclusions, relatedFromCloud, wikipediaQueryFor, RELATED_LIMIT, type CloudRelatedResult, type RelatedCloudOptions, type RelatedDocument, type WordIndex } from "./relatedDocuments";
 import { searchWikipediaTopics } from "./wikipedia";
 import type { PublicTopic } from "./publicKnowledge";
 
@@ -12,7 +12,7 @@ const REBUILD_MS = 5 * 60_000;
 const CLOUD_CACHE_SIZE = 60;
 const WIKIPEDIA_LIMIT = 3;
 
-export type RelatedCloud = (documentId: string, options?: { limit?: number; signal?: AbortSignal }) => Promise<CloudRelatedResult>;
+export type RelatedCloud = (documentId: string, options?: RelatedCloudOptions) => Promise<CloudRelatedResult>;
 
 let wordIndex: { index: WordIndex; builtAt: number; size: number } | null = null;
 const cloudCache = new Map<string, CloudRelatedResult>();
@@ -49,8 +49,8 @@ export function useKeepReadingWikipedia(): [boolean, (on: boolean) => void] {
 }
 
 /**
- * Documents near `conversation` that it isn't connected to yet: by meaning from the server when
- * there is a cloud vault and the document is indexed, otherwise by shared words on this device.
+ * Documents near `conversation` that it isn't connected to yet: `idea`, by meaning from the server
+ * when there is a cloud vault, and `topic`, by shared words and phrases on this device.
  * And, when `wikipedia` is on, a few Wikipedia articles about it.
  */
 export function useRelatedDocuments({ conversation, state, relatedCloud, wikipedia, limit = RELATED_LIMIT, revision = 0 }: {
@@ -91,7 +91,9 @@ export function useRelatedDocuments({ conversation, state, relatedCloud, wikiped
     const controller = new AbortController();
     // A document being written changes often; ask once it has been still for a moment.
     const handle = window.setTimeout(() => {
-      relatedCloud(id, { limit: 12, signal: controller.signal }).then((result) => {
+      const doc = latest.conversation;
+      const texts = doc ? meaningTexts(doc) : [];
+      relatedCloud(id, { limit: 12, signal: controller.signal, ...(texts.length ? { title: doc?.title ?? "", texts } : {}) }).then((result) => {
         cloudCache.set(cloudKey, result);
         if (cloudCache.size > CLOUD_CACHE_SIZE) cloudCache.delete(cloudCache.keys().next().value!);
         if (!controller.signal.aborted) setCloud(result);
@@ -120,16 +122,18 @@ export function useRelatedDocuments({ conversation, state, relatedCloud, wikiped
     return () => controller.abort();
   }, [wikipedia, query]);
 
-  const vault = useMemo(() => {
-    if (!conversation) return [];
+  // Two lists: the same idea in other words (by meaning, from the server), and more on the same
+  // topic (shared words and phrases, on this device), without repeating a document.
+  const lists = useMemo(() => {
+    if (!conversation) return { idea: [], topic: [] };
     const exclude = relatedExclusions(conversation, state);
-    const byMeaning = cloud?.indexed ? relatedFromCloud(cloud, state, exclude, limit) : [];
-    if (byMeaning.length >= limit) return byMeaning;
-    // Fill up with word matches the server did not already give.
-    const seen = new Set(byMeaning.map((entry) => entry.id));
-    return [...byMeaning, ...words.filter((entry) => !seen.has(entry.id) && !exclude.has(entry.id))].slice(0, limit);
+    const idea = cloud?.indexed ? relatedFromCloud(cloud, state, exclude, limit) : [];
+    const seen = new Set(idea.map((entry) => entry.id));
+    return { idea, topic: words.filter((entry) => !seen.has(entry.id) && !exclude.has(entry.id)).slice(0, limit) };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cloud, words, id, limit, revision, conversation?.linkedConversationIds, conversation?.relations]);
+  /** Both, best first, for one list (search's Related tab). */
+  const vault = useMemo(() => [...lists.idea, ...lists.topic].slice(0, limit), [lists, limit]);
 
-  return { vault, wikipedia: articles, wikipediaError, wikipediaQuery: query };
+  return { vault, idea: lists.idea, topic: lists.topic, wikipedia: articles, wikipediaError, wikipediaQuery: query };
 }

@@ -31,6 +31,11 @@ const MIN_MEANING_SIMILARITY = 0.25;
 const QUERY_CACHE_SIZE = 256;
 const MAX_QUERY_CHARACTERS = 2_000;
 const SNIPPET_CHARACTERS = 280;
+/** Paragraphs of the open document compared for related documents, and how long each may be. */
+const MAX_RELATED_TEXTS = 8;
+const MAX_RELATED_TEXT_CHARACTERS = 1_500;
+/** Shorter lines ("Notes", a date) say too little to match on. */
+const MIN_RELATED_TEXT_CHARACTERS = 40;
 
 export const PASSAGE_EMBEDDINGS_OFF = "Search by meaning is off in Settings. Exact-word search still works.";
 const NO_OPENAI = "Search by meaning needs OpenAI. Allow OpenAI, add your own OpenAI key, or use a plan with hosted AI.";
@@ -317,16 +322,48 @@ export function createVaultPassageService({ database, env = process.env, vault =
 
   /**
    * Documents close in meaning to `documentId`, each with the pair of passages that matched best.
-   * Uses stored embeddings only, so it costs no AI request. `indexed: false` when the document
-   * has no embedded passages yet (just written, or search by meaning is off).
+   * With `texts` (the document's paragraphs as the app has them now) those are compared, so a note
+   * written a moment ago, or changed since it was indexed, still finds its neighbours; each new
+   * paragraph costs one small embedding, and one already seen costs nothing. Without them, or with
+   * no OpenAI key, its stored passages are used. `indexed: false` when there is nothing to compare.
    */
-  async function related({ userId, documentId, exclude = [], limit = 12 }) {
+  async function related({ userId, documentId, exclude = [], limit = 12, title = "", texts = null, context = {} }) {
     if (!available || !database.nearDocumentPassages) return { results: [], indexed: false };
     const current = await settings(userId);
     if (!current.cloudEmbeddings) return { results: [], indexed: false, warning: PASSAGE_EMBEDDINGS_OFF, warningKind: "off" };
-    const pairs = await database.nearDocumentPassages({ userId, documentId, model: PASSAGE_EMBEDDING_MODEL });
+    const fresh = await embedTexts({ userId, title, texts, context });
+    const pairs = await database.nearDocumentPassages({ userId, documentId, model: PASSAGE_EMBEDDING_MODEL, ...(fresh ? { texts: fresh } : {}) });
     const results = rankRelatedDocuments(pairs, { exclude: new Set([documentId, ...exclude]), limit });
     return { results, indexed: pairs.length > 0 };
+  }
+
+  /** The app's paragraphs with an embedding each, or null to use the stored passages instead. */
+  async function embedTexts({ userId, title, texts, context }) {
+    const wanted = (Array.isArray(texts) ? texts : [])
+      .map((text) => String(text ?? "").replace(/\s+/gu, " ").trim().slice(0, MAX_RELATED_TEXT_CHARACTERS))
+      .filter((text) => text.length >= MIN_RELATED_TEXT_CHARACTERS).slice(0, MAX_RELATED_TEXTS);
+    if (!wanted.length) return null;
+    const inputs = wanted.map((content) => passageEmbeddingInput({ title: String(title ?? "").slice(0, 300), heading: null, content }));
+    const keys = inputs.map((input) => `${userId}\n${input}`);
+    const missing = [...new Set(keys.filter((key) => !queryEmbeddings.has(key)))];
+    if (missing.length) {
+      const apiKey = getEmbeddingApiKey(context, env);
+      if (!apiKey) return null;
+      try {
+        const vectors = await embed({
+          apiKey, inputs: missing.map((key) => key.slice(userId.length + 1)), userId, signal: context.signal,
+          usageMeter: context.apiKeys?.openai ? null : context.usageMeter, dimensions: TOPIC_EMBEDDING_DIMENSIONS,
+        });
+        missing.forEach((key, index) => { if (vectors[index]) queryEmbeddings.set(key, vectors[index]); });
+        while (queryEmbeddings.size > QUERY_CACHE_SIZE) queryEmbeddings.delete(queryEmbeddings.keys().next().value);
+      } catch (error) {
+        if (isAbort(error)) throw error;
+        console.error("Related documents: embedding the open document failed", error);
+        return null;
+      }
+    }
+    const found = wanted.map((content, index) => ({ content, vector: queryEmbeddings.get(keys[index]) })).filter((text) => text.vector);
+    return found.length ? found : null;
   }
 
   /** An uploaded file's or a vault PDF's text as indexed, for reading it whole. */
