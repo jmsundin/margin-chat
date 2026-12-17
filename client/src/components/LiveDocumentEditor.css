@@ -154,3 +154,7 @@
   background: none; color: var(--muted); font: inherit; font-size: .85em; line-height: 1.3; cursor: pointer;
 }
 .live-document-host .cm-indent-fold-placeholder:hover { color: var(--ink); }
+
+/* While the phone keyboard is up, the page keeps room under the last line, so the line being typed can
+   rest in the middle of the screen above the keyboard instead of at its edge. */
+.live-document-host.is-typing-on-phone { padding-bottom: 40dvh; }

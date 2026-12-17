@@ -73,16 +73,16 @@ const LINK_MENU_ROOM_PX = 280;
 /** How far from the drawn caret a fingertip still counts as tapping on it. */
 const CARET_TAP_SLOP_X = 32;
 const CARET_TAP_SLOP_Y = 10;
-/** Room kept between the caret and the keyboard (or the writing bar on it) while the page follows the caret. */
-const CARET_FOLLOW_MARGIN = 48;
 /** A caret closer than this to the keyboard's edge counts as out of view. */
 const CARET_FOLLOW_EDGE = 8;
 const followCaretMeasure = {};
+/** The share of the remaining distance the page covers each frame while it glides to the caret. */
+const CARET_GLIDE_SHARE = 0.16;
 /** The nearest ancestor that scrolls up and down: the page the editor sits in. */
 function scrollParentOf(element: HTMLElement) {
   for (let node = element.parentElement; node; node = node.parentElement) {
     const style = getComputedStyle(node);
-    if (/(auto|scroll)/.test(style.overflowY) && node.scrollHeight > node.clientHeight) return node;
+    if (/(auto|scroll)/.test(style.overflowY)) return node;
   }
   return null;
 }
@@ -1074,26 +1074,66 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
   function followCaret(update: ViewUpdate) {
     if (!keyboardOpenRef.current || !update.view.hasFocus) return;
     if (!update.docChanged && !(update.selectionSet && update.state.selection.main.head !== update.startState.selection.main.head)) return;
-    update.view.requestMeasure({ key: followCaretMeasure, read: (view) => caretOverflow(view), write: (overflow, view) => {
-      if (!overflow) return;
-      const scroller = scrollParentOf(view.dom);
-      if (scroller) scroller.scrollTop += overflow;
+    update.view.requestMeasure({ key: followCaretMeasure, read: (view) => caretFollowTarget(view), write: (target) => {
+      if (target) glideTo(target.scroller, target.top);
     } });
   }
   /**
-   * How far the caret sits below the part of the page the writer can see (positive) or above it
-   * (negative), or 0 while it is in view. Only a caret that has actually left the view moves the page,
-   * and then by a little more than needed, so typing along a line never scrolls (an earlier version
-   * that widened the editor's own scroll margins made the page jump on every letter on an iPhone).
+   * The glide to the caret: each frame covers a share of what is left, so it starts quick and settles
+   * softly. A new target while it runs (the next letter, the next line) only moves where it is heading,
+   * so fast typing never restarts it. The writer's own finger on the page ends it at once.
    */
-  function caretOverflow(view: EditorView) {
+  const glide = useRef<{ scroller: HTMLElement; top: number; frame: number; stop: () => void } | null>(null);
+  function glideTo(scroller: HTMLElement, top: number) {
+    const win = scroller.ownerDocument.defaultView ?? window;
+    if (win.matchMedia?.("(prefers-reduced-motion: reduce)").matches) { glide.current?.stop(); scroller.scrollTop = top; return; }
+    const running = glide.current;
+    if (running && running.scroller === scroller) { running.top = top; return; }
+    running?.stop();
+    const stop = () => {
+      const current = glide.current;
+      if (!current || current.scroller !== scroller) return;
+      win.cancelAnimationFrame(current.frame);
+      scroller.removeEventListener("touchstart", stop);
+      scroller.removeEventListener("wheel", stop);
+      glide.current = null;
+    };
+    const step = () => {
+      const current = glide.current;
+      if (!current) return;
+      const left = current.top - scroller.scrollTop;
+      if (Math.abs(left) < 1) { scroller.scrollTop = current.top; stop(); return; }
+      const before = scroller.scrollTop;
+      scroller.scrollTop = before + Math.sign(left) * Math.max(1, Math.abs(left) * CARET_GLIDE_SHARE);
+      // The page can't scroll any further (its end): done.
+      if (scroller.scrollTop === before) { stop(); return; }
+      current.frame = win.requestAnimationFrame(step);
+    };
+    glide.current = { scroller, top, frame: win.requestAnimationFrame(step), stop };
+    scroller.addEventListener("touchstart", stop, { passive: true });
+    scroller.addEventListener("wheel", stop, { passive: true });
+  }
+  useEffect(() => () => glide.current?.stop(), []);
+  /**
+   * Where the page should scroll to once the caret leaves the part of the page the writer can see (below
+   * the top of the page, above the keyboard and the writing bar riding on it): the caret then rests in
+   * the middle of that space. While it stays in view the page doesn't move, so typing along a line never
+   * scrolls. The target is a scroll position, not a distance, so a letter typed mid-glide aims at the
+   * same spot instead of adding another push.
+   */
+  function caretFollowTarget(view: EditorView) {
     const coords = view.coordsAtPos(view.state.selection.main.head);
-    if (!coords) return 0;
+    const scroller = scrollParentOf(view.dom);
+    if (!coords || !scroller) return null;
     const win = view.dom.ownerDocument.defaultView ?? window;
-    const bottom = typingAreaBottom(win), top = Math.max(typingAreaTop(win), view.scrollDOM.getBoundingClientRect().top);
-    if (coords.bottom > bottom - CARET_FOLLOW_EDGE) return Math.round(coords.bottom - bottom + CARET_FOLLOW_MARGIN);
-    if (coords.top < top) return Math.round(coords.top - top - CARET_FOLLOW_MARGIN);
-    return 0;
+    const bottom = typingAreaBottom(win), top = Math.max(typingAreaTop(win), scroller.getBoundingClientRect().top);
+    if (bottom - top < 80) return null;
+    if (coords.bottom <= bottom - CARET_FOLLOW_EDGE && coords.top >= top && glide.current?.scroller !== scroller) return null;
+    const middle = (top + bottom) / 2;
+    const caretMiddle = (coords.top + coords.bottom) / 2;
+    // Measured from where a glide already under way is heading, so each letter aims at the same resting place.
+    const next = Math.max(0, Math.min(scroller.scrollHeight - scroller.clientHeight, Math.round(scroller.scrollTop + caretMiddle - middle)));
+    return Math.abs(next - scroller.scrollTop) < 2 ? null : { scroller, top: next };
   }
 
   /** Whether the caret menu was up when the finger came down; the menu itself closes on that press. */
@@ -2261,7 +2301,7 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
     {languagePair && learning ? <LanguageLearningBar pair={languagePair} onChange={(pair) => { rememberLanguagePair(pair); learning.onChange(pair); }} onNewLesson={learning.newLesson} onStudy={learning.studyThis} /> : null}
     {languagePair && learning ? <LanguageReader blocks={props.blocks} pair={languagePair} learning={learning} onAskInMargin={props.onSelectionChange ? askInMargin : undefined} /> : null}
     {/* Its mics are beside Ask AI and in the pane's corner, so voice typing doesn't float one over the text. */}
-    <div ref={hostRef} className="live-document-host" data-dictation-button="own" />
+    <div ref={hostRef} className={`live-document-host${mobileKeyboard.mobile && mobileKeyboard.inputMode === "text" ? " is-typing-on-phone" : ""}`} data-dictation-button="own" />
     {props.emptyExamples?.length && editable && mode !== "reading" && !languagePair && props.blocks.every((block) => !block.content.trim())
       ? <ul className="live-document-examples" aria-label="Things a page can hold">
         {props.emptyExamples.map((example) => <li key={example}>{example}</li>)}
