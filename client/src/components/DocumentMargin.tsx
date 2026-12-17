@@ -258,8 +258,7 @@ export function keepsNoteOpen(aside: HTMLElement | null, target: EventTarget | n
 
 /**
  * Where a note sheet stays after its handle is dragged: wherever it is let go, at any height.
- * Let go near the top, it fills the screen; squeezed down to its title bar, it minimizes to that bar;
- * dragged below the bar, it closes. Heights are shares of the screen's height.
+ * Let go near the top, it fills the screen; squeezed down to its title bar or below, it leaves the screen. Heights are shares of the screen's height.
  */
 export const NOTE_SHEET_DEFAULT = 0.52;
 /** Height in px of a minimized sheet: the handle row and the note's title. */
@@ -267,8 +266,8 @@ export const NOTE_SHEET_MIN_PX = 92;
 export type NoteSheetRest = { mode: "free"; share: number } | { mode: "min" } | { mode: "full" } | "close";
 export function noteSheetRest(height: number, viewport: number): NoteSheetRest {
   if (viewport <= 0) return { mode: "free", share: NOTE_SHEET_DEFAULT };
-  if (height < NOTE_SHEET_MIN_PX * 0.6) return "close";
-  if (height <= NOTE_SHEET_MIN_PX + 24) return { mode: "min" };
+  // Squeezed down to its title bar or below, the sheet leaves the screen (Jon 12-17: minimized means gone).
+  if (height <= NOTE_SHEET_MIN_PX + 24) return "close";
   if (height >= viewport - 40) return { mode: "full" };
   return { mode: "free", share: height / viewport };
 }
@@ -753,9 +752,10 @@ export default function DocumentMargin({ bodyRef, documentId, label, items, widt
               </button>
             </div> : <div className="note-sheet-top" onPointerDown={sheetHandleDown} onPointerMove={sheetHandleMove} onPointerUp={sheetHandleEnd} onPointerCancel={sheetHandleEnd}
               onClick={sheetHandleClick}>
-              <button type="button" className="note-sheet-size is-min-button" aria-label={sheetMin ? "Restore the note" : "Minimize the note"} title={sheetMin ? "Restore" : "Minimize"}
-                onClick={(event) => { event.stopPropagation(); setSheetMode((mode) => mode === "min" ? "free" : "min"); }}>
-                <svg viewBox="0 0 16 16" aria-hidden="true">{sheetMin ? <path d="M4 10l4-4 4 4" /> : <path d="M4 8h8" />}</svg>
+              {/* Minimizing takes the note off the screen; its passage (or the margin) opens it again. */}
+              <button type="button" className="note-sheet-size is-min-button" aria-label="Minimize the note" title="Minimize"
+                onClick={(event) => { event.stopPropagation(); setOpenId(null); }}>
+                <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 8h8" /></svg>
               </button>
               <button type="button" className="note-sheet-handle" aria-expanded={sheetFull}
                 aria-label={sheetFull ? "Show the page above the note (or drag to resize)" : "Make the note full screen (or drag to resize)"}
