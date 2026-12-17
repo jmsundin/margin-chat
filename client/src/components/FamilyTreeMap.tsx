@@ -81,7 +81,7 @@ export default function FamilyTreeMap({ conversations, startId, leading, onOpen 
       {top.length ? <TreeLevel items={top} depth={root ? 0 : 1} byParent={byParent} flipped={flipped} titleOf={titleOf}
         onOpen={onOpen} onFocus={focus} onToggle={toggle} hangs={Boolean(root)} />
         : <p className="family-tree-empty">{root ? "Nothing inside yet. Side documents and notes you add to it hang here." : "Documents you write show up here."}</p>}
-      <p className="family-tree-hint">Tap a title to go there · the count unfolds it · Focus, a long press or right-click puts it on top</p>
+      <p className="family-tree-hint"><span className="family-tree-hint-mouse">Click a title to go there · the count unfolds it · Focus, right-click or ⌥-click puts it on top</span><span className="family-tree-hint-touch">Tap a title to go there · the count unfolds it · Focus or a long press puts it on top</span></p>
     </div>
   </div>;
 }

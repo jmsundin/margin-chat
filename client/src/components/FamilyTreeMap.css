@@ -25,7 +25,10 @@
 .family-tree-focus svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .family-tree-row:is(:hover, :focus-within) .family-tree-focus { opacity: 1; }
 .family-tree-focus:hover { background: var(--panel-strong); color: var(--ink); }
-@media (hover: none) { .family-tree-focus { opacity: 1; } .family-tree-row { min-height: 42px; } }
+@media (hover: none) { .family-tree-focus { opacity: 1; flex-basis: 36px; width: 36px; height: 36px; } .family-tree-row { min-height: 42px; } }
+/* The hint names the gestures the device has: no right-click on a phone, no long press with a mouse. */
+.family-tree-hint-touch { display: none; }
+@media (hover: none) { .family-tree-hint-mouse { display: none; } .family-tree-hint-touch { display: inline; } }
 .family-tree-empty { margin: 10px 0 0 30px; color: var(--muted); font-size: 13px; }
 .family-tree-hint { margin: 22px 0 0; color: var(--muted); font-size: 12px; }
 .explore-library.is-tree button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
