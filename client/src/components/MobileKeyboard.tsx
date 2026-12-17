@@ -106,8 +106,7 @@ export function MobileKeyboardProvider({ children }: { children: ReactNode }) {
     }
   }, [enabled, viewport.height, viewport.width]);
 
-  // A tap on the caret asks for the keyboard (openMobileKeyboard): the same as the keyboard button, in the same touch.
-  const toggleRef = useRef<() => void>(() => {});
+  // A tap on the caret asks for the keyboard (openMobileKeyboard), in the same touch.
   const enabledRef = useRef(enabled);
   enabledRef.current = enabled;
   useEffect(() => {
@@ -119,13 +118,18 @@ export function MobileKeyboardProvider({ children }: { children: ReactNode }) {
       if (enabledRef.current) return;
       target.current = field;
       setHasTarget(true);
-      toggleRef.current();
+      // The field already has the caret: lifting inputmode="none" is all iOS needs to bring its keyboard
+      // up once the finger lifts. Blurring and refocusing (as the keyboard button does) inside a touch on
+      // the text itself left the keyboard down on iPhone.
+      keyboardSession.current = { height: viewportRef.current.height, width: viewportRef.current.width, reduced: false };
+      flushSync(() => setEnabled(true));
+      field.setAttribute("inputmode", "text");
+      if (document.activeElement !== field && !field.contains(document.activeElement)) field.focus();
     };
     document.addEventListener(OPEN_KEYBOARD_EVENT, open);
     return () => document.removeEventListener(OPEN_KEYBOARD_EVENT, open);
   }, [mobile]);
 
-  toggleRef.current = toggle;
   function toggle() {
     const field = target.current;
     if (!field?.isConnected) { setHasTarget(false); return; }

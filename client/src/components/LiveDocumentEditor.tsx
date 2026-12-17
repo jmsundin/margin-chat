@@ -71,10 +71,21 @@ const linkMenuMeasure = {};
 /** Room the link list needs under the caret before it opens above the line instead. */
 const LINK_MENU_ROOM_PX = 280;
 /** How far from the drawn caret a fingertip still counts as tapping on it. */
-const CARET_TAP_SLOP_X = 22;
-const CARET_TAP_SLOP_Y = 6;
+const CARET_TAP_SLOP_X = 32;
+const CARET_TAP_SLOP_Y = 10;
 /** Room kept between the caret and the keyboard (or the writing bar on it) while the page follows the caret. */
-const CARET_FOLLOW_MARGIN = 24;
+const CARET_FOLLOW_MARGIN = 48;
+/** A caret closer than this to the keyboard's edge counts as out of view. */
+const CARET_FOLLOW_EDGE = 8;
+const followCaretMeasure = {};
+/** The nearest ancestor that scrolls up and down: the page the editor sits in. */
+function scrollParentOf(element: HTMLElement) {
+  for (let node = element.parentElement; node; node = node.parentElement) {
+    const style = getComputedStyle(node);
+    if (/(auto|scroll)/.test(style.overflowY) && node.scrollHeight > node.clientHeight) return node;
+  }
+  return null;
+}
 const slashMenuMeasure = {};
 
 /**
@@ -1052,25 +1063,36 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
     tapMenuAt.current = null;
     return openMobileKeyboard(view.contentDOM);
   }
-  const keyboardOpen = () => keyboardOpenRef.current;
   /**
    * The phone moves the caret without asking the editor to scroll there: the space bar's trackpad,
    * the keyboard's arrows, a caret drag. While the keyboard is up, a caret that left the visible part
    * of the page is brought back into it (typing and Enter already scroll it into view themselves).
    */
   function followCaret(update: ViewUpdate) {
-    if (!keyboardOpenRef.current || !update.selectionSet || update.docChanged || !update.view.hasFocus) return;
-    const head = update.state.selection.main.head;
-    if (head === update.startState.selection.main.head) return;
-    update.view.requestMeasure({
-      read: (view) => {
-        const coords = view.coordsAtPos(view.state.selection.main.head);
-        const win = view.dom.ownerDocument.defaultView ?? window;
-        return Boolean(coords && (coords.bottom > typingAreaBottom(win) - CARET_FOLLOW_MARGIN || coords.top < typingAreaTop(win)));
-      },
-      write: (away, view) => { if (away) view.dispatch({ effects: EditorView.scrollIntoView(view.state.selection.main.head, { y: "nearest" }) }); },
-    });
+    if (!keyboardOpenRef.current || !update.view.hasFocus) return;
+    if (!update.docChanged && !(update.selectionSet && update.state.selection.main.head !== update.startState.selection.main.head)) return;
+    update.view.requestMeasure({ key: followCaretMeasure, read: (view) => caretOverflow(view), write: (overflow, view) => {
+      if (!overflow) return;
+      const scroller = scrollParentOf(view.dom);
+      if (scroller) scroller.scrollTop += overflow;
+    } });
   }
+  /**
+   * How far the caret sits below the part of the page the writer can see (positive) or above it
+   * (negative), or 0 while it is in view. Only a caret that has actually left the view moves the page,
+   * and then by a little more than needed, so typing along a line never scrolls (an earlier version
+   * that widened the editor's own scroll margins made the page jump on every letter on an iPhone).
+   */
+  function caretOverflow(view: EditorView) {
+    const coords = view.coordsAtPos(view.state.selection.main.head);
+    if (!coords) return 0;
+    const win = view.dom.ownerDocument.defaultView ?? window;
+    const bottom = typingAreaBottom(win), top = Math.max(typingAreaTop(win), view.scrollDOM.getBoundingClientRect().top);
+    if (coords.bottom > bottom - CARET_FOLLOW_EDGE) return Math.round(coords.bottom - bottom + CARET_FOLLOW_MARGIN);
+    if (coords.top < top) return Math.round(coords.top - top - CARET_FOLLOW_MARGIN);
+    return 0;
+  }
+
   /** Whether the caret menu was up when the finger came down; the menu itself closes on that press. */
   const caretMenuOpenAtPress = useRef(false);
 
@@ -1551,8 +1573,8 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
   }
 
   // The editor is created once per document; its handlers reach this render through these proxies.
-  const handlers = useRef({ commit, editorCommand, notifySelection, notifyPreviewSelection, clearDiagramSelection, enter, backspace, deleteForward, moveBlock, insertMediaFiles, setMode, invoke, placeAskButton, followAutoChange, openCaretMenu, longPress, tap, tapEnd, keyboardOpen, followCaret, updateLinkMenu, linkMenuKey, updateSlashMenu, slashMenuKey, openWikiLinkTarget });
-  handlers.current = { commit, editorCommand, notifySelection, notifyPreviewSelection, clearDiagramSelection, enter, backspace, deleteForward, moveBlock, insertMediaFiles, setMode, invoke, placeAskButton, followAutoChange, openCaretMenu, longPress, tap, tapEnd, keyboardOpen, followCaret, updateLinkMenu, linkMenuKey, updateSlashMenu, slashMenuKey, openWikiLinkTarget };
+  const handlers = useRef({ commit, editorCommand, notifySelection, notifyPreviewSelection, clearDiagramSelection, enter, backspace, deleteForward, moveBlock, insertMediaFiles, setMode, invoke, placeAskButton, followAutoChange, openCaretMenu, longPress, tap, tapEnd, followCaret, updateLinkMenu, linkMenuKey, updateSlashMenu, slashMenuKey, openWikiLinkTarget });
+  handlers.current = { commit, editorCommand, notifySelection, notifyPreviewSelection, clearDiagramSelection, enter, backspace, deleteForward, moveBlock, insertMediaFiles, setMode, invoke, placeAskButton, followAutoChange, openCaretMenu, longPress, tap, tapEnd, followCaret, updateLinkMenu, linkMenuKey, updateSlashMenu, slashMenuKey, openWikiLinkTarget };
   useEffect(() => {
     let frame = 0;
     const changed = () => { window.cancelAnimationFrame(frame); frame = window.requestAnimationFrame(() => handlers.current.notifyPreviewSelection()); };
@@ -1613,12 +1635,7 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
         EditorView.contentAttributes.compute(["selection", "doc"], (current) => typingAidAttributes(typingAids, inCode(current, current.selection.main.head))),
         EditorView.updateListener.of((update) => proxy.current.followAutoChange(update)),
         // While typing on a phone, the page follows the caret so it never slips under the keyboard or the
-        // writing bar riding on it: those count as off screen when the editor scrolls the caret into view.
-        EditorView.scrollMargins.of((view) => {
-          if (!proxy.current.keyboardOpen()) return null;
-          const win = view.dom.ownerDocument.defaultView ?? window;
-          return { top: typingAreaTop(win) + CARET_FOLLOW_MARGIN, bottom: Math.max(0, win.innerHeight - typingAreaBottom(win)) + CARET_FOLLOW_MARGIN };
-        }),
+        // writing bar riding on it (see followCaret).
         EditorView.updateListener.of((update) => proxy.current.followCaret(update)),
         // Backspace right after the keyboard finishes a word takes one letter, not the whole finished part.
         typingAids ? gentleBackspaceAfterCompletion() : [],

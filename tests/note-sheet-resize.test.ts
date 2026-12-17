@@ -19,8 +19,8 @@ describe("phone note sheet: resizes to any height", () => {
   test("near the top it fills the screen", () => {
     expect(noteSheetRest(screen - 10, screen)).toEqual({ mode: "full" });
   });
-  test("squeezed to its title it minimizes, below that it closes", () => {
-    expect(noteSheetRest(NOTE_SHEET_MIN_PX + 10, screen)).toEqual({ mode: "min" });
+  test("squeezed to its title or below, it leaves the screen", () => {
+    expect(noteSheetRest(NOTE_SHEET_MIN_PX + 10, screen)).toBe("close");
     expect(noteSheetRest(40, screen)).toBe("close");
   });
 });
