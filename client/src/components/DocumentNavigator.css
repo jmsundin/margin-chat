@@ -97,3 +97,9 @@
   .document-map-button .document-navigator-icon { width: 23px; height: 23px; }
   .document-map-button::after { content: ""; position: absolute; inset: -4px; }
 }
+
+/* × at the top left corner of the document beside the map: closes it so the map has the whole width. */
+.document-sheet-close { position: absolute; z-index: 63; display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 1px solid transparent; border-radius: 7px; background: transparent; color: var(--muted); cursor: pointer; }
+.document-sheet-close svg { width: 17px; height: 17px; }
+.document-sheet-close:hover { color: var(--ink); background: var(--panel-bg); border-color: var(--line); }
+.document-sheet-close:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

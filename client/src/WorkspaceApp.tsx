@@ -330,6 +330,7 @@ import type {
   SelectionDraft,
 } from "./types";
 
+import { MapShowDocumentContext } from "./components/MapSearchButton";
 // Map View pulls in the graph canvases and ELK layout; load it on first visit.
 const KnowledgeGraphWorkspace = lazy(() => import("./components/KnowledgeGraphWorkspace"));
 // Help carries every guide's text; load it the first time it is opened.
@@ -8671,12 +8672,21 @@ function WorkspaceAppContent({
                     : { left: sheetArea.left + (sheetDocked ? shownSheet.size : 0), top: sheetArea.top, height: sheetArea.height }}
                   onPointerDown={handleDragSheet}
                   onDoubleClick={sheetDocked && sheetEdge === "left" ? () => restSheet(getDefaultDocumentSheet(sheetEdge, sheetArea.width, sheetArea.height)) : undefined} /> : null}
+              {/* Closing the document beside the map leaves the map alone; the map's bar then has a button to bring it back.
+                  It sits at the pane's own top left corner, by the divider, clear of the document's header buttons (which have their own ×). */}
+              {mainViewMode === "chat" && sheetArea && sheetDocked && sheetEdge === "left" && !isMobileViewport
+                ? <button type="button" className="document-sheet-close" aria-label="Close document, show only the map" title="Close document, show only the map"
+                  style={{ top: sheetArea.top + 18, left: sheetArea.left + shownSheet.size + 10 }}
+                  onClick={() => restSheet({ mode: "map", size: 0 })}>
+                  <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11" /></svg>
+                </button> : null}
               <WorkspaceView mode="graph" active={isGraphView || showMapModal}
                 modal={showMapModal ? { label: "Map around this document", style: mapModalBounds ?? undefined, docked: true, narrow: sheetNarrowMap } : undefined}>
                 {isGraphView && newVault ? <ViewIntro id="map" className="is-map" title="What Map View shows">
                   Every document is a dot. Notes and links you add become lines, so you can see how your ideas connect. Click a dot to open it.
                 </ViewIntro> : null}
                 <Suspense fallback={<div className="workspace-view-loading" role="status">Opening Map View…</div>}>
+                  <MapShowDocumentContext.Provider value={showMapModal && shownSheet.mode === "map" && sheetEdge === "left" ? handleExpandSheet : null}>
                   <KnowledgeGraphWorkspace
                     onMoreFeatures={openFeatureSettings}
                     isVisible={isGraphView || showMapModal}
@@ -8745,6 +8755,8 @@ function WorkspaceAppContent({
                       });
                       // On a phone with the sheet pulled down to its peek, opening a note (a lesson in Learn) is to read it.
                       if (showMapModal) raisePeekedSheet();
+                      // Closed with its ×, the document comes back beside the map when a note or roadmap step is opened.
+                      if (showMapModal && shownSheet.mode === "map") handleExpandSheet();
                     }}
                     onZoomIntoConversation={(conversationId) => {
                       if (!showMapModal) setMapReturnId(conversationId);
@@ -8774,6 +8786,7 @@ function WorkspaceAppContent({
                         : null;
                     }}
                   />
+                  </MapShowDocumentContext.Provider>
                 </Suspense>
               </WorkspaceView>
               <WorkspaceView mode="chat" active={!isTileView && !isGraphView}>

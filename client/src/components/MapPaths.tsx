@@ -64,7 +64,7 @@ export function MapPathsMenu({ paths, activeId, nameShownElsewhere = false, acti
   const active = paths.find((path) => path.id === activeId);
   const close = (element: HTMLElement) => { element.closest("details")?.removeAttribute("open"); setDrafting(false); setError(null); };
   const link = roadmapDraftLink(goal);
-  return <DismissibleDetails className={`map-paths-menu${active ? " is-title" : ""}`} onToggle={(event) => { if (!event.currentTarget.open) { setDrafting(false); setError(null); } }}>
+  return <DismissibleDetails className={`map-paths-menu${active && !actionsOnly ? " is-title" : ""}`} onToggle={(event) => { if (!event.currentTarget.open) { setDrafting(false); setError(null); } }}>
     {actionsOnly ? <summary className="map-paths-ai" aria-label="Change this roadmap or start a new one" title="Change this roadmap with AI, or start a new one">
       <span aria-hidden="true">✦</span>
     </summary> : <summary aria-label={active ? `Roadmap: ${active.name}. Switch or change roadmaps` : "Roadmaps"} title={active ? "Switch to another roadmap, or change this one" : "Roadmaps"}>
@@ -200,11 +200,11 @@ export function MapPathPickBanner({ count, onCancel, onDone, topics = false, min
   topics?: boolean; minimum?: number; busy?: boolean }) {
   const [title, setTitle] = useState("");
   const things = topics ? "topics" : "notes";
-  return <form className="map-path-pick-banner" data-graph-ui="true" onSubmit={(event) => { event.preventDefault(); if (count >= minimum && !busy) onDone(title.trim() || (topics ? "" : "New path")); }}>
+  return <form className="map-path-pick-banner" data-graph-ui="true" onSubmit={(event) => { event.preventDefault(); if (count >= minimum && !busy) onDone(title.trim() || (topics ? "" : "New roadmap")); }}>
     <span>{count ? `${count} step${count === 1 ? "" : "s"}. ${topics ? "Tap" : "Click"} more ${things}, or ${topics ? "tap" : "click"} one again to take it out.` : `${topics ? "Tap" : "Click"} ${things} in the order you want to learn them.`}</span>
-    <input aria-label={topics ? "Roadmap name" : "Path name"} placeholder={topics ? "Name the roadmap" : "Name the path"} maxLength={topics ? 120 : undefined} value={title} onChange={(event) => setTitle(event.target.value)} />
+    <input aria-label="Roadmap name" placeholder="Name the roadmap" maxLength={topics ? 120 : undefined} value={title} onChange={(event) => setTitle(event.target.value)} />
     <button type="button" onClick={onCancel}>Cancel</button>
-    <button type="submit" className="is-primary" disabled={count < minimum || busy}>{topics ? "Make roadmap" : "Make path"}</button>
+    <button type="submit" className="is-primary" disabled={count < minimum || busy}>Make roadmap</button>
   </form>;
 }
 
