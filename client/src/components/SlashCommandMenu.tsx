@@ -14,6 +14,8 @@ export interface SlashMenuState {
   left: number;
   /** Shown above the line when there's no room below it, as with a phone keyboard open. */
   above: boolean;
+  /** The room it has on that side, so the screen's edge never cuts it off. */
+  maxHeight?: number;
   /** False until its place under the `/` is measured. */
   placed: boolean;
 }
@@ -31,7 +33,7 @@ export default function SlashCommandMenu({ menu, onPick, onHover }: {
   // Group headings only on the full list; a search shows matches best first.
   const grouped = !menu.query;
   return <div ref={listRef} className={`wiki-link-menu slash-command-menu${menu.above ? " is-above" : ""}`} role="listbox" aria-label="Commands"
-    style={{ top: menu.top, left: menu.left, visibility: menu.placed ? undefined : "hidden" }}
+    style={{ top: menu.top, left: menu.left, maxHeight: menu.maxHeight, visibility: menu.placed ? undefined : "hidden" }}
     // Keeps the caret, and a phone's keyboard, in the document while you pick.
     onPointerDown={(event) => event.preventDefault()} onMouseDown={(event) => event.preventDefault()}>
     {menu.items.map((command, index) => <div key={command.id}>

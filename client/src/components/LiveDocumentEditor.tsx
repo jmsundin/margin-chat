@@ -25,7 +25,7 @@ import { useVaultMedia } from "../lib/vaultMedia";
 import { useAppUpdateGuard } from "../lib/appUpdateSafety";
 import type { DocumentEditFocus, DocumentEditOptions } from "../lib/documentEditHistory";
 import { openMobileKeyboard, useMobileKeyboard } from "./MobileKeyboard";
-import { typingAreaBottom, typingAreaTop } from "../lib/typingArea";
+import { CARET_MENU_HEIGHT, placeCaretMenu, typingAreaBottom, typingAreaTop } from "../lib/typingArea";
 import { filterSlashCommands, findSlashQuery, SLASH_LINE_PREFIX, slashSnippet, withLinePrefix, type SlashCommand } from "../lib/slashCommands";
 import SlashCommandMenu, { type SlashMenuState } from "./SlashCommandMenu";
 import { detectVisitorPlatform } from "../lib/platform";
@@ -68,8 +68,6 @@ const ASK_BUTTON_TYPING_PAUSE_MS = 900;
 const askButtonMeasure = {};
 const autoChangeMeasure = {};
 const linkMenuMeasure = {};
-/** Room the link list needs under the caret before it opens above the line instead. */
-const LINK_MENU_ROOM_PX = 280;
 /** How far from the drawn caret a fingertip still counts as tapping on it. */
 const CARET_TAP_SLOP_X = 32;
 const CARET_TAP_SLOP_Y = 10;
@@ -88,12 +86,10 @@ function scrollParentOf(element: HTMLElement) {
 }
 const slashMenuMeasure = {};
 
-/**
- * The lowest point a caret menu can reach: the visible viewport's bottom, or the top of the phone's
- * writing bar when it's showing, since that bar sits over the page and would cover the menu's last rows.
- */
-function caretMenuViewportBottom() {
-  return typingAreaBottom();
+/** The highest point a caret menu can reach: the top of the page the editor scrolls in, or of the visible screen. */
+function caretMenuViewportTop(view: EditorView) {
+  const scroller = scrollParentOf(view.dom);
+  return Math.max(typingAreaTop(), scroller ? scroller.getBoundingClientRect().top : 0);
 }
 
 interface AnchorRange { from: number; to: number; branchIds: string[]; noteIds: string[]; claim?: { id: string; verdict: string; label: string } }
@@ -1058,13 +1054,20 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
   function tapEnd(view: EditorView, point: LongPressPoint) {
     const before = caretAtPress.current;
     caretAtPress.current = null;
-    if (viewRef.current !== view || !before?.focused || keyboardOpenRef.current || view.state.readOnly || stateOf(view).mode === "reading") return false;
+    if (viewRef.current !== view || !before || stateOf(view).mode === "reading") return false;
     const main = view.state.selection.main;
     if (!main.empty || main.head !== before.head || !point.target || !view.contentDOM.contains(point.target)) return false;
     if (point.target.closest("a, [data-note-target], .obsidian-wikilink, [contenteditable='false']")) return false;
-    if (!tapHitsCaret(view, main.head, point)) return false;
+    // On the caret: right on it, or anywhere a tap would put the caret where it already is (an empty
+    // line, the end of a line). The editor may have lost focus since (the keyboard's own Done blurs it).
+    if (!tapHitsCaret(view, main.head, point) && caretAtPoint(view, point) !== main.head) return false;
     tapMenuAt.current = null;
-    return openMobileKeyboard(view.contentDOM);
+    if (!keyboardOpenRef.current) return !view.state.readOnly && openMobileKeyboard(view.contentDOM);
+    // With the keyboard already up, the tap is the app's menu at the caret (a second tap puts it away).
+    // Taking the tap over keeps the phone's own Paste / Select bubble from opening on top of it.
+    if (!before.focused) return false;
+    if (!caretMenuOpenAtPress.current) openCaretMenu(view);
+    return true;
   }
   /**
    * The phone moves the caret without asking the editor to scroll there: the space bar's trackpad,
@@ -1257,16 +1260,15 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
     const index = previous && previous.from === from && previous.query === query ? Math.min(previous.index, Math.max(0, items.length - 1)) : 0;
     const base = { from, to: main.head, query, items, index, linked: linked ?? undefined };
     // It shows once measured; a first open waits a frame for its place under the `[[`.
-    setLinkMenu(previous ? { ...previous, ...base } : { ...base, top: 0, left: 0, above: false, placed: false });
+    setLinkMenu(previous ? { ...previous, ...base } : { ...base, top: 0, left: 0, above: false, maxHeight: CARET_MENU_HEIGHT, placed: false });
     view.requestMeasure({
       key: linkMenuMeasure,
       read(target) {
         const start = target.coordsAtPos(from);
         const root = rootRef.current?.getBoundingClientRect();
         if (!start || !root) return null;
-        const viewportBottom = caretMenuViewportBottom();
-        const above = viewportBottom - start.bottom < LINK_MENU_ROOM_PX && start.top - Math.max(0, root.top) > viewportBottom - start.bottom;
-        return { top: Math.round((above ? start.top - 4 : start.bottom + 4) - root.top), left: Math.round(Math.max(4, Math.min(start.left - root.left - 8, root.width - 324))), above };
+        const { above, maxHeight } = placeCaretMenu({ lineTop: start.top, lineBottom: start.bottom, visibleTop: caretMenuViewportTop(target), visibleBottom: typingAreaBottom() });
+        return { top: Math.round((above ? start.top - 4 : start.bottom + 4) - root.top), left: Math.round(Math.max(4, Math.min(start.left - root.left - 8, root.width - 324))), above, maxHeight };
       },
       write(position) {
         const current = linkMenuRef.current;
@@ -1297,16 +1299,15 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
     if (!items.length) { close(); return; }
     const index = previous && previous.from === from && previous.query === found!.query ? Math.min(previous.index, items.length - 1) : 0;
     const base = { from, to: main.head, query: found!.query, items, index };
-    setSlashMenu(previous && previous.from === from ? { ...previous, ...base } : { ...base, top: 0, left: 0, above: false, placed: false });
+    setSlashMenu(previous && previous.from === from ? { ...previous, ...base } : { ...base, top: 0, left: 0, above: false, maxHeight: CARET_MENU_HEIGHT, placed: false });
     view.requestMeasure({
       key: slashMenuMeasure,
       read(target) {
         const start = target.coordsAtPos(from);
         const root = rootRef.current?.getBoundingClientRect();
         if (!start || !root) return null;
-        const viewportBottom = caretMenuViewportBottom();
-        const above = viewportBottom - start.bottom < LINK_MENU_ROOM_PX && start.top - Math.max(0, root.top) > viewportBottom - start.bottom;
-        return { top: Math.round((above ? start.top - 4 : start.bottom + 4) - root.top), left: Math.round(Math.max(4, Math.min(start.left - root.left - 8, root.width - 284))), above };
+        const { above, maxHeight } = placeCaretMenu({ lineTop: start.top, lineBottom: start.bottom, visibleTop: caretMenuViewportTop(target), visibleBottom: typingAreaBottom() });
+        return { top: Math.round((above ? start.top - 4 : start.bottom + 4) - root.top), left: Math.round(Math.max(4, Math.min(start.left - root.left - 8, root.width - 284))), above, maxHeight };
       },
       write(position) {
         const current = slashMenuRef.current;
