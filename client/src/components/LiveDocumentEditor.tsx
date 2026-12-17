@@ -1,7 +1,7 @@
 import "../lib/dictationEditors";
 import { Annotation, Compartment, EditorSelection, EditorState, MapMode, Prec, StateEffect, StateField, Transaction, type Extension, type Range, type Text } from "@codemirror/state";
 import { Decoration, EditorView, WidgetType, drawSelection, keymap, layer, type DecorationSet, type LayerMarker, type ViewUpdate } from "@codemirror/view";
-import { defaultKeymap, history, historyKeymap, indentLess, indentMore } from "@codemirror/commands";
+import { cursorCharLeft, cursorCharRight, cursorLineDown, cursorLineUp, defaultKeymap, history, historyKeymap, indentLess, indentMore } from "@codemirror/commands";
 import { markdown } from "@codemirror/lang-markdown";
 import { syntaxTree } from "@codemirror/language";
 import { indentFolding } from "../lib/indentFolding";
@@ -24,12 +24,13 @@ import { isMediaFile, parseMediaBlock } from "../lib/documentMedia";
 import { useVaultMedia } from "../lib/vaultMedia";
 import { useAppUpdateGuard } from "../lib/appUpdateSafety";
 import type { DocumentEditFocus, DocumentEditOptions } from "../lib/documentEditHistory";
-import { useMobileKeyboard } from "./MobileKeyboard";
+import { openMobileKeyboard, useMobileKeyboard } from "./MobileKeyboard";
+import { typingAreaBottom, typingAreaTop } from "../lib/typingArea";
 import { filterSlashCommands, findSlashQuery, SLASH_LINE_PREFIX, slashSnippet, withLinePrefix, type SlashCommand } from "../lib/slashCommands";
 import SlashCommandMenu, { type SlashMenuState } from "./SlashCommandMenu";
 import { detectVisitorPlatform } from "../lib/platform";
 import { TYPING_SEND_MAX_MS, TYPING_SEND_PAUSE_MS, typedInPlace, withTypedBlocks } from "../lib/typingBatch";
-import { autoChangeLabel, detectAutoChange, doubleSpacePeriod, revertedText, phoneTypingAids, PERIOD_EVENT, REVERT_EVENT, typingAidAttributes, type AutoChange } from "../lib/typingAids";
+import { autoChangeLabel, detectAutoChange, doubleSpacePeriod, gentleBackspaceAfterCompletion, revertedText, phoneTypingAids, PERIOD_EVENT, REVERT_EVENT, typingAidAttributes, type AutoChange } from "../lib/typingAids";
 import { MicIcon, useDictationButton } from "./DictationButton";
 import { dictationShortcutLabel, requestDictation } from "../lib/dictation";
 import DocumentMedia, { MediaInsertForm } from "./DocumentMedia";
@@ -38,7 +39,7 @@ import { BLOCK_SEPARATOR, blockIndexAt, blockSelection, isTableBlock, layoutBloc
 import { livePreviewInline, type LivePreviewMode } from "../lib/livePreviewMarkdown";
 import { readDocumentViewMode, saveDocumentViewMode, subscribeDocumentEditorPreference } from "../lib/documentEditorPreference";
 import { editorViewFor } from "../lib/documentModes";
-import { EDITOR_ACTIONS_ATTRIBUTE, listenForEditorCommands, type EditorCommand } from "../lib/editorCommands";
+import { EDITOR_ACTIONS_ATTRIBUTE, WRAPPING_MARKS, insertedText, isCaretMove, listenForEditorCommands, type EditorCommand } from "../lib/editorCommands";
 import { findWikiLinkAround, findWikiLinkQuery, type WikiLinkDocument, type WikiLinkSuggestion } from "../lib/wikiLinkSuggestions";
 import WikiLinkMenu, { type WikiLinkMenuState } from "./WikiLinkMenu";
 import { LanguageLearningBar } from "./LanguageLookup";
@@ -69,6 +70,11 @@ const autoChangeMeasure = {};
 const linkMenuMeasure = {};
 /** Room the link list needs under the caret before it opens above the line instead. */
 const LINK_MENU_ROOM_PX = 280;
+/** How far from the drawn caret a fingertip still counts as tapping on it. */
+const CARET_TAP_SLOP_X = 22;
+const CARET_TAP_SLOP_Y = 6;
+/** Room kept between the caret and the keyboard (or the writing bar on it) while the page follows the caret. */
+const CARET_FOLLOW_MARGIN = 24;
 const slashMenuMeasure = {};
 
 /**
@@ -76,10 +82,7 @@ const slashMenuMeasure = {};
  * writing bar when it's showing, since that bar sits over the page and would cover the menu's last rows.
  */
 function caretMenuViewportBottom() {
-  const viewport = window.visualViewport;
-  const bottom = viewport ? viewport.offsetTop + viewport.height : window.innerHeight;
-  const bar = document.querySelector<HTMLElement>("[data-mobile-keyboard-bar]")?.getBoundingClientRect();
-  return bar && bar.height > 0 && bar.top < bottom ? bar.top : bottom;
+  return typingAreaBottom();
 }
 
 interface AnchorRange { from: number; to: number; branchIds: string[]; noteIds: string[]; claim?: { id: string; verdict: string; label: string } }
@@ -600,6 +603,8 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
   const editingLink = useRef<number | null>(null);
   const typingTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const mobileRef = useRef(false);
+  /** The phone's keyboard is up for the document (the keyboard button or a tap on the caret). */
+  const keyboardOpenRef = useRef(false);
   const vaultMedia = useVaultMedia();
   const vaultMediaRef = useRef(vaultMedia);
   vaultMediaRef.current = vaultMedia;
@@ -1009,12 +1014,62 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
     if (viewRef.current !== view || stateOf(view).mode === "reading") return;
     const target = point.target;
     if (!target || !view.contentDOM.contains(target) || target.closest("a, [data-note-target], .obsidian-wikilink, [contenteditable='false']")) { tapMenuAt.current = null; return; }
-    const main = view.state.selection.main;
+    let main = view.state.selection.main;
     if (!main.empty || !view.hasFocus) { tapMenuAt.current = null; return; }
+    // The phone doesn't always move the caret on the first tap (a tap a line away from the caret can
+    // count as a tap on the caret), so the caret goes where the finger was when it ended up elsewhere.
+    const wanted = caretAtPoint(view, point);
+    if (wanted != null && wanted !== main.head && !tapHitsCaret(view, main.head, point)) {
+      view.dispatch({ selection: EditorSelection.cursor(wanted), userEvent: "select.pointer" });
+      main = view.state.selection.main;
+    }
     const again = tapMenuAt.current === main.head && caretMenuOpenAtPress.current;
     tapMenuAt.current = null;
     if (again) return;
     tapMenuAt.current = openCaretMenu(view) ? main.head : null;
+  }
+  /** Whether a tap landed on the caret drawn at `head` (a finger is wide, so a little either side counts). */
+  function tapHitsCaret(view: EditorView, head: number, point: { x: number; y: number }) {
+    const coords = view.coordsAtPos(head);
+    if (!coords) return false;
+    return Math.abs(point.x - coords.left) <= CARET_TAP_SLOP_X && point.y >= coords.top - CARET_TAP_SLOP_Y && point.y <= coords.bottom + CARET_TAP_SLOP_Y;
+  }
+
+  /** The caret before a touch came down: a tap right on it asks for the keyboard. */
+  const caretAtPress = useRef<{ head: number; focused: boolean } | null>(null);
+  /**
+   * On a phone, a tap on the caret while the keyboard is down brings the keyboard up there, in the
+   * touch itself. A tap anywhere else moves the caret and opens the menu (see tap).
+   */
+  function tapEnd(view: EditorView, point: LongPressPoint) {
+    const before = caretAtPress.current;
+    caretAtPress.current = null;
+    if (viewRef.current !== view || !before?.focused || keyboardOpenRef.current || view.state.readOnly || stateOf(view).mode === "reading") return false;
+    const main = view.state.selection.main;
+    if (!main.empty || main.head !== before.head || !point.target || !view.contentDOM.contains(point.target)) return false;
+    if (point.target.closest("a, [data-note-target], .obsidian-wikilink, [contenteditable='false']")) return false;
+    if (!tapHitsCaret(view, main.head, point)) return false;
+    tapMenuAt.current = null;
+    return openMobileKeyboard(view.contentDOM);
+  }
+  const keyboardOpen = () => keyboardOpenRef.current;
+  /**
+   * The phone moves the caret without asking the editor to scroll there: the space bar's trackpad,
+   * the keyboard's arrows, a caret drag. While the keyboard is up, a caret that left the visible part
+   * of the page is brought back into it (typing and Enter already scroll it into view themselves).
+   */
+  function followCaret(update: ViewUpdate) {
+    if (!keyboardOpenRef.current || !update.selectionSet || update.docChanged || !update.view.hasFocus) return;
+    const head = update.state.selection.main.head;
+    if (head === update.startState.selection.main.head) return;
+    update.view.requestMeasure({
+      read: (view) => {
+        const coords = view.coordsAtPos(view.state.selection.main.head);
+        const win = view.dom.ownerDocument.defaultView ?? window;
+        return Boolean(coords && (coords.bottom > typingAreaBottom(win) - CARET_FOLLOW_MARGIN || coords.top < typingAreaTop(win)));
+      },
+      write: (away, view) => { if (away) view.dispatch({ effects: EditorView.scrollIntoView(view.state.selection.main.head, { y: "nearest" }) }); },
+    });
   }
   /** Whether the caret menu was up when the finger came down; the menu itself closes on that press. */
   const caretMenuOpenAtPress = useRef(false);
@@ -1265,7 +1320,22 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
     }
     if (command === "caret-menu") return openCaretMenu(view);
     if (command === "dictate") { if (!micShownRef.current) return false; talkHere(); return true; }
+    if (isCaretMove(command)) {
+      const move = { "caret-left": cursorCharLeft, "caret-right": cursorCharRight, "caret-up": cursorLineUp, "caret-down": cursorLineDown }[command];
+      return move(view);
+    }
     if (view.state.readOnly) return false;
+    const text = insertedText(command);
+    if (text != null) {
+      const main = view.state.selection.main;
+      if (!main.empty && WRAPPING_MARKS.has(text)) {
+        view.dispatch({ changes: [{ from: main.from, insert: text }, { from: main.to, insert: text }],
+          selection: EditorSelection.range(main.from + text.length, main.to + text.length), userEvent: "input", scrollIntoView: true });
+        return true;
+      }
+      view.dispatch(view.state.replaceSelection(text), { userEvent: "input", scrollIntoView: true });
+      return true;
+    }
     if (command === "indent") return indentMore(view);
     if (command === "outdent") return indentLess(view);
     view.dispatch(view.state.replaceSelection(command === "wiki-link" ? "[[" : formatDocumentDateTime()), { userEvent: "input", scrollIntoView: true });
@@ -1481,8 +1551,8 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
   }
 
   // The editor is created once per document; its handlers reach this render through these proxies.
-  const handlers = useRef({ commit, editorCommand, notifySelection, notifyPreviewSelection, clearDiagramSelection, enter, backspace, deleteForward, moveBlock, insertMediaFiles, setMode, invoke, placeAskButton, followAutoChange, openCaretMenu, longPress, tap, updateLinkMenu, linkMenuKey, updateSlashMenu, slashMenuKey, openWikiLinkTarget });
-  handlers.current = { commit, editorCommand, notifySelection, notifyPreviewSelection, clearDiagramSelection, enter, backspace, deleteForward, moveBlock, insertMediaFiles, setMode, invoke, placeAskButton, followAutoChange, openCaretMenu, longPress, tap, updateLinkMenu, linkMenuKey, updateSlashMenu, slashMenuKey, openWikiLinkTarget };
+  const handlers = useRef({ commit, editorCommand, notifySelection, notifyPreviewSelection, clearDiagramSelection, enter, backspace, deleteForward, moveBlock, insertMediaFiles, setMode, invoke, placeAskButton, followAutoChange, openCaretMenu, longPress, tap, tapEnd, keyboardOpen, followCaret, updateLinkMenu, linkMenuKey, updateSlashMenu, slashMenuKey, openWikiLinkTarget });
+  handlers.current = { commit, editorCommand, notifySelection, notifyPreviewSelection, clearDiagramSelection, enter, backspace, deleteForward, moveBlock, insertMediaFiles, setMode, invoke, placeAskButton, followAutoChange, openCaretMenu, longPress, tap, tapEnd, keyboardOpen, followCaret, updateLinkMenu, linkMenuKey, updateSlashMenu, slashMenuKey, openWikiLinkTarget };
   useEffect(() => {
     let frame = 0;
     const changed = () => { window.cancelAnimationFrame(frame); frame = window.requestAnimationFrame(() => handlers.current.notifyPreviewSelection()); };
@@ -1504,6 +1574,7 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
     };
   }, []);
   mobileRef.current = mobileKeyboard.mobile;
+  keyboardOpenRef.current = mobileKeyboard.mobile && mobileKeyboard.inputMode === "text";
   const compartments = useMemo(() => ({ editable: new Compartment(), attributes: new Compartment(), history: new Compartment() }), []);
 
   function editableExtensions(currentMode: LivePreviewMode): Extension {
@@ -1541,6 +1612,16 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
         // The keyboard's autocorrect, capitals and double-space period, but not inside code.
         EditorView.contentAttributes.compute(["selection", "doc"], (current) => typingAidAttributes(typingAids, inCode(current, current.selection.main.head))),
         EditorView.updateListener.of((update) => proxy.current.followAutoChange(update)),
+        // While typing on a phone, the page follows the caret so it never slips under the keyboard or the
+        // writing bar riding on it: those count as off screen when the editor scrolls the caret into view.
+        EditorView.scrollMargins.of((view) => {
+          if (!proxy.current.keyboardOpen()) return null;
+          const win = view.dom.ownerDocument.defaultView ?? window;
+          return { top: typingAreaTop(win) + CARET_FOLLOW_MARGIN, bottom: Math.max(0, win.innerHeight - typingAreaBottom(win)) + CARET_FOLLOW_MARGIN };
+        }),
+        EditorView.updateListener.of((update) => proxy.current.followCaret(update)),
+        // Backspace right after the keyboard finishes a word takes one letter, not the whole finished part.
+        typingAids ? gentleBackspaceAfterCompletion() : [],
         // Two spaces after a word make ". ", as everywhere else on an iPhone.
         EditorView.inputHandler.of((view, from, to, text) => {
           const main = view.state.selection.main;
@@ -1725,8 +1806,10 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
         // This editor's own wrapper (its padding under the last line) is part of the page, not another field.
         if (other && !other.contains(view.dom)) return false;
         selectedBefore = !view.state.selection.main.empty;
+        caretAtPress.current = { head: view.state.selection.main.head, focused: view.hasFocus };
         return true;
       },
+      onTapEnd: (point) => proxy.current.tapEnd(view, point),
       onLongPress: (point) => proxy.current.longPress(view, point, selectedBefore),
       onTap: (point) => proxy.current.tap(view, point),
     });

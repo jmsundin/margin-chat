@@ -1,5 +1,5 @@
 import "../lib/dictationEditors";
-import { phoneTypingAids, typingAidAttributes } from "../lib/typingAids";
+import { gentleBackspaceAfterCompletion, phoneTypingAids, typingAidAttributes } from "../lib/typingAids";
 import {
   Annotation,
   Compartment,
@@ -417,6 +417,7 @@ export default function MarkdownNoteEditor({
           ...typingAidAttributes(phoneTypingAids(), false),
         }),
         editorPlaceholder(placeholder),
+        phoneTypingAids() ? gentleBackspaceAfterCompletion() : [],
         previewCompartment.of(livePreviewExtension),
         keymap.of([
           { key: "Enter", run: markdownEnter },

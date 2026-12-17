@@ -53,6 +53,13 @@ body:has(.note-chat) .mobile-dock { visibility: hidden; }
 .mobile-keyboard-bar-button:active { background: var(--line); }
 .mobile-keyboard-bar-button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .mobile-keyboard-bar-spacer { flex: 1; }
+/* The writing keys scroll sideways under a finger; the cursor pad and Ask AI/⋯/mic stay put at the right. */
+.mobile-keyboard-bar-keys { display: flex; flex: 1 1 auto; align-items: center; gap: 2px; min-width: 0; height: 100%; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; touch-action: pan-x; }
+.mobile-keyboard-bar-keys::-webkit-scrollbar { display: none; }
+.mobile-keyboard-bar-keys .mobile-keyboard-bar-button { flex: 0 0 auto; width: 40px; touch-action: pan-x; }
+.mobile-keyboard-bar-text.is-mark { letter-spacing: 0; }
+.mobile-cursor-pad { flex: 0 0 auto; touch-action: none; background: var(--line); }
+.mobile-cursor-pad.is-active { background: color-mix(in srgb, var(--accent) 30%, var(--panel-strong)); color: var(--accent); }
 .mobile-keyboard-bar-button.is-ask { width: auto; padding: 0 10px; color: var(--accent); }
 .mobile-keyboard-bar-label { font-size: 15px; font-weight: 600; line-height: 1; white-space: nowrap; }
 .mobile-keyboard-bar-text { font: 600 17px/1 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: -1px; }

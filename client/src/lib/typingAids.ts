@@ -1,4 +1,4 @@
-import type { Transaction } from "@codemirror/state";
+import { EditorSelection, EditorState, StateField, findClusterBreak, type Extension, type Transaction } from "@codemirror/state";
 import { detectVisitorPlatform, type VisitorPlatform } from "./platform";
 
 /**
@@ -92,4 +92,68 @@ export function autoChangeLabel(change: Pick<AutoChange, "original" | "replaceme
 export function revertedText(change: Pick<AutoChange, "original" | "replacement">) {
   if (/\s$/.test(change.original)) return change.original;
   return change.original + (/\s+$/.exec(change.replacement)?.[0] ?? "");
+}
+
+/** A word the keyboard finished for the writer (a suggestion tapped, or a correction): where it now sits. */
+export interface Completion { from: number; to: number }
+
+/**
+ * Spots the keyboard writing more than one letter at the caret at once in a typed change, as it does
+ * when a suggestion is tapped ("chal" → "challenge "). Pastes, drops and our own edits don't count.
+ */
+export function completionOf(tr: Transaction): Completion | null {
+  if (!tr.docChanged || !tr.isUserEvent("input.type")) return null;
+  const head = tr.newSelection.main;
+  if (!head.empty) return null;
+  let found: Completion | null = null;
+  let count = 0;
+  tr.changes.iterChanges((fromA, toA, fromB, toB, inserted) => {
+    count += 1;
+    const text = inserted.toString();
+    if (toB !== head.head || /\n/.test(text) || text.length - (toA - fromA) < 2) return;
+    found = { from: fromB, to: toB };
+  });
+  return count === 1 ? found : null;
+}
+
+/**
+ * The keyboard's "smart delete": right after it finishes a word, an iPhone's Backspace takes the whole
+ * finished part away at once. A writer who backspaces there means one letter, as everywhere else, so
+ * a typed deletion of several letters right after a completion is cut to the one letter before the caret.
+ * `previous` is the completion just made; returns the change to make instead, or null to leave it be.
+ */
+export function oneLetterBackspace(tr: Transaction, previous: Completion | null): { from: number; to: number } | null {
+  if (!previous || !tr.docChanged || !tr.isUserEvent("input.type") || tr.isUserEvent("input.type.compose")) return null;
+  const start = tr.startState.selection.main;
+  if (!start.empty || start.head !== previous.to) return null;
+  let change: { fromA: number; toA: number; length: number } | null = null;
+  let count = 0;
+  tr.changes.iterChanges((fromA, toA, _fromB, _toB, inserted) => { count += 1; change = { fromA, toA, length: inserted.length }; });
+  if (count !== 1 || !change) return null;
+  const { fromA, toA, length } = change as { fromA: number; toA: number; length: number };
+  // Only a change that ends at the caret, stays inside the finished word and takes away more than one letter.
+  if (toA !== start.head || fromA < previous.from || (toA - fromA) - length < 2) return null;
+  const line = tr.startState.doc.lineAt(start.head);
+  if (start.head === line.from) return null;
+  const from = line.from + findClusterBreak(line.text, start.head - line.from, false);
+  return from < start.head && start.head - from < (toA - fromA) - length ? { from, to: start.head } : null;
+}
+
+const lastCompletion = StateField.define<Completion | null>({
+  create: () => null,
+  update(value, tr) {
+    if (tr.docChanged) return completionOf(tr);
+    // A caret moved by the writer ends the moment; the editor echoing the same caret back doesn't.
+    if (tr.selection && value && !(tr.newSelection.main.empty && tr.newSelection.main.head === value.to)) return null;
+    return value;
+  },
+});
+
+/** Backspace after a keyboard-finished word deletes one letter, not the whole finished part (see oneLetterBackspace). */
+export function gentleBackspaceAfterCompletion(): Extension {
+  return [lastCompletion, EditorState.transactionFilter.of((tr) => {
+    const edit = oneLetterBackspace(tr, tr.startState.field(lastCompletion, false) ?? null);
+    if (!edit) return tr;
+    return { changes: edit, selection: EditorSelection.cursor(edit.from), userEvent: "delete.backward", scrollIntoView: true };
+  })];
 }

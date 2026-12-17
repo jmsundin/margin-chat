@@ -38,7 +38,7 @@ import DocumentMedia, { MediaInsertForm } from "./DocumentMedia";
 import { isMediaFile, parseMediaBlock } from "../lib/documentMedia";
 import { useVaultMedia } from "../lib/vaultMedia";
 import type { WikiLinkDocument, WikiLinkSuggestion } from "../lib/wikiLinkSuggestions";
-import { listenForEditorCommands } from "../lib/editorCommands";
+import { insertedText, listenForEditorCommands } from "../lib/editorCommands";
 import { openableHref, openLinkInNewTab, shouldOpenLink } from "../lib/documentLinkOpening";
 import { describeAge, describeRun, type AuthorshipMode, type AuthorshipRun } from "../lib/documentAuthorship";
 import "./RichDocumentEditor.css";
@@ -1069,6 +1069,9 @@ export default function RichDocumentEditor(props: RichDocumentEditorProps) {
       if (block && readOnlyRef.current.has(block.node.attrs.id)) return false;
       if (command === "wiki-link") return editor.commands.insertContent({ type: "text", text: "[[" });
       if (command === "date-time") return editor.commands.insertContent({ type: "text", text: formatDocumentDateTime() });
+      const text = insertedText(command);
+      if (text != null) return editor.commands.insertContent({ type: "text", text });
+      if (command !== "indent" && command !== "outdent") return false;
       const list = editor.isActive("taskItem") ? "taskItem" : "listItem";
       return command === "indent" ? editor.commands.sinkListItem(list) || true : editor.commands.liftListItem(list) || true;
     });
