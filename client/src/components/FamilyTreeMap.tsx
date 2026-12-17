@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Conversation } from "../types";
 import { getDocumentKind, getPresentedParentId } from "../lib/documentBreadcrumbs";
 import { getDocumentWorkspace } from "../lib/documentWorkspace";
@@ -22,6 +22,22 @@ export default function FamilyTreeMap({ conversations, startId, leading, onOpen 
   // Documents whose fold was flipped by hand; the first two levels under the top start unfolded.
   const [flipped, setFlipped] = useState<ReadonlySet<string>>(new Set());
   const root = rootId ? conversations[rootId] : undefined;
+  const scroller = useRef<HTMLDivElement>(null);
+  // The document last opened from a title in this tree: it opens beside the map, and the tree stays where it is.
+  const openedHere = useRef<string | null>(null);
+  const shownStart = useRef(startId);
+  useEffect(() => {
+    // The tree follows the open document: whenever another document is opened (from the sidebar, search,
+    // a link, the path…), it becomes the top of the tree. A title tapped here doesn't re-root it.
+    if (startId === shownStart.current) return;
+    shownStart.current = startId;
+    if (!startId || !conversations[startId] || startId === openedHere.current) return;
+    openedHere.current = null;
+    setRootId(startId);
+    setFlipped(new Set());
+    scroller.current?.scrollTo({ top: 0 });
+  }, [startId, conversations]);
+  const openDocument = (id: string) => { openedHere.current = id; onOpen(id); };
 
   const { byParent, mains } = useMemo(() => {
     const byParent = new Map<string, Conversation[]>();
@@ -73,13 +89,13 @@ export default function FamilyTreeMap({ conversations, startId, leading, onOpen 
       {path.map((document) => <span key={document.id}><button type="button" onClick={() => focus(document.id)}>{titleOf(document)}</button><span aria-hidden="true">›</span></span>)}
       <span className="is-here" aria-current="location">{root ? titleOf(root) : "All documents"}</span>
     </nav>
-    <div className="family-tree-scroll">
+    <div ref={scroller} className="family-tree-scroll">
       {root ? <div className="family-tree-root">
         <span className="family-tree-root-dot" aria-hidden="true" />
-        <button type="button" className="family-tree-root-title" onClick={() => onOpen(root.id)} title={`Go to ${titleOf(root)}`}>{titleOf(root)}</button>
+        <button type="button" className="family-tree-root-title" onClick={() => openDocument(root.id)} title={`Go to ${titleOf(root)}`}>{titleOf(root)}</button>
       </div> : null}
       {top.length ? <TreeLevel items={top} depth={root ? 0 : 1} byParent={byParent} flipped={flipped} titleOf={titleOf}
-        onOpen={onOpen} onFocus={focus} onToggle={toggle} hangs={Boolean(root)} />
+        onOpen={openDocument} onFocus={focus} onToggle={toggle} hangs={Boolean(root)} />
         : <p className="family-tree-empty">{root ? "Nothing inside yet. Side documents and notes you add to it hang here." : "Documents you write show up here."}</p>}
       <p className="family-tree-hint"><span className="family-tree-hint-mouse">Click a title to go there · the count unfolds it · Focus, right-click or ⌥-click puts it on top</span><span className="family-tree-hint-touch">Tap a title to go there · the count unfolds it · Focus or a long press puts it on top</span></p>
     </div>
