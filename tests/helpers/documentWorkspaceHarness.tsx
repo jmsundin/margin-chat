@@ -285,14 +285,16 @@ try {
   const siblingId = await createSide();
   await rename(siblingId, "Sibling research");
   assert.equal(latest.conversations[siblingId].parentId, mainId, "Pointer focus in a visible pane changes the source for New Side Document.");
-  assert.deepEqual(panes(), [mainId, siblingId, sideId, nestedId]);
+  assert.deepEqual(panes(), [mainId, siblingId], "A new side document tucks its open sibling branch into the source's bubbles.");
+  assert(pane(mainId).querySelector(`.minimized-child-node[aria-current="true"][data-minimized-node-id="${siblingId}"]`), "The open side document stays lit in its source's bubbles.");
+  assert(restoreButtons(mainId).some((button) => button.getAttribute("aria-label") === "Open side document: Side research"));
   checks.push("nested side creation and pointer focus attach new documents to the actual focused document");
 
   await click(sidebar("Unrelated project"));
   assert.deepEqual(panes(), ["unrelated"]);
   await click(sidebar("Nested research"));
   assert.equal(latest.activeConversationId, nestedId);
-  assert.deepEqual(panes(), [mainId, siblingId, sideId, nestedId]);
+  assert.deepEqual(panes(), [mainId, sideId, nestedId]);
   assert.equal(centered.at(-1), nestedId, "Opening a side document centers its pane while its ancestors remain visible.");
   const toolbar = element(".document-workspace-toolbar");
   const viewsTrigger = element('.document-workspace-toolbar [aria-label="Document views"]');
@@ -319,7 +321,7 @@ try {
   assert.equal(centered.at(-1), nestedId);
   await click(element('[aria-label="Hide branches"]'));
   assert.equal(latest.railOpen, false);
-  assert.deepEqual(panes(), [mainId, siblingId, sideId, nestedId]);
+  assert.deepEqual(panes(), [mainId, sideId, nestedId]);
   checks.push("sidebar navigation scopes the family panes and the shared toolbar's branches control traverses ancestors and children without extra context rows");
 
   await menuAction(nestedId, "Minimize document");
@@ -333,14 +335,14 @@ try {
   assert.deepEqual(latest.conversations[nestedId].document, nestedContent);
   assert(sidebar("Nested research"));
   assert.deepEqual(restoreButtons(sideId).map((button) => button.getAttribute("aria-label")), ["Open side document: Nested research"]);
-  assert.equal(restoreButtons(mainId).length, 0, "A minimized grandchild belongs only to its direct parent's restore rail.");
-  assert.equal(restoreButtons(siblingId).length, 0, "Unrelated sibling panes do not display another parent's minimized child.");
+  assert.deepEqual(restoreButtons(mainId).map((button) => button.getAttribute("aria-label")), ["Open side document: Sibling research"],
+    "A minimized grandchild belongs only to its direct parent's restore rail; the main document's bubbles hold its own tucked side document.");
   assert.equal(container.querySelectorAll('.document-side-restore[aria-label="Open side document: Nested research"]').length, 1);
   assert(pane(sideId).querySelector(".minimized-child-nodes .minimized-child-node"), "With no child open, the minimized child shows as a node beside its document.");
   assert.equal(pane(sideId).querySelector(".minimized-child-node strong").textContent, "Nested research");
   await click(restoreButton(sideId, "Nested research"));
-  assert.deepEqual(panes(), [mainId, siblingId, sideId, nestedId]);
-  assert.deepEqual(latest.conversations[mainId].documentLayout?.order, panes());
+  assert.deepEqual(panes(), [mainId, sideId, nestedId]);
+  assert.deepEqual(latest.conversations[mainId].documentLayout?.order?.filter((id) => panes().includes(id)), panes());
   assert.equal(latest.activeConversationId, nestedId);
   assert.equal(centered.at(-1), nestedId);
   assert.deepEqual(latest.conversations[nestedId].document, nestedContent);
@@ -353,13 +355,12 @@ try {
   assert.equal(latest.activeConversationId, sideId);
   await click(element('.document-side-restore[aria-label="Open side document: Nested research"]'));
   await focusPane(nestedId);
-  assert.deepEqual(panes(), [mainId, siblingId, sideId, nestedId]);
+  assert.deepEqual(panes(), [mainId, sideId, nestedId]);
   assert.equal(latest.activeConversationId, nestedId);
   assert(editor(nestedId).getMarkdown().includes("durable nested observation"));
   checks.push("minimize and breadcrumb restoration preserve sidebar presence, content, relationship, and visual position");
 
   await menuAction(sideId, "Minimize document");
-  await menuAction(siblingId, "Minimize document");
   assert.deepEqual(restoreButtons(mainId).map((button) => button.getAttribute("aria-label")), [
     "Open side document: Sibling research", "Open side document: Side research",
   ], "Separate child icons follow saved tab order, independently of child creation or minimization order.");
@@ -369,43 +370,41 @@ try {
   assert.equal(latest.activeConversationId, siblingId);
   assert.deepEqual(panes(), [mainId, siblingId, nestedId]);
   assert.deepEqual(restoreButtons(mainId).map((button) => button.getAttribute("aria-label")), ["Open side document: Side research"]);
-  assert(pane(mainId).querySelector(".minimized-child-nodes.is-compact"), "While one side document is open, the rest stay beside the document as compact pills.");
-  assert.equal(pane(mainId).querySelector(".minimized-child-node > strong")?.textContent, "Side research");
+  assert(pane(mainId).querySelector(".minimized-child-nodes.is-compact.is-few"), "While one side document is open, the rest stay beside the document as small bubbles.");
+  assert.equal(pane(mainId).querySelector(`.minimized-child-node[aria-current="true"]`)?.getAttribute("aria-label"), "Side document open beside: Sibling research");
   assert(latest.conversations[mainId].documentLayout?.minimizedIds.includes(sideId), "Opening one icon leaves the other child minimized.");
   await click(restoreButton(mainId, "Side research"));
   assert.equal(latest.activeConversationId, sideId);
-  assert.deepEqual(panes(), [mainId, siblingId, sideId, nestedId]);
-  assert.equal(restoreButtons(mainId).length, 0);
-  checks.push("multiple minimized children have separate parent icons in saved tab order and each restores only its own document");
+  assert.deepEqual(panes(), [mainId, sideId, nestedId], "Opening a side document tucks its open sibling into the bubbles.");
+  assert.deepEqual(restoreButtons(mainId).map((button) => button.getAttribute("aria-label")), ["Open side document: Sibling research"]);
+  assert(latest.conversations[mainId].documentLayout?.minimizedIds.includes(siblingId));
+  checks.push("multiple minimized children have separate parent icons in saved tab order and each restores only its own document, one open at a time");
 
   await menuAction(sideId, "Minimize document");
   await menuAction(nestedId, "Minimize document");
-  assert.deepEqual(restoreButtons(mainId).map((button) => button.getAttribute("aria-label")), ["Open side document: Side research", "Open side document: Nested research"]);
-  assert.equal(container.querySelector('.document-side-restore[aria-label="Open side document: Nested research"]').dataset.minimizedNodeParent, sideId,
-    "A hidden parent's child stays on its parent's branch, never directly under its grandparent.");
-  await menuAction(siblingId, "Minimize document");
+  assert.deepEqual(restoreButtons(mainId).map((button) => button.getAttribute("aria-label")),
+    ["Open side document: Sibling research", "Open side document: Side research", "Open side document: Nested research"]);
   const nestedNode = pane(mainId).querySelector('.minimized-child-node[aria-label="Open side document: Nested research"]');
   assert(nestedNode, "With every child minimized, a minimized child's own children branch off its node, as in Map view.");
-  assert.equal(nestedNode.dataset.minimizedNodeParent, sideId);
+  assert.equal(nestedNode.dataset.minimizedNodeParent, sideId, "A hidden parent's child stays on its parent's branch, never directly under its grandparent.");
   assert.equal(pane(mainId).querySelectorAll(".minimized-child-nodes > ol > li").length, 2);
   await click(restoreButton(mainId, "Sibling research"));
   assert.deepEqual(panes(), [mainId, siblingId]);
   await click(restoreButton(mainId, "Side research"));
   assert.equal(latest.activeConversationId, sideId);
-  assert.deepEqual(panes(), [mainId, siblingId, sideId]);
+  assert.deepEqual(panes(), [mainId, sideId]);
   assert(latest.conversations[mainId].documentLayout?.minimizedIds.includes(nestedId));
-  assert.equal(restoreButtons(mainId).length, 0);
   await click(restoreButton(sideId, "Nested research"));
   assert.equal(latest.activeConversationId, nestedId);
-  assert.deepEqual(panes(), [mainId, siblingId, sideId, nestedId]);
+  assert.deepEqual(panes(), [mainId, sideId, nestedId]);
   assert.deepEqual(latest.conversations[nestedId].document, nestedContent);
-  assert.equal(container.querySelector(".document-side-restore"), null);
+  assert.equal(container.querySelector('.document-side-restore[aria-label="Open side document: Nested research"], .document-side-restore[aria-label="Open side document: Side research"]'), null);
   checks.push("restoring a minimized parent reveals its own minimized child icon and allows traversal down the saved document chain");
 
   await menuAction(sideId, "Minimize document");
   await menuAction(nestedId, "Minimize document");
   await click(sidebar("Nested research"));
-  assert.deepEqual(panes(), [mainId, siblingId, sideId, nestedId]);
+  assert.deepEqual(panes(), [mainId, sideId, nestedId]);
   assert.equal(latest.activeConversationId, nestedId);
   assert(!latest.conversations[mainId].documentLayout?.minimizedIds.includes(sideId));
   checks.push("opening a child from the sidebar restores minimized ancestors for graph traversal");
@@ -575,7 +574,7 @@ try {
     await click(action);
   }
   const dockPane = (id: string) => element(`[data-dock-document-id="${id}"]`);
-  await menuAction(siblingId, "Minimize document");
+  assert(!panes().includes(siblingId), "Only one side document per source is open; the sibling waits in the bubbles.");
   assert.equal(pane(nestedId).querySelector(".document-children-menu"), null, "Leaf documents omit an empty Children menu.");
   // A document's children are listed under "Inside this note" at the end of the focused document.
   async function childItems(root: Element) {
@@ -592,12 +591,12 @@ try {
   const childTabs = await childItems(pane(mainId));
   await click(childTabs[1]);
   assert.equal(latest.activeConversationId, siblingId);
-  assert(panes().includes(siblingId));
-  assert.equal(centered.at(-1), siblingId);
+  assert.deepEqual(panes(), [mainId, siblingId], "The opened child takes its sibling's place beside the source; the pair is shown together.");
   assert(panes().includes(mainId), "Opening children keeps their parent open.");
-  assert.equal(pane(sideId).querySelector('.document-origin button'), null, "The parent is reached through the breadcrumb bar or compass rather than a link in the header.");
-  await focusPane(sideId);
+  assert.equal(pane(siblingId).querySelector('.document-origin button'), null, "The parent is reached through the breadcrumb bar or compass rather than a link in the header.");
+  await click(restoreButton(mainId, "Side research"));
   assert.equal(latest.activeConversationId, sideId);
+  assert(!panes().includes(siblingId), "Opening a side document from the bubbles tucks the one it replaces.");
   await click([...pane(sideId).querySelectorAll(".document-keep-reading-card.is-sibling")].find((card) => card.textContent?.includes("Sibling research")));
   assert.equal(latest.activeConversationId, siblingId, "Keep reading switches to the neighbouring side document.");
   assert.equal(focusedCrumbLabel(), "Sibling research");
@@ -617,6 +616,7 @@ try {
   assert(panes().includes(siblingId));
   await menuAction(mainId, "Unpin document");
   assert.equal((await childTitles(pane(mainId))).length, 2, "Unpinning retains child navigation.");
+  await click(sidebar("Nested research"));
   await focusPane(nestedId);
   assert.equal(latest.activeConversationId, nestedId);
   checks.push("all document headers expose direct children in saved order, restore minimized children and navigate back to named parents");
@@ -704,9 +704,11 @@ try {
 
   type ResizeEdge = "left" | "right";
   const resizeDocumentIds = [mainId, sideId, nestedId];
-  assert.deepEqual(panes(), [mainId, siblingId, sideId, nestedId], "Resize coverage includes the first, a middle, and the last scrolling document.");
+  assert.deepEqual(panes(), [mainId, sideId, nestedId], "Resize coverage includes the first, a middle, and the last scrolling document.");
   function documentWidths(): Record<string, number> {
-    return Object.fromEntries(panes().map((id) => [id, Number.parseFloat(pane(id!).style.getPropertyValue("--chat-panel-width"))]));
+    // A source's column of side document bubbles sits inside its slot, beside the page.
+    return Object.fromEntries(panes().map((id) => [id, Number.parseFloat(pane(id!).style.getPropertyValue("--chat-panel-width"))
+      - (Number.parseFloat(pane(id!).style.getPropertyValue("--minimized-child-nodes-width")) || 0)]));
   }
   function resizeHandle(id: string, edge: ResizeEdge): any {
     const handle = pane(id).querySelector(`[data-resize-edge="${edge}"]`);

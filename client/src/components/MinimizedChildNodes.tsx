@@ -8,7 +8,11 @@ export interface MinimizedChildNode {
   document: Conversation;
   /** The node's own side documents and margin notes that aren't on screen, branching off to its right. */
   children: MinimizedChildNode[];
+  /** The side document open beside the source: lit, and its curve continues to the open page. */
+  open?: boolean;
 }
+
+const FEW_BUBBLES = 6;
 
 const SIZES = {
   full: { node: 204, level: 56, leading: 64 },
@@ -41,10 +45,10 @@ export default function MinimizedChildNodes({ nodes, compact = false, onOpen }: 
   const size = SIZES[compact ? "compact" : "full"];
   function renderLevel(items: MinimizedChildNode[], parentId?: string) {
     return <ol>
-      {items.map(({ document: item, children }) => {
+      {items.map(({ document: item, children, open }) => {
         const note = isCompactDocument(item) || Boolean(item.document?.marginNote);
         const title = item.title || "Untitled document";
-        const label = `${note ? "Open margin note" : "Open side document"}: ${title}`;
+        const label = open ? `Side document open beside: ${title}` : `${note ? "Open margin note" : "Open side document"}: ${title}`;
         const quote = item.branchAnchor?.quote?.trim();
         const preview = note && quote ? "" : getDocumentPreview(item, 90);
         const icon = note ? <svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"><path d="M3 2.5h10v8l-3 3H3z M10 13.5v-3h3 M5.5 6h5 M5.5 8.5h3"/></svg>
@@ -54,8 +58,9 @@ export default function MinimizedChildNodes({ nodes, compact = false, onOpen }: 
           <strong>{title}</strong>
           {note && quote ? <q>{quote}</q> : preview && preview !== title ? <span className="minimized-child-node-preview">{preview}</span> : null}
         </>;
-        return <li key={item.id} className={note ? "is-margin-note" : "is-side-document"}>
-          <button type="button" className="document-side-restore minimized-child-node" aria-label={label} title={label}
+        return <li key={item.id} className={`${note ? "is-margin-note" : "is-side-document"}${open ? " is-open" : ""}`}>
+          <button type="button" className={`${open ? "" : "document-side-restore "}minimized-child-node`} aria-label={label} title={label}
+            aria-current={open ? "true" : undefined} data-minimized-node-open={open ? "true" : undefined}
             data-minimized-node-id={item.id} data-minimized-node-parent={parentId} onClick={() => onOpen(item.id)}>
             {compact ? <>
               {icon}
@@ -68,7 +73,9 @@ export default function MinimizedChildNodes({ nodes, compact = false, onOpen }: 
       })}
     </ol>;
   }
-  return <nav className={`minimized-child-nodes${compact ? " is-compact" : ""}`} aria-label="Minimized side documents"
+  // A few bubbles show their whole title on two lines; past that they pack as one-line pills.
+  const few = nodes.length <= FEW_BUBBLES;
+  return <nav className={`minimized-child-nodes${compact ? " is-compact" : ""}${compact && few ? " is-few" : ""}`} aria-label="Minimized side documents"
     style={{ "--minimized-node-width": `${size.node}px`, "--minimized-level-gap": `${size.level}px`, "--minimized-leading-gap": `${size.leading}px` } as CSSProperties}>
     {renderLevel(nodes)}
   </nav>;

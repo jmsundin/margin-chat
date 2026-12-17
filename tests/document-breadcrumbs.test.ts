@@ -87,13 +87,14 @@ describe("expand here, open beside and back", () => {
     expect(visible(start, mainId)).not.toContain("interviews");
     const expanded = replaceDocument(start, mainId, "interviews");
     expect(expanded.activeConversationId).toBe("interviews");
-    expect(visible(expanded, mainId)).toEqual(["interviews", "check", "roofs", "roofs-notes", "followup", "field"]);
+    // The source is closed, so its other side document stays open; "field" waits in the bubbles from before.
+    expect(visible(expanded, mainId)).toEqual(["interviews", "check", "roofs", "roofs-notes", "followup"]);
     expect(getDocumentWorkspace(expanded.conversations, mainId).closedIds).toEqual([mainId]);
     expect(expanded.conversations.interviews).toBe(state.conversations.interviews);
     expect(expanded.conversations[mainId].childIds).toEqual(state.conversations[mainId].childIds);
     const back = replaceDocument(expanded, "interviews", mainId);
     expect(back.activeConversationId).toBe(mainId);
-    expect(visible(back, mainId)).toEqual([mainId, "check", "roofs", "roofs-notes", "followup", "field"]);
+    expect(visible(back, mainId)).toEqual([mainId, "check", "roofs", "roofs-notes", "followup"]);
     expect(getDocumentWorkspace(back.conversations, mainId).closedIds).toEqual(["interviews"]);
     expect(replaceDocument(start, mainId, mainId)).toBe(start);
     expect(replaceDocument(start, mainId, "missing")).toBe(start);
@@ -118,7 +119,8 @@ describe("expand here, open beside and back", () => {
     expect(getDocumentWorkspace(focusDocument(closed, "roofs").conversations, mainId).closedIds).toEqual([]);
     const note = showDocument(minimizeDocument(closed, "check"), "check");
     expect(note.activeConversationId).toBe("check");
-    expect(getDocumentWorkspace(note.conversations, mainId)).toMatchObject({ closedIds: [], minimizedIds: [] });
+    expect(getDocumentWorkspace(note.conversations, mainId)).toMatchObject({ closedIds: [] });
+    expect(getDocumentWorkspace(note.conversations, mainId).minimizedIds).not.toContain("check");
   });
 
   test("Open beside restores the target right after the focused document and keeps focus", () => {
@@ -126,14 +128,14 @@ describe("expand here, open beside and back", () => {
     const start = closeDocument(state, "field");
     const beside = openDocumentBeside(start, mainId, "field");
     expect(beside.activeConversationId).toBe(mainId);
-    expect(visible(beside, mainId)).toEqual([mainId, "field", "check", "roofs", "roofs-notes", "interviews", "followup"]);
+    expect(visible(beside, mainId)).toEqual([mainId, "field", "check", "roofs", "roofs-notes", "followup"]);
     expect(openDocumentBeside(start, mainId, "roofs")).toBe(start);
     const pinned = openDocumentBeside(start, null, "field");
-    expect(visible(pinned, mainId)).toEqual([mainId, "check", "roofs", "roofs-notes", "interviews", "field", "followup"]);
+    expect(visible(pinned, mainId)).toEqual([mainId, "check", "roofs", "roofs-notes", "field", "followup"]);
     const hiddenHost = minimizeDocument(closeDocument(start, mainId), "check");
     const note = openDocumentBeside({ ...hiddenHost, activeConversationId: "interviews" }, "interviews", "check");
     expect(note.activeConversationId).toBe("interviews");
-    expect(visible(note, mainId)).toEqual(["check", "roofs", "roofs-notes", "interviews", mainId, "followup"]);
+    expect(visible(note, mainId)).toEqual(["check", "roofs", "roofs-notes", mainId, "followup"]);
   });
 
   test("Back history travels with the tab and skips deleted documents", () => {

@@ -38,3 +38,11 @@
 .minimized-child-nodes.is-compact .is-margin-note > .minimized-child-node > .minimized-child-node-card { border-style: dashed; border-color: var(--sage, var(--accent)); border-radius: 4px 12px 12px 12px; }
 /* The open child's curve passes this column; the pills sit above it. */
 .minimized-child-nodes.is-compact { position: relative; z-index: 8; }
+
+/* The side document open beside the source stays in its column, lit, so the curve runs passage → bubble → page. */
+.minimized-child-nodes .is-open > .minimized-child-node { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--panel-strong)); }
+.minimized-child-nodes .is-open > .minimized-child-node > strong { color: var(--ink); }
+/* With only a few side documents, bubbles show the whole title on up to two lines. */
+.minimized-child-nodes.is-compact.is-few .minimized-child-node { align-items: flex-start; border-radius: 10px; padding: 6px 10px; }
+.minimized-child-nodes.is-compact.is-few .minimized-child-node > svg { margin-top: 2px; }
+.minimized-child-nodes.is-compact.is-few .minimized-child-node > strong { display: -webkit-box; white-space: normal; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 1.3; }

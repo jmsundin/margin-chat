@@ -193,10 +193,11 @@ try {
   assert(menu(), "Clicking a crumb opens its level immediately.");
   await click(row("interviews").querySelector('[aria-label="Open Interview notes beside"]'));
   assert.equal(latest.activeConversationId, "main", "Open beside keeps focus.");
-  assert.deepEqual(panes(), ["main", "interviews", "roofs"]);
+  assert.deepEqual(panes(), ["main", "interviews"], "Open beside puts it next to its source; the side document it replaces waits in the bubbles.");
+  assert(container.querySelector('[data-document-id="main"] .minimized-child-node[aria-label="Open side document: Cool roofs evidence"]'));
   assert.equal(revealed.at(-1), "interviews", "The opened document scrolls into view.");
   await click(trigger(0));
-  assert.deepEqual(rowTags(), ["Open", "Open", "Open"]);
+  assert.deepEqual(rowTags(), ["Open", "Open", "Minimized"]);
   await click(browser.document.body);
   assert.equal(menu(), null, "Clicking outside dismisses the level.");
   checks.push("Open beside adds the document next to the focused one without moving focus");
@@ -205,7 +206,7 @@ try {
   await key(trigger(0), "ArrowDown");
   assert(menu());
   assert.equal(browser.document.activeElement, rowTitle("interviews"), "ArrowDown moves into the level.");
-  assert.deepEqual(rowTags(), ["Open", "Open", "Open"]);
+  assert.deepEqual(rowTags(), ["Open", "Open", "Minimized"]);
   await key(browser.document.activeElement, "ArrowDown");
   assert.equal(browser.document.activeElement, rowTitle("check"));
   await key(browser.document.activeElement, "ArrowDown");
@@ -226,8 +227,8 @@ try {
   await click(trigger(0));
   await click(rowTitle("roofs"));
   assert.equal(latest.activeConversationId, "roofs");
-  assert.deepEqual(panes(), ["main", "interviews", "roofs"], "Expanding a document that is already open only moves focus.");
-  assert(back().disabled);
+  assert.deepEqual(panes(), ["roofs", "interviews"], "Clicking a waiting side document expands it in the focused page's place.");
+  assert.equal(back().getAttribute("aria-label"), "Back to Urban heat draft", "Back returns the page it replaced.");
   checks.push("keyboard users can open a level, move between rows and actions, and close it");
   console.log(JSON.stringify({ passed: true, checks }));
 } finally {
