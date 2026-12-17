@@ -13,6 +13,8 @@ export interface WikiLinkMenuState {
   left: number;
   /** Shown above the line when there's no room below it, as with a phone keyboard open. */
   above: boolean;
+  /** The room it has on that side, so the screen's edge never cuts it off. */
+  maxHeight?: number;
   /** False until its place under the `[[` is measured. */
   placed: boolean;
   /** The caret is in a finished link: the pop-up offers to open the document it names. */
@@ -33,7 +35,7 @@ export default function WikiLinkMenu({ menu, onPick, onHover, onOpen }: {
   }, [menu.index, menu.items]);
   const linked = menu.linked;
   if (linked) return <div className={`wiki-link-menu is-linked${menu.above ? " is-above" : ""}`} role="dialog" aria-label="Linked document"
-    style={{ top: menu.top, left: menu.left, visibility: menu.placed ? undefined : "hidden" }}
+    style={{ top: menu.top, left: menu.left, maxHeight: menu.maxHeight, visibility: menu.placed ? undefined : "hidden" }}
     onPointerDown={(event) => event.preventDefault()} onMouseDown={(event) => event.preventDefault()}>
     <button type="button" className="wiki-link-option wiki-link-open" data-wiki-link-open={linked.id}
       title="Open as a side document" onClick={() => onOpen?.(linked)}>
@@ -42,7 +44,7 @@ export default function WikiLinkMenu({ menu, onPick, onHover, onOpen }: {
     </button>
   </div>;
   return <div ref={listRef} className={`wiki-link-menu${menu.above ? " is-above" : ""}`} role="listbox" aria-label="Link to a document"
-    style={{ top: menu.top, left: menu.left, visibility: menu.placed ? undefined : "hidden" }}
+    style={{ top: menu.top, left: menu.left, maxHeight: menu.maxHeight, visibility: menu.placed ? undefined : "hidden" }}
     // Keeps the caret, and a phone's keyboard, in the document while you pick.
     onPointerDown={(event) => event.preventDefault()} onMouseDown={(event) => event.preventDefault()}>
     {menu.items.length ? menu.items.map((item, index) => <div key={item.id} role="option" aria-selected={index === menu.index}
