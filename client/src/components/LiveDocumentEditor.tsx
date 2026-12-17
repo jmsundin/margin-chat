@@ -296,8 +296,11 @@ function buildBlockDecorations(state: EditorState, host: WidgetHost) {
       if (meta?.streaming) classes.push("is-streaming");
       if (live.placeholder?.id === block.id) classes.push("cm-lp-placeholder");
       // The empty line kept at the end for writing next; margin notes show it only while the caret is on it.
-      if (index > 0 && !next && block.to === block.from && !editing(block)) classes.push("is-resting-end");
-      ranges.push(Decoration.line({ class: classes.join(" "), attributes: { ...attributes, ...(live.placeholder?.id === block.id ? { "data-placeholder": live.placeholder.text } : {}) } }).range(block.from));
+      // Under a question from the AI it stays, as the place to answer: a line you tap straight into (phones
+      // only bring up the keyboard for a tap on the text itself).
+      if (index > 0 && !next && block.to === block.from) classes.push(blockAttributes(live, live.layout[index - 1])["data-authorship"] === "ai"
+        ? "is-awaiting-answer" : editing(block) ? "" : "is-resting-end");
+      ranges.push(Decoration.line({ class: classes.filter(Boolean).join(" "), attributes: { ...attributes, ...(live.placeholder?.id === block.id ? { "data-placeholder": live.placeholder.text } : {}) } }).range(block.from));
       if (meta?.streaming) for (let line = doc.lineAt(block.from); line.to < end && line.number < doc.lines;) {
         line = doc.line(line.number + 1);
         ranges.push(Decoration.line({ class: "is-streaming" }).range(line.from));
