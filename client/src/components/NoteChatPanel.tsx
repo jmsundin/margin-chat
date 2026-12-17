@@ -6,6 +6,7 @@ import { renderMermaidBlocksIn } from "../lib/mermaidDiagrams";
 import { PLAY_STARTERS, splitTryNext, TRY_NEXT_HEADING } from "../lib/noteChat";
 import { loadTextDraft, saveTextDraft } from "../lib/textDrafts";
 import { SideDocumentIcon } from "./DocumentNewButtons";
+import { useKeyboardSafeSheet } from "../lib/useKeyboardSafeSheet";
 import "./NoteChatPanel.css";
 
 const STARTERS = ["What is the main claim here, in one line?", "Where is the evidence thinnest?", "What should I find out next?"];
@@ -78,6 +79,7 @@ export default function NoteChatPanel({ open, title, messages, pending, onAsk, o
   const last = turns.at(-1);
   const waiting = pending && last?.role === "user";
   const lastAnswer = last?.role === "assistant" && !pending ? splitTryNext(last.content).tryNext : [];
+  const sheetStyle = useKeyboardSafeSheet(open);
 
   useEffect(() => { if (open) inputRef.current?.focus(); }, [open]);
   useEffect(() => {
@@ -115,7 +117,7 @@ export default function NoteChatPanel({ open, title, messages, pending, onAsk, o
     setDraft("");
   }
 
-  return createPortal(<aside className="note-chat" role="complementary" aria-labelledby={titleId}>
+  return createPortal(<aside className="note-chat" style={sheetStyle} role="complementary" aria-labelledby={titleId}>
     <header className="note-chat-head">
       <div>
         <h2 id={titleId}>Ask</h2>

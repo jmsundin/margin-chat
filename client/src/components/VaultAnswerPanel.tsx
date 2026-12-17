@@ -6,6 +6,7 @@ import { renderMermaidBlocksIn } from "../lib/mermaidDiagrams";
 import { citationLabels, vaultAnswerSources, vaultAnswerWebSources } from "../lib/vaultAnswer";
 import { spotlightFromAnswer } from "../lib/mapSpotlight";
 import { loadTextDraft, saveTextDraft } from "../lib/textDrafts";
+import { useKeyboardSafeSheet } from "../lib/useKeyboardSafeSheet";
 import "./NoteChatPanel.css";
 import "./VaultAnswerPanel.css";
 
@@ -72,6 +73,7 @@ const VAULT_STARTERS = ["What have I written about ", "Summarize what I know abo
 
 export default function VaultAnswerPanel({ answer, onOpenSource, onSave, onOpenSaved, onStop, onRetry, onClose, onShowOnMap, onAsk, scopeSwitch, draftKey }: VaultAnswerPanelProps) {
   const titleId = useId();
+  const sheetStyle = useKeyboardSafeSheet();
   const bodyRef = useRef<HTMLDivElement>(null);
   const logRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -109,7 +111,7 @@ export default function VaultAnswerPanel({ answer, onOpenSource, onSave, onOpenS
     return () => document.removeEventListener("keydown", onKey);
   }, [onClose]);
 
-  return createPortal(<aside className="note-chat vault-answer" role="complementary" aria-labelledby={titleId}>
+  return createPortal(<aside className="note-chat vault-answer" style={sheetStyle} role="complementary" aria-labelledby={titleId}>
     <header className="note-chat-head">
       <div>
         <h2 id={titleId}>Ask</h2>
