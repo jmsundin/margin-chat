@@ -8114,7 +8114,8 @@ function WorkspaceAppContent({
         const label = getEditableDocumentText(child).trim().split(/\r?\n/)[0]?.slice(0, 160) || child.title || "Note";
         const below = countNotesBelow(child);
         return <button key={child.id} type="button" className="note-child-continue" data-note-child-id={child.id}
-          onClick={() => { handleFocusVisibleDocument(child.id); if (awaitsReply(child)) window.setTimeout(() => writeAtEndOfNote(child.id), 120); }}
+          onClick={() => { const reply = awaitsReply(child); if (reply) holdKeyboard(); handleFocusVisibleDocument(child.id);
+            if (reply) window.setTimeout(() => writeAtEndOfNote(child.id), 120); }}
           aria-label={`Continue: ${label}`}>
           <span className="note-child-continue-text">{label}</span>
           <span className="note-child-continue-more" aria-hidden="true">{below ? `${below} more ›` : "›"}</span>
@@ -8154,8 +8155,24 @@ function WorkspaceAppContent({
     // The note's own editor is the first in its frame; its notes' editors come after it.
     const editorElement = button.closest(".note-child")?.querySelector<HTMLElement>(`[data-document-id="${noteId}"] .cm-editor`);
     if (!editorElement) return;
+    // iPhones only bring up the keyboard for focus given during the tap itself, so the note's text takes focus
+    // now; the caret moves to its end a moment later.
+    editorElement.querySelector<HTMLElement>(".cm-content")?.focus({ preventScroll: true });
     handleFocusVisibleDocument(noteId);
     writeAtEndOfNote(noteId, editorElement);
+  }
+  /**
+   * Holds the phone keyboard up through a tap whose editor only appears after the next render: an off-screen
+   * field takes focus during the tap, and gives it to the editor once that editor is there.
+   */
+  function holdKeyboard() {
+    const field = document.createElement("textarea");
+    field.setAttribute("aria-hidden", "true");
+    field.tabIndex = -1;
+    field.style.cssText = "position:fixed;top:30%;left:0;width:1px;height:1px;opacity:0;font-size:16px;pointer-events:none;";
+    document.body.appendChild(field);
+    field.focus({ preventScroll: true });
+    window.setTimeout(() => field.remove(), 1500);
   }
   /** Puts the caret at the end of a note, on a new line of its own, ready for the next thought. */
   function writeAtEndOfNote(noteId: string, editorElement = [...document.querySelectorAll<HTMLElement>(`[data-document-id="${noteId}"] .cm-editor`)]
