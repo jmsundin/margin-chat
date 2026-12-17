@@ -1045,6 +1045,23 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
     return Math.abs(point.x - coords.left) <= CARET_TAP_SLOP_X && point.y >= coords.top - CARET_TAP_SLOP_Y && point.y <= coords.bottom + CARET_TAP_SLOP_Y;
   }
 
+  /**
+   * Whether a touch on a phone starts on the caret: on its line, and either right on it or where a tap
+   * would leave it in place (its empty line, past the end of its line). Such a touch is handled here from
+   * its start (see tapEnd), never by the phone.
+   */
+  function touchStartsOnCaret(view: EditorView, point: LongPressPoint) {
+    if (!mobileRef.current || viewRef.current !== view || stateOf(view).mode === "reading" || !latest.current.onCaretMenu) return false;
+    const main = view.state.selection.main;
+    if (!main.empty || !point.target || !view.contentDOM.contains(point.target)) return false;
+    if (point.target.closest("a, [data-note-target], .obsidian-wikilink, [contenteditable='false'], input, button, textarea, select")) return false;
+    // With the keyboard down and the page read-only there is nothing for the tap to do here.
+    if (!keyboardOpenRef.current && view.state.readOnly) return false;
+    const coords = view.coordsAtPos(main.head);
+    if (!coords || point.y < coords.top - CARET_TAP_SLOP_Y || point.y > coords.bottom + CARET_TAP_SLOP_Y) return false;
+    return tapHitsCaret(view, main.head, point) || caretAtPoint(view, point) === main.head;
+  }
+
   /** The caret before a touch came down: a tap right on it asks for the keyboard. */
   const caretAtPress = useRef<{ head: number; focused: boolean } | null>(null);
   /**
@@ -1065,7 +1082,7 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
     if (!keyboardOpenRef.current) return !view.state.readOnly && openMobileKeyboard(view.contentDOM);
     // With the keyboard already up, the tap is the app's menu at the caret (a second tap puts it away).
     // Taking the tap over keeps the phone's own Paste / Select bubble from opening on top of it.
-    if (!before.focused) return false;
+    if (!before.focused) view.focus();
     if (!caretMenuOpenAtPress.current) openCaretMenu(view);
     return true;
   }
@@ -1617,8 +1634,8 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
   }
 
   // The editor is created once per document; its handlers reach this render through these proxies.
-  const handlers = useRef({ commit, editorCommand, notifySelection, notifyPreviewSelection, clearDiagramSelection, enter, backspace, deleteForward, moveBlock, insertMediaFiles, setMode, invoke, placeAskButton, followAutoChange, openCaretMenu, longPress, tap, tapEnd, followCaret, updateLinkMenu, linkMenuKey, updateSlashMenu, slashMenuKey, openWikiLinkTarget });
-  handlers.current = { commit, editorCommand, notifySelection, notifyPreviewSelection, clearDiagramSelection, enter, backspace, deleteForward, moveBlock, insertMediaFiles, setMode, invoke, placeAskButton, followAutoChange, openCaretMenu, longPress, tap, tapEnd, followCaret, updateLinkMenu, linkMenuKey, updateSlashMenu, slashMenuKey, openWikiLinkTarget };
+  const handlers = useRef({ commit, editorCommand, notifySelection, notifyPreviewSelection, clearDiagramSelection, enter, backspace, deleteForward, moveBlock, insertMediaFiles, setMode, invoke, placeAskButton, followAutoChange, openCaretMenu, longPress, tap, tapEnd, touchStartsOnCaret, followCaret, updateLinkMenu, linkMenuKey, updateSlashMenu, slashMenuKey, openWikiLinkTarget });
+  handlers.current = { commit, editorCommand, notifySelection, notifyPreviewSelection, clearDiagramSelection, enter, backspace, deleteForward, moveBlock, insertMediaFiles, setMode, invoke, placeAskButton, followAutoChange, openCaretMenu, longPress, tap, tapEnd, touchStartsOnCaret, followCaret, updateLinkMenu, linkMenuKey, updateSlashMenu, slashMenuKey, openWikiLinkTarget };
   useEffect(() => {
     let frame = 0;
     const changed = () => { window.cancelAnimationFrame(frame); frame = window.requestAnimationFrame(() => handlers.current.notifyPreviewSelection()); };
@@ -1859,6 +1876,34 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
     window.addEventListener("visibilitychange", sendWhenHidden, true);
     window.addEventListener("freeze", sendNow, true);
     view.contentDOM.addEventListener("blur", sendNow);
+    // A touch that starts on the caret is the editor's own from the first moment: stopping the phone there is
+    // the only thing that keeps iOS from opening its Paste / Select / Select All bubble over the app's menu
+    // (stopping it when the finger lifts is too late). The phone then scrolls nothing for that touch either,
+    // so a finger that slides scrolls the page by hand.
+    let ownTouch: { y: number; scroller: HTMLElement | null; sliding: boolean } | null = null;
+    const ownTouchStart = (event: TouchEvent) => {
+      ownTouch = null;
+      if (event.touches.length !== 1 || !event.cancelable) return;
+      const touch = event.touches[0];
+      const target = event.target instanceof Element ? event.target : null;
+      if (!proxy.current.touchStartsOnCaret(view, { x: touch.clientX, y: touch.clientY, target })) return;
+      event.preventDefault();
+      ownTouch = { y: touch.clientY, scroller: scrollParentOf(view.dom), sliding: false };
+    };
+    const ownTouchMove = (event: TouchEvent) => {
+      const touch = event.touches[0];
+      if (!ownTouch || !touch) return;
+      const dy = touch.clientY - ownTouch.y;
+      if (!ownTouch.sliding && Math.abs(dy) < 10) return;
+      ownTouch.sliding = true;
+      if (ownTouch.scroller) ownTouch.scroller.scrollTop -= dy;
+      ownTouch.y = touch.clientY;
+    };
+    const ownTouchEnd = () => { ownTouch = null; };
+    view.contentDOM.addEventListener("touchstart", ownTouchStart, { passive: false });
+    view.contentDOM.addEventListener("touchmove", ownTouchMove, { passive: true });
+    view.contentDOM.addEventListener("touchend", ownTouchEnd, { passive: true });
+    view.contentDOM.addEventListener("touchcancel", ownTouchEnd, { passive: true });
     const stopLongPress = watchLongPress(pressArea, {
       enabled: (target) => {
         if (!mobileRef.current || !latest.current.onCaretMenu) return false;
@@ -1877,6 +1922,10 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
     return () => {
       stopCommands();
       stopLongPress();
+      view.contentDOM.removeEventListener("touchstart", ownTouchStart);
+      view.contentDOM.removeEventListener("touchmove", ownTouchMove);
+      view.contentDOM.removeEventListener("touchend", ownTouchEnd);
+      view.contentDOM.removeEventListener("touchcancel", ownTouchEnd);
       window.removeEventListener("pointerdown", notePress, true);
       window.removeEventListener("pointerdown", sendNow, true);
       window.removeEventListener("keydown", sendBeforeKey, true);
