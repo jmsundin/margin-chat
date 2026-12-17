@@ -378,12 +378,6 @@
 }
 .note-child-folded-text { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .note-child-count { flex: 0 0 auto; font-size: 11px; opacity: .8; }
-/* Under a question from the AI: where your answer goes, one level in (Thinks with you asks about it a level deeper). */
-:is(.document-margin, .note-sheet, .document-margin-notes) .note-child-reply {
-  display: block; margin: 0 0 2px 10px; padding: 2px 0 2px 8px; border: 0; background: none; font: inherit; font-size: 13.5px; line-height: 1.5;
-  color: var(--muted, rgba(128,128,128,.9)); opacity: .75; cursor: text; text-align: left; }
-:is(.document-margin, .note-sheet, .document-margin-notes) .note-child-reply:is(:hover, :focus-visible) { opacity: 1; color: var(--ink); }
-@media (pointer: coarse), (max-width: 700px) { :is(.document-margin, .note-sheet, .document-margin-notes) .note-child-reply { font-size: 16px; padding: 8px 0 8px 8px; } }
 /* A note inside a note is just its text: no frame, card, padding or blank line of its own, and a size one step
    below the note it sits in, so the note you opened stays the loudest thing in the margin. */
 .note-child > .margin-document-family > .margin-document-frame { width: 100% !important; border: 0; background: none; box-shadow: none; }
@@ -463,3 +457,9 @@
 .note-crumbs.is-open .note-crumb-sep { display: none; }
 .note-crumbs.is-open .note-crumb { text-align: left; }
 .note-crumbs.is-open .note-crumb-sep + .note-crumb::before { content: "› "; opacity: .5; }
+
+/* Under a question from the AI, the note's own empty last line stays in view as the place to answer, even while
+   you're writing elsewhere: tap it and type, Return asks one level deeper. */
+.live-document-host .cm-content > .cm-line.cm-lp-placeholder.is-awaiting-answer { display: block !important; }
+.live-document-host .cm-content > .cm-line.is-awaiting-answer::before { content: "Your answer…"; position: absolute; color: var(--muted); opacity: .7; pointer-events: none; }
+@media (pointer: coarse), (max-width: 700px) { .live-document-host .cm-content > .cm-line.is-awaiting-answer { min-height: 40px; padding-block: 6px; } }
