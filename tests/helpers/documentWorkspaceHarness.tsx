@@ -818,7 +818,8 @@ try {
       const minimum = Number(resizeHandle(id, edge).getAttribute("aria-valuemin"));
       const maximum = Number(resizeHandle(id, edge).getAttribute("aria-valuemax"));
       assert.equal(minimum, 320);
-      assert.equal(maximum, 980, "The document maximum is not constrained by a neighbor's current width.");
+      // The 1200 px canvas less its 48 px inset: the window, not a fixed reading width, limits a document.
+      assert.equal(maximum, 1152, "The document maximum is not constrained by a neighbor's current width.");
       const beforeMinimum = documentWidths();
       await resizeKey(id, edge, "Home");
       assertOnlyPaneWidth(beforeMinimum, id, minimum);

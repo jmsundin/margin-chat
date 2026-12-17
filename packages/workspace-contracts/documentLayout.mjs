@@ -1,3 +1,12 @@
+/** Narrowest a document's text column may be. */
+export const DOCUMENT_MIN_WIDTH_PX = 320;
+/**
+ * Widest a saved document width may be. The window, not this number, is what really limits a document: a page
+ * may grow to the room its canvas has, so a single document on a large screen can be dragged wider than a
+ * reading column. This only keeps a corrupt or absurd saved width out of the layout.
+ */
+export const DOCUMENT_MAX_WIDTH_PX = 3840;
+
 /** Optional display preferences must never prevent recovery of document content. */
 export function normalizeDocumentLayout(input, rootId, conversations) {
   if (!input || typeof input !== "object" || Array.isArray(input)
@@ -21,7 +30,7 @@ export function normalizeDocumentLayout(input, rootId, conversations) {
   const widthsById = input.widthsById && typeof input.widthsById === "object" && !Array.isArray(input.widthsById)
     ? Object.fromEntries(Object.entries(input.widthsById)
       .filter(([id, width]) => belongsToFamily(id) && typeof width === "number" && Number.isFinite(width))
-      .map(([id, width]) => [id, Math.max(320, Math.min(980, width))]))
+      .map(([id, width]) => [id, Math.max(DOCUMENT_MIN_WIDTH_PX, Math.min(DOCUMENT_MAX_WIDTH_PX, width))]))
     : {};
   return {
     order: normalizeIds(input.order),

@@ -150,7 +150,7 @@ import { useVaultPassageIndex } from "./lib/useVaultPassageIndex";
 import { applyJevCategories, withJevConsent } from "./lib/jevAssistance";
 import { applyJevGroupSuggestions } from "./lib/jevGrouping";
 import { getThreadCategoryLabel } from "./lib/threadCategories";
-import { getDocumentBlockAuthorship, normalizeAIExecution, normalizeAIInstruction, normalizeAISettings, normalizeDocumentDock, type DocumentDockNode } from "@margin-chat/workspace-contracts";
+import { DOCUMENT_MAX_WIDTH_PX, getDocumentBlockAuthorship, normalizeAIExecution, normalizeAIInstruction, normalizeAISettings, normalizeDocumentDock, type DocumentDockNode } from "@margin-chat/workspace-contracts";
 import { prepareAIContext } from "./lib/aiContext";
 import ConnectorOverlay from "./components/ConnectorOverlay";
 import { buildConnectorOcclusions, buildDocumentConnector, findPassageAnchor, findSideDocumentOrigin, intersectConnectorRects, type ConnectorRect, type DocumentConnectorEndpoint } from "./lib/documentConnectors";
@@ -384,7 +384,11 @@ const DIAGRAM_PROMPT_PLACEHOLDER = "Describe the change, e.g. add a step afterâ€
 const TOOLTIP_VIEWPORT_MARGIN = 16;
 const CHAT_PANEL_DEFAULT_WIDTH_PX = 760;
 const CHAT_PANEL_KEYBOARD_STEP_PX = 24;
-const CHAT_PANEL_MAX_WIDTH_PX = 980;
+/**
+ * A saved width's upper bound only. On screen a document may grow to the room its canvas has (less a small
+ * inset), so one page on a big screen can be dragged as wide as the window allows.
+ */
+const CHAT_PANEL_MAX_WIDTH_PX = DOCUMENT_MAX_WIDTH_PX;
 const CHAT_PANEL_MIN_WIDTH_PX = 320;
 /** A document and its open side document may each narrow this far so both fit on screen. */
 const PAIRED_PANEL_MIN_WIDTH_PX = 280;
