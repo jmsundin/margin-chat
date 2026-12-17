@@ -154,3 +154,26 @@ describe("a quick tap reports itself when asked, for the menu at the caret", () 
     stop();
   });
 });
+
+describe("a tap the editor takes over while the finger lifts", () => {
+  test("onTapEnd runs in the touch itself and, when it takes the tap, onTap doesn't", async () => {
+    document.body.innerHTML = `<div id="editor"><p id="text">Some words</p></div>`;
+    const editor = document.getElementById("editor") as HTMLElement;
+    const ends: Array<{ x: number; y: number }> = [];
+    const taps: Array<{ x: number; y: number }> = [];
+    let take = true;
+    const stop = watchLongPress(editor, { onLongPress: () => {}, onTap: ({ x, y }) => taps.push({ x, y }), onTapEnd: ({ x, y }) => { ends.push({ x, y }); return take; } });
+    const text = document.getElementById("text")!;
+    touch(text, "touchstart", [[10, 20]]);
+    touch(text, "touchend", []);
+    expect(ends).toEqual([{ x: 10, y: 20 }]); // straight away, not after the settle
+    await wait(LONG_PRESS_SETTLE_MS + 20);
+    expect(taps).toEqual([]);
+    take = false;
+    touch(text, "touchstart", [[30, 40]]);
+    touch(text, "touchend", []);
+    await wait(LONG_PRESS_SETTLE_MS + 20);
+    expect(taps).toEqual([{ x: 30, y: 40 }]);
+    stop();
+  });
+});

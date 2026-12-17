@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal, flushSync } from "react-dom";
-import { editorActionsOf, runEditorCommand, type EditorAction, type EditorCommand } from "../lib/editorCommands";
+import { editorActionsOf, insertCommand, runEditorCommand, type CaretMove, type EditorAction, type EditorCommand } from "../lib/editorCommands";
 import { MicIcon } from "./DictationButton";
 import { CODE_KEYS_ATTRIBUTE, codeKeyRows, sendCodeKey, type CodeKey } from "../lib/codeKeys";
 import { setMobileDockSlot } from "../lib/mobileDock";
@@ -10,6 +10,17 @@ import "./MobileKeyboard.css";
 const mobileQueries = ["(max-width: 700px)", "(pointer: coarse)"];
 const MobileKeyboardContext = createContext({ mobile: false, inputMode: "text" as "none" | "text", registerComposer: () => () => {}, overlayOpen: false });
 export const useMobileKeyboard = () => useContext(MobileKeyboardContext);
+
+const OPEN_KEYBOARD_EVENT = "margin-open-keyboard";
+
+/**
+ * Brings the phone's keyboard up for a field, as the keyboard button does, keeping its caret. Call it
+ * inside the touch that asks for it (iOS opens its keyboard only then). Returns whether a keyboard
+ * provider took the request.
+ */
+export function openMobileKeyboard(field: HTMLElement) {
+  return !field.dispatchEvent(new CustomEvent(OPEN_KEYBOARD_EVENT, { bubbles: true, cancelable: true }));
+}
 
 /**
  * Fields inside are for typing, not reading: a tap brings the software keyboard straight up,
@@ -95,6 +106,26 @@ export function MobileKeyboardProvider({ children }: { children: ReactNode }) {
     }
   }, [enabled, viewport.height, viewport.width]);
 
+  // A tap on the caret asks for the keyboard (openMobileKeyboard): the same as the keyboard button, in the same touch.
+  const toggleRef = useRef<() => void>(() => {});
+  const enabledRef = useRef(enabled);
+  enabledRef.current = enabled;
+  useEffect(() => {
+    if (!mobile) return;
+    const open = (event: Event) => {
+      const field = event.target instanceof HTMLElement ? event.target.closest<HTMLElement>("[data-mobile-keyboard]") : null;
+      if (!field) return;
+      event.preventDefault();
+      if (enabledRef.current) return;
+      target.current = field;
+      setHasTarget(true);
+      toggleRef.current();
+    };
+    document.addEventListener(OPEN_KEYBOARD_EVENT, open);
+    return () => document.removeEventListener(OPEN_KEYBOARD_EVENT, open);
+  }, [mobile]);
+
+  toggleRef.current = toggle;
   function toggle() {
     const field = target.current;
     if (!field?.isConnected) { setHasTarget(false); return; }
@@ -187,10 +218,13 @@ export function MobileKeyboardProvider({ children }: { children: ReactNode }) {
     </div>, document.body)}
     {barShown && createPortal(<div className="mobile-keyboard-bar" role="toolbar" aria-label="Writing tools" data-mobile-keyboard-bar
       style={{ top: viewport.top + viewport.height - KEYBOARD_BAR_HEIGHT, left: viewport.left, width: viewport.width, height: KEYBOARD_BAR_HEIGHT }}>
-      {keyboardBarButtons.map((button) => <KeyboardBarButton key={button.command} {...button} onRun={runCommand} />)}
+      {/* The writing keys: [[, the Markdown marks a phone keyboard buries, the date and indents, in a row that scrolls sideways. */}
+      <div className="mobile-keyboard-bar-keys">
+        {keyboardBarButtons.map((button) => <KeyboardBarButton key={button.command} {...button} onRun={runCommand} />)}
+      </div>
+      <CursorPad onMove={runCommand} />
       {/* Ask AI, the caret's ⋯ menu and voice typing, for editors that answer them: these used to be
           a row of chips inside the page under the caret's paragraph. */}
-      {barActions.length ? <span className="mobile-keyboard-bar-spacer" /> : null}
       {keyboardBarActions.filter((button) => barActions.includes(button.command)).map((button) => <KeyboardBarButton key={button.command} {...button} onRun={runCommand} />)}
     </div>, document.body)}
     {codeRows && createPortal(<div className="code-key-bar" role="toolbar" aria-label="Programming keys" data-code-key-bar
@@ -208,8 +242,31 @@ export function MobileKeyboardProvider({ children }: { children: ReactNode }) {
 
 const KEYBOARD_BAR_HEIGHT = 44;
 const iconProps = { width: 22, height: 22, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.7, strokeLinecap: "round" as const, strokeLinejoin: "round" as const, "aria-hidden": true };
+/** Markdown's marks, most used first: headings, bold/italic, lists, quotes, code, links, tasks, tables. */
+const markdownKeys: { text: string; label: string; shown?: string }[] = [
+  { text: "#", label: "Type # (heading)" },
+  { text: "*", label: "Type * (emphasis), or wrap the selection" },
+  { text: "**", label: "Type ** (bold), or wrap the selection" },
+  { text: "_", label: "Type _ (italic), or wrap the selection" },
+  { text: "- ", label: "Type - (list item)", shown: "-" },
+  { text: "- [ ] ", label: "Type - [ ] (task)", shown: "☐" },
+  { text: "> ", label: "Type > (quote)", shown: ">" },
+  { text: "`", label: "Type ` (code), or wrap the selection" },
+  { text: "```", label: "Type ``` (code block)" },
+  { text: "[", label: "Type [" },
+  { text: "]", label: "Type ]" },
+  { text: "(", label: "Type (" },
+  { text: ")", label: "Type )" },
+  { text: "!", label: "Type ! (image)" },
+  { text: "~~", label: "Type ~~ (strikethrough), or wrap the selection" },
+  { text: "==", label: "Type == (highlight), or wrap the selection" },
+  { text: "|", label: "Type | (table)" },
+  { text: "$", label: "Type $ (math)" },
+];
 const keyboardBarButtons: { command: EditorCommand; label: string; icon: ReactNode }[] = [
   { command: "wiki-link", label: "Insert [[ link", icon: <span className="mobile-keyboard-bar-text" aria-hidden="true">[[</span> },
+  ...markdownKeys.map(({ text, label, shown }) => ({ command: insertCommand(text), label,
+    icon: <span className="mobile-keyboard-bar-text is-mark" aria-hidden="true">{shown ?? text}</span> })),
   { command: "date-time", label: "Insert date and time (Ctrl+D)", icon: <svg {...iconProps}><rect x="3" y="5" width="18" height="16" rx="2.5" /><path d="M3 10h18M8 3v4M16 3v4M8 14h2m4 0h2M8 17.5h2" /></svg> },
   { command: "outdent", label: "Outdent (Shift+Tab)", icon: <svg {...iconProps}><path d="M11 6h10M11 12h10M11 18h10M7 9l-3 3 3 3" /></svg> },
   { command: "indent", label: "Indent (Tab)", icon: <svg {...iconProps}><path d="M11 6h10M11 12h10M11 18h10M4 9l3 3-3 3" /></svg> },
@@ -245,13 +302,61 @@ function CodeKeyButton({ className, label, onPress, children }: { className: str
   </button>;
 }
 
-/** Acts on touch end without taking focus, so the caret and keyboard stay where they are. */
+/** Steps of a finger's drag on the cursor pad: this far sideways moves the caret one letter, this far up or down one line. */
+const PAD_STEP_X = 12;
+const PAD_STEP_Y = 26;
+
+/**
+ * The cursor pad: press and drag to move the caret, like holding the space bar on an iPhone keyboard
+ * (which the phone keeps to itself in some places). Sideways moves by letters, up and down by lines.
+ */
+function CursorPad({ onMove }: { onMove: (command: CaretMove) => void }) {
+  const drag = useRef<{ x: number; y: number; id: number } | null>(null);
+  const [active, setActive] = useState(false);
+  const end = () => { drag.current = null; setActive(false); };
+  return <button type="button" className={`mobile-keyboard-bar-button mobile-cursor-pad${active ? " is-active" : ""}`}
+    aria-label="Move the cursor: press and drag" title="Press and drag to move the cursor"
+    onMouseDown={(event) => event.preventDefault()}
+    onPointerDown={(event) => {
+      event.preventDefault();
+      drag.current = { x: event.clientX, y: event.clientY, id: event.pointerId };
+      setActive(true);
+      try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* the pointer already left */ }
+    }}
+    onPointerMove={(event) => {
+      const from = drag.current;
+      if (!from || from.id !== event.pointerId) return;
+      let dx = event.clientX - from.x, dy = event.clientY - from.y;
+      while (Math.abs(dx) >= PAD_STEP_X) { onMove(dx > 0 ? "caret-right" : "caret-left"); from.x += Math.sign(dx) * PAD_STEP_X; dx = event.clientX - from.x; }
+      while (Math.abs(dy) >= PAD_STEP_Y) { onMove(dy > 0 ? "caret-down" : "caret-up"); from.y += Math.sign(dy) * PAD_STEP_Y; dy = event.clientY - from.y; }
+    }}
+    onPointerUp={end} onPointerCancel={end} onLostPointerCapture={end}
+    onTouchStart={(event) => { if (event.cancelable) event.preventDefault(); }}
+    onTouchMove={(event) => { if (event.cancelable) event.preventDefault(); }}
+    onClick={(event) => event.preventDefault()}>
+    <svg {...iconProps}><path d="M4 12h16M7 9l-3 3 3 3M17 9l3 3-3 3M12 4v16M9 7l3-3 3 3M9 17l3 3 3-3" /></svg>
+  </button>;
+}
+
+/**
+ * Acts on touch end without taking focus, so the caret and keyboard stay where they are. A finger
+ * that slid is scrolling the row of keys, not pressing one.
+ */
 function KeyboardBarButton({ command, label, icon, className, onRun }: { command: EditorCommand; label: string; icon: ReactNode; className?: string; onRun: (command: EditorCommand) => void }) {
   const lastTouch = useRef(-Infinity);
+  const start = useRef<{ x: number; y: number } | null>(null);
   return <button type="button" className={`mobile-keyboard-bar-button${className ? ` ${className}` : ""}`} aria-label={label} title={label}
     onPointerDown={(event) => event.preventDefault()}
     onMouseDown={(event) => event.preventDefault()}
-    onTouchEnd={(event) => { event.preventDefault(); lastTouch.current = event.timeStamp; onRun(command); }}
+    onTouchStart={(event) => { const touch = event.touches[0]; start.current = event.touches.length === 1 ? { x: touch.clientX, y: touch.clientY } : null; }}
+    onTouchCancel={() => { start.current = null; }}
+    onTouchEnd={(event) => {
+      const from = start.current, touch = event.changedTouches[0];
+      start.current = null;
+      if (event.cancelable) event.preventDefault();
+      lastTouch.current = event.timeStamp;
+      if (!from || !touch || Math.hypot(touch.clientX - from.x, touch.clientY - from.y) <= 10) onRun(command);
+    }}
     onClick={(event) => { if (event.detail !== 0 && event.timeStamp - lastTouch.current < 800) return; onRun(command); }}>
     {icon}
   </button>;

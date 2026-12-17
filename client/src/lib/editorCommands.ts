@@ -4,7 +4,22 @@ import { formatDocumentDateTime } from "./documentDateTime";
  * Actions the phone keyboard bar sends to whichever editor holds the caret. Ask AI, the caret's
  * ⋯ menu and voice typing are offered only when the field lists them in EDITOR_ACTIONS_ATTRIBUTE.
  */
-export type EditorCommand = "wiki-link" | "date-time" | "indent" | "outdent" | EditorAction;
+export type EditorCommand = "wiki-link" | "date-time" | "indent" | "outdent" | CaretMove | InsertCommand | EditorAction;
+/** One step of the writing bar's cursor pad. */
+export type CaretMove = "caret-left" | "caret-right" | "caret-up" | "caret-down";
+/** A Markdown key on the writing bar: types its text (and wraps a selection in the paired marks). */
+export type InsertCommand = `insert:${string}`;
+
+export function insertCommand(text: string): InsertCommand { return `insert:${text}`; }
+/** The text an insert command types, or null for any other command. */
+export function insertedText(command: EditorCommand): string | null {
+  return command.startsWith("insert:") ? command.slice("insert:".length) : null;
+}
+export function isCaretMove(command: EditorCommand): command is CaretMove {
+  return command === "caret-left" || command === "caret-right" || command === "caret-up" || command === "caret-down";
+}
+/** Marks that wrap a selection rather than replace it, as **bold**, _italic_, `code`, ~~strike~~ and ==highlight==. */
+export const WRAPPING_MARKS = new Set(["*", "**", "_", "`", "~~", "=="]);
 export type EditorAction = "ask-ai" | "caret-menu" | "dictate";
 
 /** Space-separated EditorActions a field answers, e.g. `data-editor-actions="ask-ai dictate"`. */
@@ -33,6 +48,23 @@ export function runEditorCommand(field: HTMLElement, command: EditorCommand) {
   if (!field.dispatchEvent(event)) return true;
   if (!(field instanceof HTMLTextAreaElement || field instanceof HTMLInputElement) || field.readOnly || field.disabled) return false;
   if (command === "ask-ai" || command === "caret-menu" || command === "dictate") return false;
+  const text = insertedText(command);
+  if (text != null) {
+    const start = field.selectionStart ?? 0, end = field.selectionEnd ?? start;
+    if (start !== end && WRAPPING_MARKS.has(text)) {
+      const selected = field.value.slice(start, end);
+      insertIntoField(field, text + selected + text);
+      field.setSelectionRange(start + text.length, end + text.length);
+      return true;
+    }
+    return insertIntoField(field, text);
+  }
+  if (isCaretMove(command)) {
+    if (command === "caret-up" || command === "caret-down") return false;
+    const at = Math.max(0, Math.min(field.value.length, (field.selectionStart ?? 0) + (command === "caret-left" ? -1 : 1)));
+    field.setSelectionRange(at, at);
+    return true;
+  }
   if (command === "wiki-link") return insertIntoField(field, "[[");
   if (command === "date-time") return insertIntoField(field, formatDocumentDateTime());
   if (!(field instanceof HTMLTextAreaElement)) return false;

@@ -18,13 +18,19 @@ type Options = {
   onLongPress: (point: LongPressPoint) => void;
   /** A quick tap that didn't move, once the phone has placed its caret for it. */
   onTap?: (point: LongPressPoint) => void;
+  /**
+   * The same quick tap, asked while the finger lifts, inside the touch itself (which iOS needs to
+   * open its keyboard). Return true to take the tap over: the phone's own handling is stopped and
+   * onTap isn't called.
+   */
+  onTapEnd?: (point: LongPressPoint, event: TouchEvent) => boolean;
   /** Checked when the press starts, with what the finger is on; false leaves the press to the phone. */
   enabled?: (target: Element | null) => boolean;
   delay?: number;
   settle?: number;
 };
 
-export function watchLongPress(element: HTMLElement, { onLongPress, onTap, enabled = () => true, delay = LONG_PRESS_MS, settle = LONG_PRESS_SETTLE_MS }: Options): () => void {
+export function watchLongPress(element: HTMLElement, { onLongPress, onTap, onTapEnd, enabled = () => true, delay = LONG_PRESS_MS, settle = LONG_PRESS_SETTLE_MS }: Options): () => void {
   let press: { x: number; y: number; target: Element | null; held: boolean } | null = null;
   let holdTimer = 0;
   let settleTimer = 0;
@@ -51,15 +57,20 @@ export function watchLongPress(element: HTMLElement, { onLongPress, onTap, enabl
     cancel();
     if (!done || event.touches.length) return;
     const tapped = !done.held && event.type === "touchend";
+    const point = { x: done.x, y: done.y, target: done.target };
+    if (tapped && onTapEnd?.(point, event)) {
+      if (event.cancelable) event.preventDefault();
+      return;
+    }
     if (!done.held && !(tapped && onTap)) return;
     window.clearTimeout(settleTimer);
-    const point = { x: done.x, y: done.y, target: done.target };
     settleTimer = window.setTimeout(() => (tapped ? onTap?.(point) : onLongPress(point)), settle);
   };
 
   element.addEventListener("touchstart", onTouchStart, { passive: true });
   element.addEventListener("touchmove", onTouchMove, { passive: true });
-  element.addEventListener("touchend", onTouchEnd, { passive: true });
+  // Not passive: a tap taken over by onTapEnd stops the phone moving the caret or showing its own menu.
+  element.addEventListener("touchend", onTouchEnd, { passive: !onTapEnd });
   element.addEventListener("touchcancel", onTouchEnd, { passive: true });
   return () => {
     cancel();

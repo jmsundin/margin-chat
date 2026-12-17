@@ -4,6 +4,7 @@ import { copySelection, cutSelection, isIOS, pasteIntoSelection, selectAllAround
 import { useVisualViewport } from "../lib/useVisualViewport";
 import { SelectionIcon, type SelectionIconName } from "./SelectionToolbar";
 import { PASTE_BLOCKED_HINT } from "./CaretActions";
+import { typingAreaBottom } from "../lib/typingArea";
 import "./MobileSelectionActions.css";
 
 type SelectionRect = { top: number; left: number; width: number; height: number };
@@ -112,7 +113,8 @@ export function MobileSelectionActions({ rect, formRef, onExplain, onRewrite, on
   const maximumLeft = viewport.left + viewport.width - margin - width;
   const left = Math.max(minimumLeft, Math.min(selectionRect.left + selectionRect.width / 2 - width / 2, maximumLeft));
   const minimumTop = viewport.top + margin;
-  const maximumTop = Math.max(minimumTop, viewport.top + viewport.height - margin - height);
+  // Never over the writing bar or programming keys riding on the keyboard.
+  const maximumTop = Math.max(minimumTop, Math.min(viewport.top + viewport.height, typingAreaBottom()) - margin - height);
   const below = selectionRect.top + selectionRect.height + gap;
   const above = selectionRect.top - gap - height;
   const hasRoomBelow = below <= maximumTop;

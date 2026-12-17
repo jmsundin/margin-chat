@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { getSelectionTooltipLayout } from "../lib/selectionTooltip";
+import { typingAreaBottom } from "../lib/typingArea";
 import { useVisualViewport } from "../lib/useVisualViewport";
 import type { DocumentCaretMenu } from "./DocumentPanel";
 import { SelectionIcon, SelectionToolbarRow, type SelectionIconName } from "./SelectionToolbar";
@@ -116,7 +117,8 @@ export function CaretActions({ menu, mobile, onNote, onSideDocument, onLink, onF
   let width = Math.min(380, Math.max(0, viewport.width - VIEWPORT_MARGIN * 2));
   const height = size.height || 64;
   const below = menu.rect.top + menu.rect.height + 16;
-  const maximumTop = viewport.top + viewport.height - VIEWPORT_MARGIN - height;
+  // The writing bar and programming keys ride on the keyboard; the menu stays above them, never over them.
+  const maximumTop = Math.min(viewport.top + viewport.height, typingAreaBottom()) - VIEWPORT_MARGIN - height;
   const top = Math.max(viewport.top + VIEWPORT_MARGIN, below <= maximumTop ? below : menu.rect.top - 16 - height);
   const minimumLeft = viewport.left + VIEWPORT_MARGIN;
   let left = viewport.left + Math.max(VIEWPORT_MARGIN, Math.min(menu.rect.left - width / 2, viewport.width - VIEWPORT_MARGIN - width));
