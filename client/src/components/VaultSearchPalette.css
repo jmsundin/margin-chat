@@ -66,6 +66,12 @@
   .vault-search { border-radius: 0; height: 100dvh; max-height: none; }
   .vault-search-list { border-right: 0; flex: 1; }
   .vault-search-preview, .vault-search-keys { display: none; }
+  /* One row of buttons, sliding sideways, so the results keep their room above a phone keyboard.
+     The counts already head each section, so the status line steps aside. */
+  .vault-search-footer { flex-wrap: nowrap; gap: 6px; overflow-x: auto; padding: 6px 12px; scrollbar-width: none; }
+  .vault-search-footer::-webkit-scrollbar { display: none; }
+  .vault-search-footer > span:first-child { display: none; }
+  .vault-search-footer .vault-search-explore { flex: none; white-space: nowrap; }
 }
 .vault-search-answer-title > span { color: var(--accent); }
 .vault-search-create-title > span { color: var(--accent); font-weight: 600; }
