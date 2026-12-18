@@ -1,3 +1,5 @@
+import { PageDots } from "./components/PageDots";
+import { markSideDocPeekSeen, nearestPageIndex, sideDocPeekDirection, sideDocPeekSeen } from "./lib/pageDots";
 import { useVisualViewport } from "./lib/useVisualViewport";
 import { getGraphPinchZoomFactor } from "./lib/graphInteractions";
 import { pinchOutStep, ZOOM_THROUGH_IDLE_MS } from "./lib/zoomThrough";
@@ -2862,6 +2864,69 @@ function WorkspaceAppContent({
     observer.observe(canvas);
     return () => observer.disconnect();
   }, [mainViewMode, vault.ready]);
+
+  // Phone: which document of the sideways row is in view, for the dots under the title.
+  const scrollingDocumentKey = scrollingDocuments.map((document) => document.id).join("|");
+  const [phonePage, setPhonePage] = useState({ index: 0, count: 0 });
+  const peekingRef = useRef(false);
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas || mainViewMode !== "chat" || !isMobileViewport) { setPhonePage({ index: 0, count: 0 }); return; }
+    let frame = 0;
+    let settle = 0;
+    const pages = () => Array.from(canvas.querySelectorAll<HTMLElement>(":scope > [data-document-id]"));
+    const measure = () => {
+      frame = 0;
+      const slots = pages();
+      const origin = canvas.getBoundingClientRect().left - canvas.scrollLeft;
+      const index = nearestPageIndex(slots.map((slot) => {
+        const rect = slot.getBoundingClientRect();
+        return { left: rect.left - origin, width: rect.width };
+      }), canvas.scrollLeft, canvas.clientWidth);
+      setPhonePage((current) => current.index === index && current.count === slots.length ? current : { index, count: slots.length });
+      return slots[index]?.dataset.documentId;
+    };
+    const onScroll = () => {
+      if (!frame) frame = requestAnimationFrame(() => { measure(); });
+      window.clearTimeout(settle);
+      // Once a slide comes to rest on another document, it becomes the focused one, so the title follows.
+      settle = window.setTimeout(() => {
+        if (peekingRef.current) return;
+        const id = measure();
+        if (id && id !== currentStateRef.current.activeConversationId && state.conversations[id]) handleFocusVisibleDocument(id);
+      }, 180);
+    };
+    measure();
+    canvas.addEventListener("scroll", onScroll, { passive: true });
+    return () => { canvas.removeEventListener("scroll", onScroll); cancelAnimationFrame(frame); window.clearTimeout(settle); };
+  }, [mainViewMode, isMobileViewport, vault.ready, scrollingDocumentKey, canvasWidth]);
+
+  // The first time a phone shows a document with side documents, the next one peeks in from the edge once.
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas || !isMobileViewport || mainViewMode !== "chat" || phonePage.count < 2 || sideDocPeekSeen()) return;
+    const direction = sideDocPeekDirection(phonePage.count, phonePage.index);
+    if (!direction) return;
+    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) { markSideDocPeekSeen(); return; }
+    // Wait for the row to settle on the opened document, then slide the pages over and back with a CSS animation.
+    const peekClass = direction > 0 ? "is-peeking-next" : "is-peeking-previous";
+    let done = 0;
+    const stop = () => {
+      window.clearTimeout(done);
+      peekingRef.current = false;
+      canvas.classList.remove(peekClass);
+      canvas.removeEventListener("touchstart", stop);
+    };
+    const delay = window.setTimeout(() => {
+      markSideDocPeekSeen();
+      peekingRef.current = true;
+      canvas.style.setProperty("--peek-distance", `${Math.round(Math.min(84, canvas.clientWidth * 0.22))}px`);
+      canvas.classList.add(peekClass);
+      canvas.addEventListener("touchstart", stop, { passive: true, once: true });
+      done = window.setTimeout(stop, 1400);
+    }, 900);
+    return () => { window.clearTimeout(delay); stop(); };
+  }, [isMobileViewport, mainViewMode, phonePage.count > 1]);
 
   useEffect(() => {
     if (mainViewMode !== "chat" || !vault.ready || panelResizeStateRef.current || isResizingSidebar) return;
@@ -8875,6 +8940,7 @@ function WorkspaceAppContent({
                           {activeSpace.name}{showSpaceStart ? "" : visitorRootIds.includes(activeRootId) ? " · visiting" : ""}
                         </span> : null}
                         <span className="document-header-title-label">{showSpaceStart ? "Choose documents" : headerConversation.title || "Untitled document"}</span>
+                        {showSpaceStart ? null : <PageDots count={phonePage.count} index={phonePage.index} />}
                       </span>
                       <svg className="document-header-chevron" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M6 9l6 6 6-6" /></svg>
                     </button> : renderSessionTabs()}
