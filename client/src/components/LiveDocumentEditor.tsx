@@ -71,6 +71,9 @@ const linkMenuMeasure = {};
 /** How far from the drawn caret a fingertip still counts as tapping on it. */
 const CARET_TAP_SLOP_X = 32;
 const CARET_TAP_SLOP_Y = 10;
+/** Taps this close together in time and place count as a double (or triple) tap. */
+const MULTI_TAP_MS = 350;
+const MULTI_TAP_SLOP = 24;
 /** A caret closer than this to the keyboard's edge counts as out of view. */
 const CARET_FOLLOW_EDGE = 8;
 const followCaretMeasure = {};
@@ -1003,9 +1006,46 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
     return Math.max(line.from, Math.min(position, line.to));
   }
 
+  /**
+   * The word drawn under the finger, or null when the finger is on blank space (an empty line, past
+   * the end of a line, the page below the text).
+   */
+  function wordAtPoint(view: EditorView, point: LongPressPoint) {
+    const at = caretAtPoint(view, point);
+    if (at == null) return null;
+    const line = view.state.doc.lineAt(at);
+    const word = view.state.wordAt(at) ?? (at > line.from ? view.state.wordAt(at - 1) : null);
+    if (!word || word.from < line.from || word.to > line.to) return null;
+    const start = view.coordsAtPos(word.from, 1), end = view.coordsAtPos(word.to, -1);
+    if (!start || !end) return null;
+    // A finger is wide: a little either side of the word still counts as on it.
+    const slop = 8;
+    const sameRow = start.top === end.top;
+    if (sameRow && (point.x < start.left - slop || point.x > end.right + slop)) return null;
+    if (point.y < Math.min(start.top, end.top) - slop || point.y > Math.max(start.bottom, end.bottom) + slop) return null;
+    return word;
+  }
+
+  /** Selects a range the way a finger asked for it (a hold or a double tap), with the selection bar to act on it. */
+  function selectForFinger(view: EditorView, from: number, to: number) {
+    if (!view.hasFocus) view.focus();
+    view.dispatch({ selection: EditorSelection.range(from, to), userEvent: "select.pointer" });
+    notifySelection(view);
+  }
+
+  /**
+   * Press and hold on a word selects that word, as everywhere else on a phone, so the handles can be
+   * dragged right away and the selection bar (Note, Link, Ask AI…) is up. A hold on blank space opens
+   * the caret menu there, Paste first. Text selected before the hold keeps its selection bar.
+   */
   function longPress(view: EditorView, point: LongPressPoint, selectedBefore: boolean) {
     if (viewRef.current !== view || stateOf(view).mode === "reading") return;
     if (selectedBefore && !view.state.selection.main.empty) return;
+    tapMenuAt.current = null;
+    // The phone selected the word itself (it does unless the touch started on the caret): keep it.
+    if (!view.state.selection.main.empty) { notifySelection(view); return; }
+    const word = wordAtPoint(view, point);
+    if (word) { selectForFinger(view, word.from, word.to); return; }
     const head = caretAtPoint(view, point) ?? view.state.selection.main.head;
     view.dispatch({ selection: EditorSelection.cursor(head) });
     // The phone's own word selection can outlive the editor's; clear it so the menu isn't swapped for the selection bar.
@@ -1037,6 +1077,35 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
     tapMenuAt.current = null;
     if (again) return;
     tapMenuAt.current = openCaretMenu(view) ? main.head : null;
+  }
+  /**
+   * Double tap selects the word under the finger, triple tap its paragraph, as in the phone's own
+   * text fields. The app takes these over because the first tap already put the caret (and its
+   * menu) there, so the phone would count the second as a tap on the caret.
+   */
+  const lastTap = useRef<{ x: number; y: number; at: number; count: number } | null>(null);
+  function multiTap(view: EditorView, point: LongPressPoint) {
+    const now = Date.now();
+    const last = lastTap.current;
+    const count = last && now - last.at <= MULTI_TAP_MS && Math.hypot(point.x - last.x, point.y - last.y) <= MULTI_TAP_SLOP ? last.count + 1 : 1;
+    lastTap.current = { x: point.x, y: point.y, at: now, count };
+    if (count < 2 || !point.target || !view.contentDOM.contains(point.target)) return false;
+    if (point.target.closest("a, [data-note-target], .obsidian-wikilink, [contenteditable='false']")) return false;
+    const live = stateOf(view);
+    if (count === 2) {
+      const word = wordAtPoint(view, point);
+      if (!word) return false;
+      tapMenuAt.current = null;
+      selectForFinger(view, word.from, word.to);
+      return true;
+    }
+    const at = caretAtPoint(view, point);
+    const block = at == null ? undefined : live.layout[blockIndexAt(live.layout, at)];
+    if (!block) return false;
+    tapMenuAt.current = null;
+    lastTap.current = null;
+    selectForFinger(view, block.from, visibleEnd(textOf(view.state.doc), block));
+    return true;
   }
   /** Whether a tap landed on the caret drawn at `head` (a finger is wide, so a little either side counts). */
   function tapHitsCaret(view: EditorView, head: number, point: { x: number; y: number }) {
@@ -1072,6 +1141,7 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
     const before = caretAtPress.current;
     caretAtPress.current = null;
     if (viewRef.current !== view || !before || stateOf(view).mode === "reading") return false;
+    if (multiTap(view, point)) return true;
     const main = view.state.selection.main;
     if (!main.empty || main.head !== before.head || !point.target || !view.contentDOM.contains(point.target)) return false;
     if (point.target.closest("a, [data-note-target], .obsidian-wikilink, [contenteditable='false']")) return false;
@@ -1093,6 +1163,8 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
    */
   function followCaret(update: ViewUpdate) {
     if (!keyboardOpenRef.current || !update.view.hasFocus) return;
+    // A selection being stretched by its handles is the phone's to scroll; following it here fought the drag.
+    if (!update.state.selection.main.empty) return;
     if (!update.docChanged && !(update.selectionSet && update.state.selection.main.head !== update.startState.selection.main.head)) return;
     update.view.requestMeasure({ key: followCaretMeasure, read: (view) => caretFollowTarget(view), write: (target) => {
       if (target) glideTo(target.scroller, target.top);

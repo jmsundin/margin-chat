@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useState, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { copySelection, cutSelection, isIOS, pasteIntoSelection, selectAllAround, selectionEditingHost } from "../lib/selectionMenu";
 import { useVisualViewport } from "../lib/useVisualViewport";
@@ -53,6 +53,7 @@ export function MobileSelectionActions({ rect, formRef, onExplain, onRewrite, on
   const [copied, setCopied] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [pasteBlocked, setPasteBlocked] = useState(false);
+  const dockedTopRef = useRef(false);
 
   useEffect(() => {
     if (!copied) return;
@@ -122,7 +123,12 @@ export function MobileSelectionActions({ rect, formRef, onExplain, onRewrite, on
   // iOS can still draw its own Cut / Copy / Paste menu beside the selection, so there the row
   // docks to the bottom of the screen, or the top when the selection is down there.
   const docked = isIOS();
-  const nearBottom = selectionRect.top + selectionRect.height + IOS_MENU_CLEARANCE > maximumTop;
+  // Once at the top, the row stays there until the selection climbs up under it, so a handle dragged
+  // up and down near the bottom doesn't send the row flipping between the two ends of the screen.
+  const dockedTop = selectionRect.top + selectionRect.height + IOS_MENU_CLEARANCE > maximumTop
+    || (dockedTopRef.current && selectionRect.top > minimumTop + height + gap);
+  dockedTopRef.current = docked && dockedTop;
+  const nearBottom = dockedTop;
   const placement = docked ? (nearBottom ? "top" : "bottom") : hasRoomBelow ? "below" : hasRoomAbove ? "above" : "edge";
   const preferredTop = docked ? (nearBottom ? minimumTop : maximumTop) : hasRoomBelow ? below : hasRoomAbove ? above
     : (selectionRect.top + selectionRect.height / 2 < viewport.top + viewport.height / 2 ? maximumTop : minimumTop);
