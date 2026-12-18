@@ -5,6 +5,12 @@
   :root.is-edge-swipe-closing .thread-sidebar:not(.is-collapsed) { transform: translateX(-110%); transition: transform 200ms ease; }
   :root.is-edge-swipe-closing .workspace-mobile-backdrop { opacity: 0; transition: opacity 200ms ease; }
   /* A swipe in from the right edge of an HTML page leans the page aside: its notes come in when the finger lets go. */
+  /* A sync pull on the sidebar moves its list down with the finger, and the list springs back on release. */
+  .sidebar-document-browser > .thread-list, .sidebar-document-browser > .chat-outline { transition: transform 220ms ease; }
+  :root.is-sync-pulling-sidebar .sidebar-document-browser > .thread-list,
+  :root.is-sync-pulling-sidebar .sidebar-document-browser > .chat-outline { transform: translateY(var(--sync-pull-y, 0px)); transition: none; }
+  /* The pull's own hint says it while pulling. */
+  :root.is-sync-pulling-sidebar .sidebar-pull-sync-hint { visibility: hidden; }
   :root.is-edge-swiping-right .document-body.is-html-page[data-html-view="page"] > .vault-file-viewer { transform: translateX(var(--edge-swipe-right-x, 0px)); }
 }
 
@@ -26,3 +32,8 @@
 }
 
 .mobile-sync-pull.is-ready { border-color: var(--accent); color: var(--accent); }
+/* Over the phone sidebar (z-index 80), which hid it before. */
+.mobile-sync-pull.is-in-sidebar { box-shadow: none; z-index: 81; font-size: 0.8rem; padding: 6px 12px; white-space: nowrap; }
+/* The arrow points down while pulling and turns up once letting go will sync. */
+.mobile-sync-pull-arrow { flex: none; transition: transform 160ms ease; }
+.mobile-sync-pull.is-ready .mobile-sync-pull-arrow { transform: rotate(180deg); }

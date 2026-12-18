@@ -214,6 +214,7 @@ import type { SearchEvidenceRef } from "./lib/conversationSearch";
 import ThreadSidebar from "./components/ThreadSidebar";
 import ResizableSidebar from "./components/ResizableSidebar";
 import MobileEdgeSwipe from "./components/MobileEdgeSwipe";
+import { usePullSyncHint } from "./lib/pullSyncHint";
 import CloudVaultIndex, { VaultFetchIndicator } from "./components/CloudVaultIndex";
 import VaultSwitcher from "./components/VaultSwitcher";
 import VaultFileDrop from "./components/VaultFileDrop";
@@ -1330,6 +1331,7 @@ function WorkspaceAppContent({
   }, [resizedPanelWidths, state.conversations]);
   const deferredSearchQuery = useDeferredValue(searchQuery);
   const cloudSyncEnabled = canSyncWorkspaceToCloud(user);
+  const showPullSyncHint = usePullSyncHint();
   const cloudBackupSizeBytes = useMemo(
     () => profileModalOpen ? new TextEncoder().encode(JSON.stringify(state)).byteLength : 0,
     [state, profileModalOpen],
@@ -8438,7 +8440,8 @@ function WorkspaceAppContent({
       aria-busy={!vault.ready || undefined} inert={!vault.ready || undefined}>
       <div className="app-chrome">
         <div className="workspace-notifications">
-          {!leftSidebarOpen || isMobileViewport ? <VaultFetchIndicator status={vault.fetchStatus ?? null} compact /> : null}
+          {/* With the sidebar open its own line at the top of the list says what is syncing. */}
+          {!leftSidebarOpen ? <VaultFetchIndicator status={vault.fetchStatus ?? null} compact /> : null}
           <NotificationToast message={documentLinkNotice?.message ?? null} kind="success"
             onDismiss={() => setDocumentLinkNotice(null)}
             action={documentLinkNotice?.conversationId ? { label: "Open link", onClick: () => handleNavigateDocumentConnector({
@@ -8597,6 +8600,7 @@ function WorkspaceAppContent({
               theme={theme}
               threads={documentSummaries}
               fetchIndicator={<VaultFetchIndicator status={vault.fetchStatus ?? null} />}
+              pullSyncHint={isMobileViewport && cloudSyncEnabled && vault.ready && !vault.fetchStatus && showPullSyncHint}
               arrivingThreadIds={vault.arrivingIds}
               cloudIndex={<CloudVaultIndex documents={vault.cloudDocuments ?? []} openingPath={vault.openingPath ?? null}
                 arrivingPaths={vault.streamingPaths ?? EMPTY_SET}
