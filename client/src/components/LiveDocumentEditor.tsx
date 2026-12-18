@@ -6,7 +6,7 @@ import { markdown } from "@codemirror/lang-markdown";
 import { syntaxTree } from "@codemirror/language";
 import { indentFolding } from "../lib/indentFolding";
 import { GFM } from "@lezer/markdown";
-import { lazy, Suspense, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { lazy, memo, Suspense, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { getDocumentBlockAuthorship, type DocumentBlock } from "@margin-chat/workspace-contracts";
 import type { RichDocumentAuthorship, RichDocumentEditorProps, RichDocumentInvocation, RichDocumentRect, RichDocumentSelection } from "./RichDocumentEditor";
@@ -35,6 +35,8 @@ import { MicIcon, useDictationButton } from "./DictationButton";
 import { dictationShortcutLabel, requestDictation } from "../lib/dictation";
 import DocumentMedia, { MediaInsertForm } from "./DocumentMedia";
 import MathEquationDialog from "./MathEquationDialog";
+import { addTableColumn, addTableRow, deleteTableColumn, deleteTableRow, parseMarkdownTable, setTableCell, tableCellSource, tableCellSourceOffset, tableCellSpan, tableCellText, type TableChange } from "../lib/markdownTable";
+import { caretInCellText, markTablePassages, tableCellAt, tableCellElement } from "../lib/liveTableDom";
 import { BLOCK_SEPARATOR, blockIndexAt, blockSelection, isTableBlock, layoutBlocks, liveBlockInfo, reflowBlocks, renderedTableSelection, snapOutOfGaps, visibleEnd, type LiveBlock, type TextSource, type TextSpan } from "../lib/liveDocument";
 import { livePreviewInline, type LivePreviewMode } from "../lib/livePreviewMarkdown";
 import { readDocumentViewMode, saveDocumentViewMode, subscribeDocumentEditorPreference } from "../lib/documentEditorPreference";
@@ -93,6 +95,11 @@ function caretMenuViewportTop(view: EditorView) {
 }
 
 interface AnchorRange { from: number; to: number; branchIds: string[]; noteIds: string[]; claim?: { id: string; verdict: string; label: string } }
+/** A rendered block where the app gives no renderer of its own. It is drawn again only when its Markdown changes, so a table cell being typed in stays. */
+const PlainPreview = memo(function PlainPreview({ markdown }: { markdown: string }) {
+  return <div className="message-content" dangerouslySetInnerHTML={{ __html: renderObsidianMarkdownToHtml(markdown) }} />;
+});
+interface TableCellSession { id: string; partFrom: number; row: number; column: number; columns: number; cell: HTMLTableCellElement; html: string; text: string; stop: () => void }
 interface BlockMeta { authorship: string; messageId: string; streaming: boolean }
 interface LiveState {
   layout: LiveBlock[];
@@ -586,6 +593,11 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
   const syncFind = useRef((state: LiveFindState) => setFind((current) => current && { ...current, current: state.current, total: state.matches.length }));
   const pendingFocus = useRef<{ id: string; offset: number; to?: number } | null>(null);
   const previewSelection = useRef(false);
+  // The table cell being typed in: it shows its Markdown, and saves when you leave it.
+  const cellSession = useRef<TableCellSession | null>(null);
+  /** The cell to go on typing in once the table has been drawn again after a change. */
+  const pendingCell = useRef<{ id: string; partFrom: number; row: number; column: number; until: number } | null>(null);
+  const [cellEdit, setCellEdit] = useState<{ id: string; partFrom: number; row: number; column: number; rows: number; columns: number } | null>(null);
   // A diagram tapped in a rendered preview is selected whole, for the selection menu and Ask AI.
   const diagramSelection = useRef<{ diagram: HTMLElement; preview: HTMLElement } | null>(null);
   // The Ask AI button under the caret; it steps aside while you type.
@@ -786,6 +798,24 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
     if (!current.onSelectionChange || !view || !root) return;
     const selection = window.getSelection();
     const range = selection?.rangeCount ? selection.getRangeAt(0) : null;
+    // Words selected in the cell being typed in are a passage too, once what was typed there is saved.
+    const session = cellSession.current;
+    if (session && range && !range.collapsed && session.cell.contains(range.startContainer) && session.cell.contains(range.endContainer) && (session.cell.textContent ?? "") === session.text) {
+      const found = tableIn(view, session.id, session.partFrom);
+      const span = found && tableCellSpan(found.markdown, found.table, session.row, session.column);
+      if (found && span) {
+        const source = found.markdown.slice(span.from, span.to);
+        const at = (node: Node, offset: number) => { const before = document.createRange(); before.selectNodeContents(session.cell); before.setEnd(node, offset); return span.from + tableCellSourceOffset(source, before.toString().length); };
+        const from = at(range.startContainer, range.startOffset), to = at(range.endContainer, range.endOffset);
+        if (to > from) {
+          previewSelection.current = true;
+          const rect = range.getBoundingClientRect();
+          current.onSelectionChange({ conversationId: current.conversationId, messageId: blockById.get(session.id)?.sourceMessageId ?? `document:${session.id}`, sourceBlockId: session.id,
+            startOffset: session.partFrom + from, endOffset: session.partFrom + to, quote: found.markdown.slice(from, to), rect: { left: rect.left, top: rect.top, width: rect.width, height: rect.height } });
+          return;
+        }
+      }
+    }
     const widgetOf = (node: Node) => (node instanceof Element ? node : node.parentElement)?.closest<HTMLElement>(".live-document-widget") ?? null;
     const widget = range && !range.collapsed ? widgetOf(range.startContainer) : null;
     const id = widget?.dataset.documentBlockId;
@@ -1933,6 +1963,8 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
       window.removeEventListener("visibilitychange", sendWhenHidden, true);
       window.removeEventListener("freeze", sendNow, true);
       view.contentDOM.removeEventListener("blur", sendNow);
+      // A table cell still being typed in is saved before the editor goes.
+      finishCellRef.current(true);
       sendTypingRef.current();
       widgets.view = null;
       viewRef.current = null;
@@ -2204,6 +2236,201 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
     view.dispatch({ selection: EditorSelection.cursor(Math.min(block.from + offset, block.to)), scrollIntoView: true });
   }
 
+  /** The table a rendered widget shows: its Markdown, where it starts in the editor's text, and its cells. */
+  function tableIn(view: EditorView, id: string, partFrom: number) {
+    const live = stateOf(view);
+    const block = live.layout.find((item) => item.id === id);
+    if (!block || isDraftBlockId(id) || busyIn(live, id)) return null;
+    const content = view.state.doc.sliceString(block.from, block.to);
+    const part = liveBlockInfo(content).parts.find((item) => item.from === partFrom);
+    if (!part && partFrom) return null;
+    const markdown = part ? content.slice(part.from, part.to) : content;
+    const table = isTableBlock(markdown) ? parseMarkdownTable(markdown) : null;
+    return table ? { markdown, table, from: block.from + partFrom } : null;
+  }
+  function tableElement(id: string, partFrom: number) {
+    for (const widget of rootRef.current?.querySelectorAll<HTMLElement>(".live-document-widget") ?? []) {
+      if (widget.dataset.documentBlockId === id && Number(widget.dataset.livePartFrom ?? 0) === partFrom) return widget.querySelector("table");
+    }
+    return null;
+  }
+  function changeTable(view: EditorView, from: number, changes: TableChange[]) {
+    if (!changes.length) return false;
+    view.dispatch({ changes: changes.map((change) => ({ from: from + change.from, to: from + change.to, insert: change.insert })), userEvent: "input" });
+    return true;
+  }
+  /**
+   * Typing in a table cell, in place: the cell shows its Markdown and saves when you leave it.
+   * Enter goes to the cell below and Tab to the next one (each adds a row at the end), Escape
+   * puts the cell back as it was.
+   */
+  function editTableCell(id: string, partFrom: number, row: number, column: number, caret: number | "end" = "end") {
+    const view = viewRef.current;
+    const found = view && editable && mode === "live" && !readOnlyIds.has(id) ? tableIn(view, id, partFrom) : null;
+    const table = found ? tableElement(id, partFrom) : null;
+    const cell = table && tableCellElement(table, row, column);
+    if (!found || !cell || row >= found.table.rows.length || column >= found.table.columns) return false;
+    if (cellSession.current) finishTableCell(true);
+    const text = tableCellText(found.markdown, found.table, row, column);
+    const html = cell.innerHTML;
+    try { cell.contentEditable = "plaintext-only"; } catch { cell.contentEditable = "true"; }
+    if (cell.contentEditable !== "plaintext-only") cell.contentEditable = "true";
+    cell.classList.add("is-editing");
+    cell.setAttribute("inputmode", "text");
+    cell.setAttribute("enterkeyhint", "next");
+    cell.spellcheck = true;
+    cell.textContent = text;
+    const move = (toRow: number, toColumn: number) => finishTableCell(true, { row: toRow, column: toColumn });
+    const keydown = (event: KeyboardEvent) => {
+      if (event.isComposing) return;
+      const session = cellSession.current;
+      if (!session || session.cell !== cell) return;
+      if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); finishTableCell(false); return; }
+      // With nothing typed in this cell to take back, undo is the document's: it takes back the last cell or row.
+      if ((event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === "z" && (cell.textContent ?? "") === session.text && latest.current.onHistory) {
+        event.preventDefault();
+        event.stopPropagation();
+        finishCellRef.current(false);
+        runHistoryRef.current(event.shiftKey ? "redo" : "undo");
+        return;
+      }
+      if (event.key === "Enter" && !event.metaKey && !event.ctrlKey) { event.preventDefault(); event.stopPropagation(); move(row + 1, column); return; }
+      if (event.key === "Tab") {
+        event.preventDefault();
+        event.stopPropagation();
+        const columns = session.columns;
+        if (event.shiftKey) { if (column > 0) move(row, column - 1); else if (row > 0) move(row - 1, columns - 1); }
+        else if (column < columns - 1) move(row, column + 1);
+        else move(row + 1, 0);
+      }
+    };
+    const beforeInput = (event: InputEvent) => {
+      // The phone keyboard's return key: a cell is one line, so it goes to the cell below.
+      if (event.inputType !== "insertParagraph" && event.inputType !== "insertLineBreak") return;
+      event.preventDefault();
+      move(row + 1, column);
+    };
+    const paste = (event: ClipboardEvent) => {
+      event.preventDefault();
+      const pasted = (event.clipboardData?.getData("text/plain") ?? "").replace(/\s*\n\s*/g, " ");
+      if (pasted) document.execCommand("insertText", false, pasted);
+    };
+    const blur = () => { if (cellSession.current?.cell === cell) finishTableCell(true); };
+    cell.addEventListener("keydown", keydown);
+    cell.addEventListener("beforeinput", beforeInput);
+    cell.addEventListener("paste", paste);
+    cell.addEventListener("blur", blur);
+    cellSession.current = { id, partFrom, row, column, columns: found.table.columns, cell, html, text, stop: () => {
+      cell.removeEventListener("keydown", keydown); cell.removeEventListener("beforeinput", beforeInput);
+      cell.removeEventListener("paste", paste); cell.removeEventListener("blur", blur);
+    } };
+    pendingCell.current = null;
+    const shown = { id, partFrom, row, column, rows: found.table.rows.length, columns: found.table.columns };
+    setCellEdit((current) => current && JSON.stringify(current) === JSON.stringify(shown) ? current : shown);
+    cell.focus({ preventScroll: true });
+    const at = caret === "end" ? text.length : Math.max(0, Math.min(caret, text.length));
+    const selection = window.getSelection();
+    const range = document.createRange();
+    if (cell.firstChild) range.setStart(cell.firstChild, at); else range.setStart(cell, 0);
+    range.collapse(true);
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+    cell.scrollIntoView({ block: "nearest", inline: "nearest" });
+    return true;
+  }
+  /**
+   * Leaves the cell being typed in. `save` writes what was typed into the table's Markdown; `then`
+   * goes on to another cell (a row past the last one adds it) or changes the table's rows or columns.
+   */
+  function finishTableCell(save: boolean, then?: { row: number; column: number } | "add-row" | "add-column" | "delete-row" | "delete-column") {
+    const session = cellSession.current;
+    const view = viewRef.current;
+    if (!session) return;
+    cellSession.current = null;
+    session.stop();
+    const { id, partFrom, cell } = session;
+    const typed = cell.textContent ?? "";
+    cell.removeAttribute("contenteditable");
+    cell.removeAttribute("inputmode");
+    cell.removeAttribute("enterkeyhint");
+    cell.classList.remove("is-editing");
+    let changed = false;
+    let found = view ? tableIn(view, id, partFrom) : null;
+    // What was typed is saved only into the cell it was typed in: not when the table changed under it meanwhile.
+    if (view && found && save && typed !== session.text && tableCellText(found.markdown, found.table, session.row, session.column) === session.text) {
+      changed = changeTable(view, found.from, setTableCell(found.markdown, found.table, session.row, session.column, tableCellSource(typed)));
+      found = tableIn(view, id, partFrom);
+    }
+    let target = typeof then === "object" ? then : null;
+    if (view && found && then) {
+      const { markdown, table } = found;
+      const last = table.rows.length - 1;
+      let changes: TableChange[] = [];
+      if (then === "add-row") { changes = addTableRow(markdown, table, session.row); target = { row: session.row + 1, column: session.column }; }
+      else if (then === "add-column") { changes = addTableColumn(markdown, table, session.column); target = { row: session.row, column: session.column + 1 }; }
+      else if (then === "delete-row") { changes = deleteTableRow(markdown, table, session.row); target = { row: Math.max(0, Math.min(session.row, last - 1)), column: session.column }; }
+      else if (then === "delete-column") { changes = deleteTableColumn(markdown, table, session.column); target = { row: session.row, column: Math.max(0, Math.min(session.column, table.columns - 2)) }; }
+      else if (target && target.row > last) changes = addTableRow(markdown, table, last);
+      if (then !== "add-row" && then !== "add-column" && typeof then === "string" && !changes.length) target = { row: session.row, column: session.column };
+      if (changeTable(view, found.from, changes)) changed = true;
+    }
+    // An unchanged table is not drawn again, so the cell shows its rendered text again here.
+    if (!changed && cell.isConnected) cell.innerHTML = session.html;
+    else if (changed && cell.isConnected && (!then || !target)) cell.textContent = typed;
+    if (target && changed) pendingCell.current = { id, partFrom, ...target, until: Date.now() + 1500 };
+    else if (target && !editTableCell(id, partFrom, target.row, target.column)) setCellEdit(null);
+    else if (!target) setCellEdit(null);
+  }
+  // After each draw: passages are marked on rendered tables, and typing goes on in the cell a change was heading for.
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    const view = viewRef.current;
+    if (!root || !view) return;
+    const session = cellSession.current;
+    // The table was drawn again under the cell being typed in (a sync, a new highlight): what was typed is kept.
+    if (session && !session.cell.isConnected) finishTableCell(true, { row: session.row, column: session.column });
+    for (const widget of root.querySelectorAll<HTMLElement>(".live-document-widget")) {
+      const body = widget.querySelector<HTMLElement>(".live-document-widget-body");
+      const id = widget.dataset.documentBlockId;
+      const block = id ? blockById.get(id) : undefined;
+      if (!body || !id || !block || !body.querySelector("table") || cellSession.current?.cell.closest(".live-document-widget") === widget) continue;
+      const partFrom = Number(widget.dataset.livePartFrom ?? 0);
+      const partTo = widget.dataset.livePartTo === undefined ? block.content.length : Number(widget.dataset.livePartTo);
+      const markdown = block.content.slice(partFrom, partTo);
+      if (!isTableBlock(markdown)) continue;
+      const passages = (props.decorations?.[id] ?? []).filter((range) => !range.claim && range.to > partFrom && range.from < partTo)
+        .map((range) => ({ from: Math.max(0, range.from - partFrom), to: Math.min(partTo, range.to) - partFrom, branchIds: range.branchIds ?? [], noteIds: range.noteIds ?? [] }));
+      markTablePassages(body, markdown, passages);
+    }
+    const pending = pendingCell.current;
+    if (pending && !cellSession.current) {
+      if (Date.now() > pending.until) { pendingCell.current = null; setCellEdit(null); }
+      else {
+        const found = tableIn(view, pending.id, pending.partFrom);
+        const table = tableElement(pending.id, pending.partFrom);
+        // Wait until the drawn table is the changed one.
+        if (found && table && table.querySelectorAll("tr").length === found.table.rows.length && (table.querySelector("tr")?.children.length ?? 0) === found.table.columns
+          && blockById.get(pending.id)?.content.slice(pending.partFrom, pending.partFrom + found.markdown.length) === found.markdown) {
+          pendingCell.current = null;
+          if (!editTableCell(pending.id, pending.partFrom, pending.row, pending.column)) setCellEdit(null);
+        }
+      }
+    }
+  });
+  function runHistory(action: "undo" | "redo") {
+    const onHistory = latest.current.onHistory;
+    if (!onHistory) return;
+    pendingFocus.current = null;
+    // Undo starts from everything typed, including what waits for a pause.
+    sendTyping({ now: true });
+    const focus = onHistory(action);
+    if (focus) { pendingHistoryFocus.current = focus; setHistoryRevision((revision) => revision + 1); setAnnouncement(action === "redo" ? "Edit redone." : "Edit undone."); }
+  }
+  const runHistoryRef = useRef(runHistory);
+  runHistoryRef.current = runHistory;
+  const finishCellRef = useRef(finishTableCell);
+  finishCellRef.current = finishTableCell;
+
   function renderWidget(key: string) {
     const element = widgets.existing(key);
     if (!element) return null;
@@ -2286,12 +2513,33 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
       previewSelection.current = false;
       latest.current.onSelectionChange?.(null);
     }} onClick={(event) => {
-      if (!window.getSelection()?.isCollapsed || (event.target instanceof Element && event.target.closest("a, button, input, summary, [data-annotation-branches]"))) return;
+      if (!window.getSelection()?.isCollapsed || (event.target instanceof Element && event.target.closest("a, button, input, summary, [data-annotation-branches], .is-editing"))) return;
+      // A click in a table cell types in that cell, where the click landed; the rest of the table stays as it reads.
+      const hit = !readOnly && mode === "live" && isTableBlock(markdown) ? tableCellAt(event.target) : null;
+      if (hit) {
+        const selection = window.getSelection();
+        let caret: number | "end" = "end";
+        if (selection?.anchorNode && hit.cell.contains(selection.anchorNode)) {
+          const before = document.createRange();
+          before.selectNodeContents(hit.cell);
+          before.setEnd(selection.anchorNode, selection.anchorOffset);
+          const view = viewRef.current;
+          const found = view ? tableIn(view, id, offset) : null;
+          if (found) caret = caretInCellText(tableCellText(found.markdown, found.table, hit.row, hit.column), before.toString(), hit.cell.textContent ?? "");
+        }
+        if (editTableCell(id, offset, hit.row, hit.column, caret)) return;
+      }
       editBlock(id, offset);
     }}>
       <CodeCellScopeContext.Provider value={codeCellScope(id, offset, readOnly)}>
-        {props.renderBlockPreview?.(part ? { ...block, content: markdown } : block) ?? <div className="message-content" dangerouslySetInnerHTML={{ __html: renderObsidianMarkdownToHtml(markdown) }} />}
+        {props.renderBlockPreview?.(part ? { ...block, content: markdown } : block) ?? <PlainPreview markdown={markdown} />}
       </CodeCellScopeContext.Provider>
+      {cellEdit && cellEdit.id === id && cellEdit.partFrom === offset && <div className="live-table-tools" role="toolbar" aria-label="Table rows and columns" onMouseDown={(event) => event.preventDefault()}>
+        <button type="button" onClick={() => finishTableCell(true, "add-row")}>+ Row</button>
+        <button type="button" onClick={() => finishTableCell(true, "add-column")}>+ Column</button>
+        <button type="button" disabled={cellEdit.row === 0} title={cellEdit.row === 0 ? "The header row stays" : undefined} onClick={() => finishTableCell(true, "delete-row")}>Delete row</button>
+        <button type="button" disabled={cellEdit.columns <= 1} onClick={() => finishTableCell(true, "delete-column")}>Delete column</button>
+      </div>}
       {diagrams.length > 0 && <div className="live-document-diagram-actions">
         {diagrams.map((_fence, index) => <button key={index} type="button" onMouseDown={(event) => event.preventDefault()} onClick={() => openDiagram(block, firstFence + index)}>
           {diagrams.length > 1 ? `Edit diagram ${index + 1}` : "Edit diagram"}
@@ -2310,11 +2558,7 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
       if (target.closest("input, textarea")) return;
       event.preventDefault();
       event.stopPropagation();
-      pendingFocus.current = null;
-      // Undo starts from everything typed, including what waits for a pause.
-      sendTyping({ now: true });
-      const focus = props.onHistory(event.shiftKey ? "redo" : "undo");
-      if (focus) { pendingHistoryFocus.current = focus; setHistoryRevision((revision) => revision + 1); setAnnouncement(event.shiftKey ? "Edit redone." : "Edit undone."); }
+      runHistoryRef.current(event.shiftKey ? "redo" : "undo");
     }}>
     {find && !languagePair ? <DocumentFindBar query={find.query} current={find.current} total={find.total} focusKey={find.focusKey}
       onQuery={changeFindQuery} onStep={stepFindMatch} onClose={closeFind} /> : null}

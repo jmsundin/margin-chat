@@ -66,6 +66,18 @@
 .live-document-preview .message-content table { table-layout: auto; }
 .live-document-preview .message-content :is(th, td) { overflow-wrap: normal; word-break: normal; }
 .live-document-preview .message-content :is(th, td) code { white-space: nowrap; }
+/* A table cell is typed in where it sits: it shows its Markdown while the rest of the table stays as it reads. */
+.live-document-preview :is(th, td).is-editing { outline: 2px solid var(--sage); outline-offset: -2px; min-width: 72px; white-space: pre-wrap; cursor: text; -webkit-user-select: text; user-select: text; }
+.live-document-preview :is(th, td).is-editing:focus { outline: 2px solid var(--sage); }
+/* Rows and columns, only while a cell is being typed in. It stays put when a wide table scrolls sideways. */
+.live-table-tools { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; position: sticky; left: 0; width: max-content; max-width: 100%; }
+.live-document-preview .live-table-tools button { white-space: nowrap; background: var(--panel-strong); color: var(--ink); border: 1px solid var(--line-strong); border-radius: 6px; padding: 3px 10px; font: 12px/1.4 var(--paper-sans, "Avenir Next", "Segoe UI", sans-serif); cursor: pointer; }
+.live-table-tools button:disabled { opacity: .45; cursor: default; }
+@media (pointer: coarse) {
+  .live-document-preview .live-table-tools button { min-height: 36px; padding: 6px 12px; font-size: 14px; }
+  /* Under 16px an iPhone zooms the page when the keyboard comes up. */
+  .live-document-preview :is(th, td).is-editing { font-size: max(16px, 1em); }
+}
 .live-document-after { margin: 0 8px 0 40px; position: relative; }
 .live-document-after:empty { display: none; }
 .live-document-beacons { pointer-events: none; }
