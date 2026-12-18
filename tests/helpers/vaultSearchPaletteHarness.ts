@@ -65,15 +65,18 @@ checks.push("opens focused on the box with recent documents");
 
 await type("shade");
 const titles = rows().map((row) => row.querySelector(".vault-search-row-title")?.textContent).filter(Boolean);
-// Obsidian style: every matching document once, by file name A to Z, with its match count and matching lines.
-assert.deepEqual(titles, ["Shade structures for the school yardIn cloud", "Trees vs. shade sails1", "Urban heat draft1"]);
+// A quick find by title comes first (a title starting with the words before one only holding them); then,
+// Obsidian style, every document whose text matches, A to Z, with its match count and matching lines.
+// A document found only by its title is not listed twice.
+assert.deepEqual(titles, ["Shade structures for the school yardIn cloud", "Trees vs. shade sails", "Trees vs. shade sails1", "Urban heat draft1"]);
+assert.deepEqual([...dialog()!.querySelectorAll(".vault-search-section")].map((section) => section.firstElementChild?.textContent), ["Titles", "2 documents"]);
 assert.equal(dialog()!.querySelectorAll(".vault-search-row.is-line .vault-search-snippet").length, 2, "Each loaded document lists its matching line under it.");
 assert.equal(selectedTitle(), "Shade structures for the school yardIn cloud", "The first result is selected.");
 assert(dialog()!.querySelector(".vault-search-preview")?.textContent?.includes("still in your cloud vault"));
-checks.push("each matching document is listed once, A to Z, with its matching lines");
+checks.push("title matches come first, then each document whose text matches, A to Z, with its matching lines");
 
 await key("ArrowDown");
-assert.equal(selectedTitle(), "Trees vs. shade sails1");
+assert.equal(selectedTitle(), "Trees vs. shade sails");
 const preview = dialog()!.querySelector<HTMLElement>(".vault-search-preview-document")!;
 assert(preview, "A loaded document is previewed as rendered Markdown.");
 assert.equal(preview.querySelector("h2")?.textContent, "Why sails fall short");
@@ -92,7 +95,7 @@ checks.push("arrow keys move the selection and Enter opens here");
 
 await act(async () => { setOpen(true); });
 assert.equal(input().value, "shade", "The last search is kept for the next Cmd+K.");
-await key("ArrowDown"); await key("ArrowDown");
+await key("ArrowDown"); await key("ArrowDown"); await key("ArrowDown");
 await key("Enter", { metaKey: true });
 assert.equal(opened.at(-1), "beside:passage:trees", "The line under a document opens that document at the line.");
 checks.push("Cmd+Enter opens a passage beside");
