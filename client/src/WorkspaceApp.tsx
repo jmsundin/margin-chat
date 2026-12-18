@@ -6074,6 +6074,29 @@ function WorkspaceAppContent({
     openLinkedDocumentBeside(anchorId, conversationId);
   }
 
+  /**
+   * A related note from Keep reading. The server finds notes across the whole vault, so one may still be only in the
+   * cloud (not downloaded to this device yet): it is downloaded first, then opened here or beside, as a [[link]] is.
+   */
+  function openRelatedDocument(conversationId: string, mode: "here" | "beside") {
+    if (state.conversations[conversationId]) {
+      if (mode === "beside") openSearchResultBeside(conversationId);
+      else handleSelectConversation(conversationId, { nextViewMode: "chat" });
+      return;
+    }
+    if (mode === "beside") {
+      setPendingWikiLinkOpen({ sourceId: activeConversation.id, id: conversationId });
+      void vault.loadCloudDocuments?.([conversationId]).catch(() => setPendingWikiLinkOpen(null));
+      return;
+    }
+    const path = vault.cloudDocuments?.find((entry) => entry.id === conversationId)?.path;
+    if (!path) return;
+    void vault.openCloudDocument(path).then(() => {
+      setMainViewMode("chat");
+      if (isMobileViewport) setLeftSidebarOpen(false);
+    }).catch(() => undefined);
+  }
+
   function handleOpenSearchSource(source: SearchEvidenceRef, mode?: VaultSearchOpenMode) {
     if (source.sourceKind === "annotation" && source.noteId) {
       const migrated = Object.values(state.conversations).find((item) => item.parentId === source.conversationId && item.document?.marginNote?.legacyNoteId === source.noteId);
@@ -7931,7 +7954,7 @@ function WorkspaceAppContent({
         ? <>
           <DocumentKeepReading neighbors={{ ...documentNeighbors, children: getChildTabDocuments(conversation) }} lesson={lessonOf(conversation)} onOpen={handleOpenNeighbor} />
           <DocumentRelatedReading conversation={conversation} state={state} relatedCloud={vault.relatedCloud}
-            onOpen={(id) => handleSelectConversation(id, { nextViewMode: "chat" })} onOpenBeside={openSearchResultBeside}
+            onOpen={(id) => openRelatedDocument(id, "here")} onOpenBeside={(id) => openRelatedDocument(id, "beside")}
             onLink={(id) => handleSetMapConnection(conversation.id, id, true)} onKeepArticle={(topic) => handleKeepWikipediaArticle(conversation.id, topic)} />
         </> : inMargin && view === "chat" ? renderNotesOnNote(conversation, view, null) : null}
       renderBlockNotes={inMargin && view === "chat" ? (blockId) => renderNotesOnNote(conversation, view, blockId) : undefined}
