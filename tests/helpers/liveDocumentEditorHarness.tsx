@@ -22,6 +22,7 @@ const { TYPING_SEND_PAUSE_MS } = await import("../../client/src/lib/typingBatch"
 
 const now = "2026-10-15T00:00:00.000Z";
 const block = (id: string, content: string, extra: Partial<DocumentBlock> = {}): DocumentBlock => ({ id, kind: "markdown", content, createdAt: now, updatedAt: now, authorship: "user", ...extra });
+const TABLE = "| Drug | Effect |\n| --- | --- |\n| Rapamycin | **mTOR** inhibition |";
 let latest: DocumentBlock[] = [
   block("intro", "# Plan"),
   block("body", "Some **bold** words and a [[Link]]."),
@@ -36,9 +37,11 @@ let setBlocks!: (blocks: DocumentBlock[]) => void;
 function Host() {
   const [blocks, update] = useState(latest);
   setBlocks = (next) => { latest = next; update(next); };
+  // As in the app, a saved passage follows its words when the text before it changes.
+  const tableMark = (blocks.find((item) => item.id === "table")?.content ?? TABLE).indexOf("mTOR");
   return createElement(LiveDocumentEditor, {
     conversationId: "doc", blocks,
-    decorations: { body: [{ from: 5, to: 13, branchIds: ["branch-1"], noteIds: [] }] },
+    decorations: { body: [{ from: 5, to: 13, branchIds: ["branch-1"], noteIds: [] }], table: [{ from: tableMark, to: tableMark + 4, branchIds: ["branch-2"], noteIds: [] }] },
     onChangeBlocks(next: DocumentBlock[]) { changes.push(next); latest = next; update(next); },
     onSelectionChange(selection: any) { selections.push(selection); },
     onInvokeAI(invocation: any) { invocations.push(invocation); },
@@ -239,6 +242,29 @@ await act(async () => { setBlocks(latest.map((item) => item.id === "streaming" ?
 assert.ok(styled(), "Live Preview stays on once the answer finishes");
 await act(async () => { setBlocks([...latest, block("math", "Pick a shard:\n$$\nhash(k) \\bmod N\n$$", { authorship: "ai" })]); });
 assert.ok(styled(), "display math written over several lines doesn't break Live Preview");
+
+// A table is typed in cell by cell, in place; a saved passage on its text shows and keeps its place.
+await act(async () => { setBlocks([...latest, block("table", TABLE)]); });
+await act(async () => { await new Promise((resolve) => setTimeout(resolve, 10)); });
+const tableCell = (row: number, column: number) => container.querySelector('.live-document-widget[data-document-block-id="table"] table')!.querySelectorAll("tr")[row].children[column] as HTMLTableCellElement;
+assert.equal(container.querySelector('.live-document-widget .message-anchor[data-annotation-branches=\'["branch-2"]\']')?.textContent, "mTOR", "a saved passage shows on the rendered table");
+await act(async () => { tableCell(1, 0).dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true })); });
+assert.ok(tableCell(1, 0).classList.contains("is-editing"), "a click in a cell edits that cell");
+assert.ok(container.querySelector(".live-document-widget table"), "the rest of the table stays rendered");
+assert.ok(container.querySelector(".live-table-tools"), "rows and columns can be added while a cell is edited");
+tableCell(1, 0).textContent = "Sirolimus | rapamycin";
+await act(async () => { tableCell(1, 0).dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true })); });
+await act(async () => { await new Promise((resolve) => setTimeout(resolve, 10)); });
+const tableContent = () => latest.find((item) => item.id === "table")!.content;
+assert.equal(tableContent(), TABLE.replace("Rapamycin", "Sirolimus \\| rapamycin"), "leaving the cell saves it into the Markdown, with a typed pipe escaped");
+assert.equal(tableCell(1, 1).textContent, "**mTOR** inhibition", "Tab goes on to the next cell, which shows its Markdown");
+await act(async () => { tableCell(1, 1).dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
+await act(async () => { await new Promise((resolve) => setTimeout(resolve, 10)); });
+assert.ok(tableContent().endsWith("| **mTOR** inhibition |\n|  |  |"), "Enter in the last row adds a row");
+assert.ok(tableCell(2, 1).classList.contains("is-editing"), "and goes on in it");
+await act(async () => { tableCell(2, 1).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+assert.ok(!container.querySelector(".is-editing") && !container.querySelector(".live-table-tools"), "Escape leaves the cell");
+assert.equal(container.querySelector(".live-document-widget .message-anchor")?.textContent, "mTOR", "the passage is still marked after the table changed");
 
 // ⌘E switches to Reading, which can't be edited.
 await key("e", { ctrlKey: true });
