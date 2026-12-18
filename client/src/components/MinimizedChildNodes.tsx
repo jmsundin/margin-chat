@@ -54,7 +54,7 @@ export default function MinimizedChildNodes({ nodes, compact = false, onOpen }: 
         const icon = note ? <svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"><path d="M3 2.5h10v8l-3 3H3z M10 13.5v-3h3 M5.5 6h5 M5.5 8.5h3"/></svg>
           : <svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"><path d="M9.5 2H3.5v12h9V5z M9.5 2v3h3 M5.5 8h5 M5.5 10.5h5"/></svg>;
         const card = <>
-          <span className="minimized-child-node-kind">{icon}{note ? "Margin note" : "Side document"}</span>
+          <span className="minimized-child-node-kind">{icon}Document</span>
           <strong>{title}</strong>
           {note && quote ? <q>{quote}</q> : preview && preview !== title ? <span className="minimized-child-node-preview">{preview}</span> : null}
         </>;

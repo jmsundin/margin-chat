@@ -160,12 +160,15 @@ export function readVaultQuery(text: string, matchCase = false): VaultQuery {
   return lastQuery.parsed;
 }
 
+/**
+ * Side documents and margin notes are documents like any other: where they show (beside a page, in its
+ * margin) is a view, not a kind. The parent's title beside the result says where one belongs.
+ */
 function kindLabel(conversation: Conversation) {
-  if (conversation.document?.marginNote) return "Margin note";
-  if (conversation.document) return conversation.parentId ? "Side document" : "Document";
+  if (conversation.document) return "Document";
   if (conversation.kind === "note") return "Note";
   // A page just made with ⌘O or + has no document body yet; it is a note, not a chat.
-  if (!conversation.messages.length) return conversation.parentId ? "Side document" : "Note";
+  if (!conversation.messages.length) return conversation.parentId ? "Document" : "Note";
   return conversation.parentId ? "Branch chat" : "Chat";
 }
 

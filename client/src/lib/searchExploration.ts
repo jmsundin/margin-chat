@@ -232,7 +232,7 @@ export function buildSearchExploration({ conversations, groups = {}, query, acti
   for (const conversation of Object.values(conversations)) {
     const rootId = getConversationRootId(conversations, conversation.id) ?? conversation.id;
     const rootTitle = conversations[rootId]?.title ?? conversation.title;
-    const locationLabel = conversation.document ? (conversation.parentId ? "Side document" : "Document") : conversation.kind === "note" ? "Standalone note" : conversation.parentId ? "Branch conversation" : "Main chat";
+    const locationLabel = conversation.document ? "Document" : conversation.kind === "note" ? "Standalone note" : conversation.parentId ? "Branch conversation" : "Main chat";
     const memberships = groupIds.get(conversation.id) ?? ["group:ungrouped"];
     const assignedCategory = Object.hasOwn(categories, conversation.id) ? categories[conversation.id] : undefined;
 

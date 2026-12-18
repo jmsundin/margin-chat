@@ -147,7 +147,7 @@ try {
   assert.deepEqual(rowTags(), ["Open", "Open", null]);
   await hover(row("interviews"));
   assert(detail(), "Hovering a row shows its details.");
-  assert(detail().textContent.includes("Side document"));
+  assert(detail().textContent.includes("Document"));
   assert(detail().textContent.includes("Residents describe the evening heat."));
   assert(detail().textContent.includes("No children"));
   assert.equal(rowTitle("interviews").getAttribute("aria-describedby"), detail().id);
