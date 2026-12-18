@@ -4,11 +4,16 @@ import {
   type EdgeSwipeKind,
 } from "../lib/edgeSwipe";
 import { FRAME_EDGE_TOUCH_EVENT, OPEN_RIGHT_EVENT, rightPanelFor, setEdgeSwipesOn, type FrameEdgeTouch } from "../lib/frameEdgeSwipe";
+import { recordPullSync } from "../lib/pullSyncHint";
 import "./MobileEdgeSwipe.css";
 
 const SIDEBAR_SELECTOR = ".thread-sidebar";
 const DOCUMENT_BODY_SELECTOR = ".panel-body";
+const SIDEBAR_LIST_SELECTOR = ".sidebar-document-browser > .thread-list:not([hidden]), .sidebar-document-browser > .chat-outline:not([hidden])";
 const SETTLE_MS = 220;
+/** Root class while the sidebar's list follows a sync pull down, and the distance it has moved. */
+const SIDEBAR_PULL_CLASS = "is-sync-pulling-sidebar";
+const SIDEBAR_PULL_Y = "--sync-pull-y";
 
 type Gesture = {
   id: number;
@@ -19,8 +24,11 @@ type Gesture = {
   width: number;
   offset: number;
   dy: number;
-  /** Top of the document or sidebar the sync pull started on, where its hint appears. */
+  /** Where the sync pull's hint appears: the top of the document, or of the sidebar's list, and its middle. */
   pullTop: number;
+  pullCenter: number;
+  /** The pull is on the open sidebar, so its list moves down with the finger. */
+  pullSidebar: boolean;
   /** What a right-edge swipe opens, and how far it has moved. */
   right: HTMLElement | null;
   dx: number;
@@ -70,7 +78,7 @@ export default function MobileEdgeSwipe({ canSync, disabled, sidebarOpen, onClos
   onSync: () => void;
 }) {
   /** How far the finger has pulled down, and the top of the document or sidebar it is pulling. */
-  const [pull, setPull] = useState({ distance: 0, top: 0 });
+  const [pull, setPull] = useState({ distance: 0, top: 0, center: 0, sidebar: false });
   const latest = useRef({ canSync, disabled, sidebarOpen, onCloseSidebar, onOpenSidebar, onSync });
   latest.current = { canSync, disabled, sidebarOpen, onCloseSidebar, onOpenSidebar, onSync };
 
@@ -109,8 +117,12 @@ export default function MobileEdgeSwipe({ canSync, disabled, sidebarOpen, onClos
       if (!candidates.length) return;
       // Leave selection handles alone while text is selected.
       if (!sidebarOpen && !(window.getSelection()?.isCollapsed ?? true)) return;
+      const pulledRect = pulled?.getBoundingClientRect();
+      const list = pulled && sidebarOpen ? pulled.querySelector<HTMLElement>(SIDEBAR_LIST_SELECTOR) : null;
       gesture = { id: point.id, x: point.x, y: point.y, candidates, kind: null, width: 0, offset: 0, dy: 0, dx: 0, right,
-        pullTop: pulled?.getBoundingClientRect().top ?? 0,
+        pullTop: (list ?? pulled)?.getBoundingClientRect().top ?? 0,
+        pullCenter: pulledRect ? pulledRect.left + pulledRect.width / 2 : window.innerWidth / 2,
+        pullSidebar: Boolean(list),
         samples: [{ x: point.x, t: point.t }] };
     };
 
@@ -137,7 +149,11 @@ export default function MobileEdgeSwipe({ canSync, disabled, sidebarOpen, onClos
       current.samples = [...current.samples.filter((sample) => point.t - sample.t < 100), { x: point.x, t: point.t }];
       if (current.kind === "pull-sync") {
         current.dy = dy;
-        setPull({ distance: Math.max(0, dy), top: current.pullTop });
+        if (current.pullSidebar) {
+          root.classList.add(SIDEBAR_PULL_CLASS);
+          root.style.setProperty(SIDEBAR_PULL_Y, `${syncPullDistance(dy)}px`);
+        }
+        setPull({ distance: Math.max(0, dy), top: current.pullTop, center: current.pullCenter, sidebar: current.pullSidebar });
       } else if (current.kind === "open-right") {
         current.dx = dx;
         root.style.setProperty("--edge-swipe-right-x", `${rightSwipeLean(dx)}px`);
@@ -153,8 +169,13 @@ export default function MobileEdgeSwipe({ canSync, disabled, sidebarOpen, onClos
       gesture = null;
       if (!current.kind) return;
       if (current.kind === "pull-sync") {
-        setPull({ distance: 0, top: 0 });
-        if (completed && syncPullTriggers(current.dy)) latest.current.onSync();
+        setPull({ distance: 0, top: 0, center: 0, sidebar: false });
+        root.classList.remove(SIDEBAR_PULL_CLASS);
+        root.style.removeProperty(SIDEBAR_PULL_Y);
+        if (completed && syncPullTriggers(current.dy)) {
+          recordPullSync();
+          latest.current.onSync();
+        }
         return;
       }
       const first = current.samples[0];
@@ -218,6 +239,8 @@ export default function MobileEdgeSwipe({ canSync, disabled, sidebarOpen, onClos
       window.removeEventListener(FRAME_EDGE_TOUCH_EVENT, frameTouch);
       window.clearTimeout(settleTimer);
       clearDrag();
+      root.classList.remove(SIDEBAR_PULL_CLASS);
+      root.style.removeProperty(SIDEBAR_PULL_Y);
       root.classList.remove("is-edge-swiping-right");
       root.style.removeProperty("--edge-swipe-right-x");
     };
@@ -225,12 +248,15 @@ export default function MobileEdgeSwipe({ canSync, disabled, sidebarOpen, onClos
 
   if (!pull.distance) return null;
   const ready = syncPullTriggers(pull.distance);
-  return <div aria-hidden="true" className={`mobile-sync-pull${ready ? " is-ready" : ""}`}
-    style={{ top: pull.top, opacity: Math.min(1, pull.distance / 40), transform: `translate(-50%, ${syncPullDistance(pull.distance) - 40}px)` }}>
-    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"
-      style={{ transform: `rotate(${Math.min(1, pull.distance / 72) * 180}deg)` }}>
-      <path d="M21 12a9 9 0 1 1-2.64-6.36" /><path d="M21 3v6h-6" />
+  const moved = syncPullDistance(pull.distance);
+  // On the sidebar the hint sits in the gap the list leaves as it moves down; on a document it slides down from the top.
+  const offset = pull.sidebar ? Math.max(4, moved - 42) : moved - 40;
+  return <div aria-hidden="true" className={`mobile-sync-pull${ready ? " is-ready" : ""}${pull.sidebar ? " is-in-sidebar" : ""}`}
+    style={{ top: pull.top, left: pull.center, opacity: Math.min(1, pull.distance / 40), transform: `translate(-50%, ${offset}px)` }}>
+    <svg className="mobile-sync-pull-arrow" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.2"
+      strokeLinecap="round" strokeLinejoin="round">
+      <path d="M12 5v14" /><path d="m19 12-7 7-7-7" />
     </svg>
-    <span>{ready ? "Release to sync" : "Pull to sync"}</span>
+    <span>{ready ? "Release to sync" : "Pull down to sync"}</span>
   </div>;
 }

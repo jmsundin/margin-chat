@@ -47,6 +47,8 @@ interface ThreadSidebarProps {
   cloudIndex?: ReactNode;
   /** Shown above the document list while documents download. */
   fetchIndicator?: ReactNode;
+  /** Show the phone's "Pull down to sync" hint at the top of the document list. */
+  pullSyncHint?: boolean;
   /** Documents that just streamed in from the cloud, briefly highlighted. */
   arrivingThreadIds?: ReadonlySet<string>;
   /** Groups (a feature): New group, and a Group section in each document's menu. */
@@ -427,6 +429,7 @@ export default function ThreadSidebar({
   threads,
   cloudIndex,
   fetchIndicator,
+  pullSyncHint = false,
   arrivingThreadIds,
   documentFilters = NO_SIDEBAR_FILTERS,
   onDocumentFiltersChange,
@@ -1195,6 +1198,11 @@ export default function ThreadSidebar({
           </div>
           {fetchIndicator}
           <div className="thread-list" ref={listRef} id="sidebar-document-list" hidden={sidebarContent === "outline"}>
+            {pullSyncHint ? <p className="sidebar-pull-sync-hint">
+              <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"
+                strokeLinejoin="round" aria-hidden="true"><path d="M12 5v14" /><path d="m19 12-7 7-7-7" /></svg>
+              Pull down to sync
+            </p> : null}
             {renderFilterStatus()}
             {documentOrder?.meaningLoading ? <p className="sidebar-sort-status" aria-live="polite">Sorting by meaning…</p>
               : documentOrder?.note ? <p className="sidebar-sort-status">{documentOrder.note}</p> : null}
