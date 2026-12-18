@@ -6053,6 +6053,14 @@ function WorkspaceAppContent({
 
   /** Without a mode, focus the result as search always has; with one, follow Expand here / Open beside. */
   function openSearchConversation(conversationId: string, mode?: VaultSearchOpenMode) {
+    // A margin note picked in search opens as a document of its own: a whole page (with the strip back to
+    // its page), or beside its page with ⌘↵. Closing it puts it back in the margin.
+    if (isCompactDocument(state.conversations[conversationId])) {
+      setNotesBeside((current) => current.includes(conversationId) ? current : [...current, conversationId]);
+      handleSelectConversation(conversationId, { nextViewMode: "chat" });
+      setMaximizedDocumentId(mode === "beside" ? null : conversationId);
+      return;
+    }
     if (!mode || mainViewMode !== "chat") handleSelectConversation(conversationId, { nextViewMode: "chat" });
     else if (mode === "beside") openSearchResultBeside(conversationId);
     else handleExpandDocumentHere(conversationId);

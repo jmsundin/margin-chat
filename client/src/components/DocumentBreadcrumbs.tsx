@@ -29,7 +29,8 @@ interface Props {
 }
 
 const KIND_LABELS: Record<DocumentKind, string> = {
-  main: "Main document", side: "Side document", branch: "Branch chat", note: "Margin note",
+  // Side documents and margin notes are documents too; only where they show differs.
+  main: "Document", side: "Document", branch: "Branch chat", note: "Document",
 };
 const ICONS = {
   main: "M6 3h8l4 4v14H6zM14 3v4h4",

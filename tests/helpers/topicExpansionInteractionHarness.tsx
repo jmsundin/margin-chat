@@ -237,7 +237,7 @@ try {
   assert.equal(container.querySelector('[role="alert"]'), null);
 
   await act(async () => { root.render(createElement(ConversationTreeNode, { conversation: accounts.get("topic-expansion-account-a")!.conversations[child.id], onExpand() {}, registerNodeRef() {} })); });
-  assert(container.textContent.includes("Child note"));
+  assert(container.textContent.includes("Document"));
   assert(container.textContent.includes("Private note"));
   assert(container.textContent.includes("My own follow-up question."));
   assert(!container.textContent.includes("0 messages"), "A child note is not mislabeled as an empty chat");

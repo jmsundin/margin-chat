@@ -62,7 +62,7 @@ export default function ConversationTreeNode({
       <span className="conversation-tree-node-head">
         <span className="conversation-tree-node-kicker">
           <BranchIcon />
-          {isNote ? "Child note" : "Side document"}
+          Document
         </span>
         <span aria-hidden="true" className="conversation-tree-node-expand">
           Expand ↗
