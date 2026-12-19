@@ -205,6 +205,11 @@
       "id": "0041_pasted_line_authorship",
       "file": "0041_pasted_line_authorship.sql",
       "transaction": true
+    },
+    {
+      "id": "0042_published_documents",
+      "file": "0042_published_documents.sql",
+      "transaction": true
     }
   ]
 }

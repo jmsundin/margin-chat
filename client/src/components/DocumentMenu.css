@@ -120,3 +120,13 @@
 .document-menu .document-menu-item { display: flex; align-items: center; gap: 9px; }
 .document-menu-item > svg { flex: none; color: var(--muted); }
 .document-menu-item > kbd { margin-left: auto; color: var(--muted); font: 11px ui-monospace, SFMono-Regular, Menlo, monospace; }
+.publish-dialog { width: min(440px, 100%); }
+.publish-dialog-text { margin: 0; font-size: 14px; line-height: 1.45; }
+.publish-dialog-link { display: flex; gap: 8px; }
+.publish-dialog-link input { flex: 1; min-width: 0; padding: 9px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); font: 13px ui-monospace, SFMono-Regular, Menlo, monospace; }
+.publish-dialog-link button { padding: 8px 14px; border: 1px solid var(--accent); border-radius: 6px; background: var(--accent); color: var(--panel); font: inherit; cursor: pointer; }
+.publish-dialog .document-rename-actions { align-items: center; flex-wrap: wrap; }
+.publish-dialog-stop { margin-right: auto; }
+.publish-dialog .document-rename-actions .publish-dialog-stop { color: #c0392b; }
+.publish-dialog-open { padding: 8px 4px; color: var(--accent); font-size: 14px; }
+.publish-dialog-error { margin: 0; font-size: 13px; color: #c0392b; }

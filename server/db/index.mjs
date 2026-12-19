@@ -68,6 +68,7 @@ import * as languageCourses from "./languageCourseRepository.mjs";
 import * as ratchet from "./ratchetRepository.mjs";
 import * as interfaceSettings from "./interfaceSettingsRepository.mjs";
 import * as documentHistory from "./documentHistoryRepository.mjs";
+import * as publishedDocuments from "./publishedDocumentRepository.mjs";
 import * as passages from "./passageRepository.mjs";
 import * as rateLimitHits from "./rateLimitRepository.mjs";
 import { recordDesktopDownload } from "./downloadRepository.mjs";
@@ -537,6 +538,10 @@ export function createAppDatabase(env, { schemaMode: requestedMode } = {}) {
     saveInterfaceSettings: (args) => withClient((client) => interfaceSettings.saveInterfaceSettings(client, args)),
     readDocumentHistory: (args) => withClient((client) => documentHistory.readDocumentHistory(client, args)),
     recordDocumentHistory: (args) => withClient((client) => documentHistory.recordDocumentHistory(client, args)),
+    readPublishedDocumentByOwner: (args) => withClient((client) => publishedDocuments.readPublishedDocumentByOwner(client, args)),
+    readPublishedDocument: (args) => withClient((client) => publishedDocuments.readPublishedDocument(client, args)),
+    publishDocument: (args) => withClient((client) => publishedDocuments.publishDocument(client, args)),
+    unpublishDocument: (args) => withClient((client) => publishedDocuments.unpublishDocument(client, args)),
     listLibraryFields: (args) => withClient((client) => library.listLibraryFields(client, args)),
     readLibraryField: (args) => withClient((client) => library.readLibraryField(client, args)),
     createLibraryField: (args) => withClient((client) => library.createLibraryField(client, args)),

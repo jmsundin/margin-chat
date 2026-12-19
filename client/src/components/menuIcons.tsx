@@ -24,6 +24,7 @@ const PATHS = {
   beside: "M2.5 3.5h11v9h-11zM8 3.5v9",
   cards: "M2.5 5h9v7.5h-9zM4.5 3h9v7.5",
   more: "M6 4l4 4-4 4",
+  globe: "M8 2.5a5.5 5.5 0 1 0 0 11a5.5 5.5 0 1 0 0-11M2.5 8h11M8 2.5c-1.8 1.6-2.6 3.4-2.6 5.5s.8 3.9 2.6 5.5M8 2.5c1.8 1.6 2.6 3.4 2.6 5.5s-.8 3.9-2.6 5.5",
 } as const;
 export type MenuIconName = keyof typeof PATHS;
 
