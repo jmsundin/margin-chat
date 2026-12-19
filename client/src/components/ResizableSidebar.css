@@ -10,3 +10,5 @@
   .workspace-sidebar-pane > .thread-sidebar { width: min(340px, 88vw); height: auto; }
   .sidebar-resize-handle { display: none; }
 }
+/* Ask docked at the right: its handle sits on its left edge, next to the page. */
+.workspace-sidebar-pane.is-right > .sidebar-resize-handle { left: -6px; right: auto; }

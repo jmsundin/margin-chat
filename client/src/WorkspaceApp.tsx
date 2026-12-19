@@ -1020,6 +1020,8 @@ function WorkspaceAppContent({
   const [chatPanelWidth] = useState(INITIAL_CHAT_PANEL_WIDTH);
   const [isResizingChatPanel, setIsResizingChatPanel] = useState(false);
   const [isResizingSidebar, setIsResizingSidebar] = useState(false);
+  /** Where Ask docks on a computer: a pane beside the page, like the sidebar, instead of a sheet over it. */
+  const [askPaneHost, setAskPaneHost] = useState<HTMLDivElement | null>(null);
   const [resizingChatPanelConversationId, setResizingChatPanelConversationId] =
     useState<string | null>(null);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
@@ -5132,8 +5134,33 @@ function WorkspaceAppContent({
       title: summarySideDocTitle(source.title) });
   }
 
+  /** Ask answers saved as side documents this session, by message id, so the button still says Saved after Ask closes and reopens. */
+  const savedAskAnswersRef = useRef<Record<string, string>>({});
+
+  /** The side document an Ask answer was saved as: the one saved this session, or one under the page that still holds the answer as written. */
+  function savedAskAnswerFor(documentId: string, messageId: string, question: string, answer: string) {
+    const current = currentStateRef.current.conversations;
+    const known = savedAskAnswersRef.current[messageId];
+    if (known && current[known]) return known;
+    const content = answerSideDocContent(question, answer).trim();
+    if (!content) return undefined;
+    return current[documentId]?.childIds.find((id) => {
+      const child = current[id];
+      return child?.parentId === documentId && child.document?.blocks.some((block) => block.content.trim() === content);
+    });
+  }
+
+  /** Open (Ask panel): shows the side document an answer was saved as in full, even when it and its page don't both fit beside Ask. */
+  function handleOpenAskSavedDocument(id: string) {
+    handleSelectConversation(id, { nextViewMode: "chat" });
+    // After the usual scroll to the pair, which keeps the page whole and lets the side document's far edge go first.
+    window.setTimeout(() => {
+      panelRefs.current[id]?.closest<HTMLElement>("[data-document-id]")?.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "nearest" });
+    }, 450);
+  }
+
   /** Save as side doc (Ask panel): one answer kept as a side document of the page, under the question it answers. */
-  function handleSaveAnswerAsSideDocument(documentId: string, question: string, answer: string) {
+  function handleSaveAnswerAsSideDocument(documentId: string, question: string, answer: string, messageId?: string) {
     const source = currentStateRef.current.conversations[documentId];
     const content = answerSideDocContent(question, answer);
     if (!source || !content.trim()) return null;
@@ -5152,6 +5179,7 @@ function WorkspaceAppContent({
       currentStateRef.current = next;
       return next;
     });
+    if (messageId) savedAskAnswersRef.current[messageId] = sideDocument.id;
     return sideDocument.id;
   }
 
@@ -8526,6 +8554,10 @@ function WorkspaceAppContent({
 
   if (vault.vaultFolderPrompt || vaultFolderGateBusy) return <VaultFolderGate vault={vault} onBusyChange={setVaultFolderGateBusy} />;
 
+  /** Ask is open, for this document or the whole vault; on a computer it docks beside the page instead of covering it. */
+  const askDocked = !isMobileViewport && Boolean((noteChatFor && state.conversations[noteChatFor]) || vaultAnswer);
+  const askContainer = askDocked ? askPaneHost : undefined;
+
   return (
     <VaultMediaContext.Provider value={vault.media}>
     <DocumentTitleSuggestionContext.Provider value={suggestDocumentTitle}>
@@ -9058,6 +9090,11 @@ function WorkspaceAppContent({
             ) : null}
               </div>
             </div>
+            {askDocked ? <ResizableSidebar side="right" className="ask-pane" label="Ask panel" storageKey="margin-chat-ask-width"
+              defaultWidth={420} minWidth={320} maxWidth={900}
+              collapsed={false} mobile={false} onResizingChange={setIsResizingSidebar}>
+              <div ref={setAskPaneHost} className="ask-pane-host" />
+            </ResizableSidebar> : null}
 
           {!isTileView && !isGraphView && !maximizedDocument && connections.length ? (
             <ConnectorOverlay
@@ -9268,15 +9305,17 @@ function WorkspaceAppContent({
           })() : null}
           {noteChatFor && state.conversations[noteChatFor] ? (() => {
             const chat = findNoteChat(state.conversations, noteChatFor);
-            return <NoteChatPanel key={noteChatFor} open title={state.conversations[noteChatFor].title} messages={chat?.messages ?? []}
+            if (askDocked && !askPaneHost) return null;
+            return <NoteChatPanel key={noteChatFor} open container={askContainer} title={state.conversations[noteChatFor].title} messages={chat?.messages ?? []}
               draftKey={`${storageUserId}:ask-note:${noteChatFor}`}
               pending={Boolean(chat && (pendingConversationIds[chat.id] || chatExecutions.has(chat.id)))}
               onAsk={(question) => void handleAskAboutPage(noteChatFor, question)}
               play={isPlayPage(state.conversations[noteChatFor])}
               onSummarize={isPlayPage(state.conversations[noteChatFor]) || isHiddenFromAI(state.conversations[noteChatFor]) ? undefined
                 : () => { handleSummarizeIntoSideDocument(noteChatFor); closeNoteChat(); }}
-              onSaveAnswer={(question, answer) => handleSaveAnswerAsSideDocument(noteChatFor, question, answer)}
-              onOpenSaved={(id) => handleSelectConversation(id, { nextViewMode: "chat" })}
+              onSaveAnswer={(question, answer, messageId) => handleSaveAnswerAsSideDocument(noteChatFor, question, answer, messageId)}
+              savedFor={(messageId, question, answer) => savedAskAnswerFor(noteChatFor, messageId, question, answer)}
+              onOpenSaved={handleOpenAskSavedDocument}
               onStop={chat ? () => chatExecutions.abort([chat.id]) : undefined}
               settings={state.conversations[noteChatFor].vaultFile ? undefined : <>
                 <AIInstructionLine value={state.conversations[noteChatFor].aiInstruction} inherited={inheritedAIInstruction(state.conversations[noteChatFor])}
@@ -9286,7 +9325,7 @@ function WorkspaceAppContent({
               scopeSwitch={renderAskScopeSwitch("note")}
               onClose={closeNoteChat} />;
           })() : null}
-          {vaultAnswer && !(noteChatFor && state.conversations[noteChatFor]) ? <VaultAnswerPanel answer={vaultAnswer} onClose={closeVaultAnswer}
+          {vaultAnswer && !(noteChatFor && state.conversations[noteChatFor]) && !(askDocked && !askPaneHost) ? <VaultAnswerPanel answer={vaultAnswer} container={askContainer} onClose={closeVaultAnswer}
             onAsk={(question) => handleAnswerFromVault(question, { followUp: vaultAnswer.status !== "idle" })}
             scopeSwitch={renderAskScopeSwitch("vault")} draftKey={`${storageUserId}:ask-vault`}
             onOpenSource={handleOpenVaultAnswerSource} onSave={handleSaveVaultAnswer}

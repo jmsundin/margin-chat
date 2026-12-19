@@ -42,6 +42,8 @@ export interface VaultAnswerPanelProps {
   onAsk?: (question: string) => void;
   /** Switch to asking about the open document instead, under the title. */
   scopeSwitch?: ReactNode;
+  /** On a computer, the pane beside the page Ask docks into; absent, Ask is a sheet over the page (phones). */
+  container?: HTMLElement | null;
   /** Where an unsent question is kept on this device. */
   draftKey?: string;
 }
@@ -71,7 +73,7 @@ function EarlierAnswer({ content }: { content: string }) {
 /** Openings to finish, not whole questions: the vault's subjects are the user's own. */
 const VAULT_STARTERS = ["What have I written about ", "Summarize what I know about ", "Where do my notes disagree about "];
 
-export default function VaultAnswerPanel({ answer, onOpenSource, onSave, onOpenSaved, onStop, onRetry, onClose, onShowOnMap, onAsk, scopeSwitch, draftKey }: VaultAnswerPanelProps) {
+export default function VaultAnswerPanel({ answer, onOpenSource, onSave, onOpenSaved, onStop, onRetry, onClose, onShowOnMap, onAsk, scopeSwitch, draftKey, container }: VaultAnswerPanelProps) {
   const titleId = useId();
   const sheetStyle = useKeyboardSafeSheet();
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -111,7 +113,7 @@ export default function VaultAnswerPanel({ answer, onOpenSource, onSave, onOpenS
     return () => document.removeEventListener("keydown", onKey);
   }, [onClose]);
 
-  return createPortal(<aside className="note-chat vault-answer" style={sheetStyle} role="complementary" aria-labelledby={titleId}>
+  return createPortal(<aside className={`note-chat vault-answer${container ? " is-docked" : ""}`} style={container ? undefined : sheetStyle} role="complementary" aria-labelledby={titleId}>
     <header className="note-chat-head">
       <div>
         <h2 id={titleId}>Ask</h2>
@@ -183,5 +185,5 @@ export default function VaultAnswerPanel({ answer, onOpenSource, onSave, onOpenS
         }} />
       <button type="submit" className="note-chat-send" disabled={!draft.trim() || answer.status === "answering"}>Ask</button>
     </form> : null}
-  </aside>, document.body);
+  </aside>, container ?? document.body);
 }
