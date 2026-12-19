@@ -8,7 +8,7 @@
  * documents share as the reason. Neither costs an AI request.
  */
 import { isCompactDocument, type AppState, type Conversation } from "@margin-chat/workspace-contracts";
-import { alreadyConnected, terms } from "./relatedBeside";
+import { alreadyConnected, termOf } from "./relatedBeside";
 import { ownPassages, plainText } from "./rediscover";
 
 export interface RelatedSide { snippet: string; heading: string | null; blockId: string | null; pageNumber?: number | null }
@@ -84,7 +84,7 @@ function countWords(text: string) {
   for (const line of text.toLowerCase().split(/\n+/)) {
     previous = null;
     for (const raw of line.match(/[\p{L}\p{N}][\p{L}\p{N}'-]*/gu) ?? []) {
-      const [stem] = terms(raw);
+      const stem = termOf(raw);
       if (!stem || VAGUE.has(raw) || VAGUE.has(stem)) { previous = null; continue; }
       counts.set(stem, (counts.get(stem) ?? 0) + 1);
       if (!display.has(stem)) display.set(stem, raw);
@@ -99,6 +99,36 @@ function countWords(text: string) {
   return { counts, display };
 }
 
+/** A conversation is never changed in place, so its words are counted once and an index rebuilt later reuses them. */
+const wordCounts = new WeakMap<Conversation, ReturnType<typeof countWords>>();
+
+function wordsOf(conversation: Conversation) {
+  let words = wordCounts.get(conversation);
+  if (!words) {
+    words = countWords(documentText(conversation));
+    wordCounts.set(conversation, words);
+  }
+  return words;
+}
+
+/**
+ * The same index as buildWordIndex, with the reading of every document spread over short slices: `pause` lets
+ * the page draw and take taps in between. Resolves to null when `stopped` says nobody wants it any more.
+ */
+export async function buildWordIndexInSlices(state: Pick<AppState, "conversations">, pause: () => Promise<void>,
+  stopped: () => boolean = () => false, sliceMs = 8): Promise<WordIndex | null> {
+  let since = performance.now();
+  for (const conversation of Object.values(state.conversations)) {
+    if (conversation.noteChat || isCompactDocument(conversation) || wordCounts.has(conversation)) continue;
+    wordsOf(conversation);
+    if (performance.now() - since < sliceMs) continue;
+    await pause();
+    if (stopped()) return null;
+    since = performance.now();
+  }
+  return buildWordIndex(state);
+}
+
 export interface WordIndex { vectors: Map<string, WordVector>; idf: Map<string, number>; size: number; titles: Map<string, string> }
 
 /** Word weights for every document in the workspace (not margin notes or compact cards). */
@@ -108,7 +138,7 @@ export function buildWordIndex(state: Pick<AppState, "conversations">): WordInde
   const df = new Map<string, number>();
   for (const conversation of Object.values(state.conversations)) {
     if (conversation.noteChat || isCompactDocument(conversation)) continue;
-    const words = countWords(documentText(conversation));
+    const words = wordsOf(conversation);
     counted.set(conversation.id, words);
     titles.set(conversation.id, conversation.title.trim() || "Untitled");
     for (const term of words.counts.keys()) df.set(term, (df.get(term) ?? 0) + 1);
@@ -135,25 +165,34 @@ export function buildWordIndex(state: Pick<AppState, "conversations">): WordInde
 export function relatedByWords(index: WordIndex, documentId: string, exclude: ReadonlySet<string>, limit = RELATED_LIMIT): RelatedDocument[] {
   const mine = index.vectors.get(documentId);
   if (!mine) return [];
-  const found: RelatedDocument[] = [];
+  // Scores first, for every document; the shared words are listed only for the few that are shown.
+  const found: { id: string; title: string; similarity: number; other: WordVector }[] = [];
   for (const [id, other] of index.vectors) {
     if (id === documentId || exclude.has(id)) continue;
     let dot = 0;
+    let sharedWords = 0;
+    // Walking the shorter list finds the same shared terms with fewer look-ups.
+    const [few, many] = mine.weights.size <= other.weights.size ? [mine.weights, other.weights] : [other.weights, mine.weights];
+    for (const [term, weight] of few) {
+      const theirs = many.get(term);
+      if (!theirs) continue;
+      dot += weight * theirs;
+      // A shared phrase counts as its two words, which are shared too.
+      if (!term.includes(" ")) sharedWords += 1;
+    }
+    if (sharedWords < WORD_MIN_SHARED) continue;
+    const similarity = dot / (mine.norm * other.norm);
+    if (similarity < WORD_MIN_SCORE) continue;
+    found.push({ id, title: index.titles.get(id) ?? "Untitled", similarity, other });
+  }
+  return found.sort((a, b) => b.similarity - a.similarity || a.title.localeCompare(b.title)).slice(0, limit).map(({ other, ...entry }) => {
     const shared: [string, number][] = [];
     for (const [term, weight] of mine.weights) {
       const theirs = other.weights.get(term);
-      if (!theirs) continue;
-      dot += weight * theirs;
-      shared.push([term, weight * theirs]);
+      if (theirs) shared.push([term, weight * theirs]);
     }
-    // A shared phrase counts as its two words, which are shared too.
-    if (shared.filter(([term]) => !term.includes(" ")).length < WORD_MIN_SHARED) continue;
-    const similarity = dot / (mine.norm * other.norm);
-    if (similarity < WORD_MIN_SCORE) continue;
-    found.push({ id, title: index.titles.get(id) ?? "Untitled", similarity, basis: "words",
-      shared: sharedForDisplay(shared).map((term) => mine.display.get(term) ?? term) });
-  }
-  return found.sort((a, b) => b.similarity - a.similarity || a.title.localeCompare(b.title)).slice(0, limit);
+    return { ...entry, basis: "words" as const, shared: sharedForDisplay(shared).map((term) => mine.display.get(term) ?? term) };
+  });
 }
 
 /** The most telling shared terms, phrases first, leaving out a word its phrase already shows. */

@@ -271,6 +271,15 @@ export function parseFlashcards(docId: string, markdown: string): Flashcard[] {
   return parseFlashcardSources(docId, markdown).cards;
 }
 
+/**
+ * Whether this Markdown could hold a card at all: every way of writing one needs `::` (a `front :: back` line,
+ * a cloze, a `:::card` block) or a `?` line between a question and its answer. Lets a vault be looked through
+ * without parsing the many notes that hold none.
+ */
+export function mayHoldFlashcards(markdown: string): boolean {
+  return markdown.includes("::") || /^\s*\?{1,2}\s*$/mu.test(markdown);
+}
+
 /** Cards in a document made of several Markdown blocks. */
 export function parseDocumentFlashcards(docId: string, blocks: ReadonlyArray<{ content: string }>): Flashcard[] {
   return parseFlashcards(docId, blocks.map((block) => block.content).join("\n\n"));

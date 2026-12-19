@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { AppState, Conversation } from "@margin-chat/workspace-contracts";
 import { onSyncedSettingChange, writeSyncedSetting } from "./interfaceSettings";
-import { buildWordIndex, meaningTexts, relatedByWords, relatedExclusions, relatedFromCloud, wikipediaQueryFor, RELATED_LIMIT, type CloudRelatedResult, type RelatedCloudOptions, type RelatedDocument, type WordIndex } from "./relatedDocuments";
+import { buildWordIndex, buildWordIndexInSlices, meaningTexts, relatedByWords, relatedExclusions, relatedFromCloud, wikipediaQueryFor, RELATED_LIMIT, type CloudRelatedResult, type RelatedCloudOptions, type RelatedDocument, type WordIndex } from "./relatedDocuments";
 import { searchWikipediaTopics } from "./wikipedia";
 import type { PublicTopic } from "./publicKnowledge";
 
@@ -18,10 +18,35 @@ let wordIndex: { index: WordIndex; builtAt: number; size: number } | null = null
 const cloudCache = new Map<string, CloudRelatedResult>();
 const wikipediaCache = new Map<string, PublicTopic[]>();
 
-function currentWordIndex(state: Pick<AppState, "conversations">): WordIndex {
+/** After a document opens, and after the person stops writing in it, before its related documents are looked up. */
+const OPEN_REST_MS = 400;
+const EDIT_REST_MS = 2500;
+
+/** A turn of the page's own work (drawing, taps, typing) between slices of reading the vault. */
+const pause = () => new Promise<void>((resolve) => { window.setTimeout(resolve, 0); });
+
+/** Runs `work` once the page has been still for `restMs` and has a free moment. Returns how to call it off. */
+function whenIdle(work: () => void, restMs: number): () => void {
+  let idle: number | null = null;
+  const timer = window.setTimeout(() => {
+    // Safari has no requestIdleCallback; the work is sliced, so a plain turn is fine there.
+    if (typeof window.requestIdleCallback === "function") idle = window.requestIdleCallback(() => { idle = null; work(); }, { timeout: 2000 });
+    else work();
+  }, restMs);
+  return () => {
+    window.clearTimeout(timer);
+    if (idle !== null) window.cancelIdleCallback(idle);
+  };
+}
+
+/** The word index, read in slices so opening the app or a document never waits on the whole vault. */
+async function currentWordIndex(state: Pick<AppState, "conversations">, stopped: () => boolean): Promise<WordIndex | null> {
   const size = Object.keys(state.conversations).length;
-  if (!wordIndex || wordIndex.size !== size || Date.now() - wordIndex.builtAt > REBUILD_MS) wordIndex = { index: buildWordIndex(state), builtAt: Date.now(), size };
-  return wordIndex.index;
+  if (wordIndex && wordIndex.size === size && Date.now() - wordIndex.builtAt <= REBUILD_MS) return wordIndex.index;
+  const index = typeof performance === "undefined" ? buildWordIndex(state) : await buildWordIndexInSlices(state, pause, stopped);
+  if (!index) return null;
+  wordIndex = { index, builtAt: Date.now(), size };
+  return index;
 }
 
 /** For tests: forget what was found. */
@@ -71,15 +96,23 @@ export function useRelatedDocuments({ conversation, state, relatedCloud, wikiped
   const [wikipediaError, setWikipediaError] = useState(false);
   const latest = { state, conversation };
 
-  // On-device words: after the page settles, so opening a document never waits on it.
+  // On-device words: after the page settles, so opening a document never waits on it, and not between
+  // keystrokes: a document being written is looked at again once the writing rests.
+  const lookedUp = useRef("");
   useEffect(() => {
     if (!conversation) { setWords([]); return; }
-    const handle = window.setTimeout(() => {
+    const key = `${id}\n${limit}\n${revision}`;
+    let stopped = false;
+    const cancel = whenIdle(() => {
       const { state: now, conversation: doc } = latest;
       if (!doc) return;
-      setWords(relatedByWords(currentWordIndex(now), doc.id, relatedExclusions(doc, now), limit + 6));
-    }, 400);
-    return () => window.clearTimeout(handle);
+      void currentWordIndex(now, () => stopped).then((index) => {
+        if (stopped || !index) return;
+        lookedUp.current = key;
+        setWords(relatedByWords(index, doc.id, relatedExclusions(doc, now), limit + 6));
+      });
+    }, lookedUp.current === key ? EDIT_REST_MS : OPEN_REST_MS);
+    return () => { stopped = true; cancel(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, changedAt, limit, revision]);
 
