@@ -29,6 +29,12 @@ export interface NoteChatPanelProps {
   onSummarize?: () => void;
   /** Keep one answer as a side document of the page; returns the new document's id. */
   onSaveAnswer?: (question: string, answer: string, messageId: string) => string | null;
+  /** Puts one answer into the page, at the cursor or at the end; returns where it went, or null when it couldn't. */
+  onInsertAnswer?: (answer: string, where: "cursor" | "end") => AskAnswerInsertion | null;
+  /** Takes an inserted answer back out of the page. */
+  onUndoInsert?: (blockId: string) => void;
+  /** Turns one answer into a small network on the Map. */
+  onGraphAnswer?: (messageId: string, question: string, answer: string) => void;
   /** The side document an answer was already saved as, if it still exists, so reopening Ask doesn't offer to save it twice. */
   savedFor?: (messageId: string, question: string, answer: string) => string | undefined;
   /** Opens a side document an answer was saved as. */
@@ -39,19 +45,55 @@ export interface NoteChatPanelProps {
   container?: HTMLElement | null;
 }
 
-function Answer({ content, onSave, savedId, onOpenSaved }: { content: string; onSave?: () => void; savedId?: string; onOpenSaved?: (id: string) => void }) {
+/** Where Insert at cursor or Add to end put an answer: its block, so Undo can take it back out. */
+export interface AskAnswerInsertion { blockId: string; at: "cursor" | "end" }
+
+interface AnswerActions {
+  onSave?: () => void;
+  savedId?: string;
+  onOpenSaved?: (id: string) => void;
+  onInsert?: (where: "cursor" | "end") => void;
+  inserted?: AskAnswerInsertion;
+  onUndoInsert?: () => void;
+  onGraph?: () => void;
+}
+
+const icon = (path: ReactNode) => <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{path}</svg>;
+const INSERT_ICON = icon(<><path d="M4 6h16M4 18h16" /><path d="M12 9v6M9 12h6" /></>);
+const END_ICON = icon(<><path d="M4 5h16M4 10h16" /><path d="M12 14v6M9 17h6" /></>);
+const GRAPH_ICON = icon(<><circle cx="6" cy="12" r="2.2" /><circle cx="18" cy="6" r="2.2" /><circle cx="18" cy="18" r="2.2" /><path d="m8 11 8-4M8 13l8 4" /></>);
+const COPY_ICON = icon(<><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" /></>);
+
+function Answer({ content, latest, actions }: { content: string; latest: boolean; actions: AnswerActions }) {
   const { body } = useMemo(() => splitTryNext(content), [content]);
   const html = useMemo(() => renderObsidianMarkdownToHtml(body), [body]);
   const ref = useRef<HTMLDivElement>(null);
+  const [copied, setCopied] = useState(false);
   useLayoutEffect(() => { if (ref.current) void renderMermaidBlocksIn(ref.current); }, [html]);
-  return <div className="note-chat-answer-wrap">
+  useEffect(() => { if (!copied) return; const timer = window.setTimeout(() => setCopied(false), 1600); return () => window.clearTimeout(timer); }, [copied]);
+  const { onSave, savedId, onOpenSaved, onInsert, inserted, onUndoInsert, onGraph } = actions;
+  const shown = Boolean(onSave || onInsert || onGraph) && body.trim();
+  return <div className={`note-chat-answer-wrap${latest ? " is-latest" : ""}`}>
     <div ref={ref} className="note-chat-answer message-content is-markdown" dangerouslySetInnerHTML={{ __html: html }} />
-    {onSave && body.trim() ? <div className="note-chat-answer-actions">
-      {savedId
+    {shown ? <div className="note-chat-answer-actions" role="group" aria-label="Use this answer">
+      {onInsert ? inserted
+        ? <button type="button" className="note-chat-answer-action is-saved" onClick={onUndoInsert} title="Take this answer back out of the page">
+          {inserted.at === "cursor" ? INSERT_ICON : END_ICON}<span>{inserted.at === "cursor" ? "Inserted" : "Added to end"} · Undo</span></button>
+        : <>
+          <button type="button" className="note-chat-answer-action" onClick={() => onInsert("cursor")} title="Put this answer in the page under the line your cursor was last on">
+            {INSERT_ICON}<span>Insert at cursor</span></button>
+          <button type="button" className="note-chat-answer-action" onClick={() => onInsert("end")} title="Put this answer at the end of the page">
+            {END_ICON}<span>Add to end</span></button>
+        </> : null}
+      {onSave ? savedId
         ? <button type="button" className="note-chat-answer-action is-saved" onClick={() => onOpenSaved?.(savedId)} title="Open the side document this answer was saved as">
           <SideDocumentIcon size={14} /><span>Saved as side doc · Open</span></button>
         : <button type="button" className="note-chat-answer-action" onClick={onSave} title="Keep this answer as a side document beside the page">
-          <SideDocumentIcon size={14} /><span>Save as side doc</span></button>}
+          <SideDocumentIcon size={14} /><span>Save as side doc</span></button> : null}
+      {onGraph ? <button type="button" className="note-chat-answer-action" onClick={onGraph} title="Turn this answer into a small network on the Map: one node for the answer, one for each of its main points">
+        {GRAPH_ICON}<span>Graph</span></button> : null}
+      <button type="button" className="note-chat-answer-action" onClick={() => { void navigator.clipboard?.writeText(body.trim()).then(() => setCopied(true)).catch(() => undefined); }}
+        title="Copy this answer as Markdown">{COPY_ICON}<span>{copied ? "Copied" : "Copy"}</span></button>
     </div> : null}
   </div>;
 }
@@ -68,9 +110,11 @@ function TryNext({ items, onPick, label = TRY_NEXT_HEADING, lead }: { items: str
  * Ask: a quiet panel at the right of the page. Answers use the whole note, quote
  * the passages they lean on, and end with a short "Try next" list; picking one puts it in the box.
  */
-export default function NoteChatPanel({ open, title, messages, pending, onAsk, onStop, onClose, draftKey, settings, play = false, scopeSwitch, onSummarize, onSaveAnswer, onOpenSaved, savedFor, container }: NoteChatPanelProps) {
+export default function NoteChatPanel({ open, title, messages, pending, onAsk, onStop, onClose, draftKey, settings, play = false, scopeSwitch, onSummarize, onSaveAnswer, onOpenSaved, savedFor, onInsertAnswer, onUndoInsert, onGraphAnswer, container }: NoteChatPanelProps) {
   // Answers already kept as side documents, by message id, so the button says where it went.
   const [saved, setSaved] = useState<Record<string, string>>({});
+  // Answers put into the page this time Ask is open, by message id, so their button offers Undo.
+  const [inserted, setInserted] = useState<Record<string, AskAnswerInsertion>>({});
   const [draft, setDraftText] = useState(() => draftKey ? loadTextDraft(draftKey) : "");
   const setDraft = (text: string) => {
     setDraftText(text);
@@ -136,11 +180,25 @@ export default function NoteChatPanel({ open, title, messages, pending, onAsk, o
         if (message.role === "user") return <p key={message.id} className="note-chat-question">{message.content}</p>;
         const streaming = pending && message === last;
         const question = turns[index - 1]?.role === "user" ? turns[index - 1].content : "";
-        return <Answer key={message.id} content={message.content} savedId={saved[message.id] ?? (streaming ? undefined : savedFor?.(message.id, question, message.content))} onOpenSaved={onOpenSaved}
-          onSave={onSaveAnswer && !streaming ? () => {
+        const settled = !streaming;
+        return <Answer key={message.id} content={message.content} latest={message === last} actions={{
+          savedId: saved[message.id] ?? (settled ? savedFor?.(message.id, question, message.content) : undefined), onOpenSaved,
+          onSave: onSaveAnswer && settled ? () => {
             const id = onSaveAnswer(question, message.content, message.id);
             if (id) setSaved((current) => ({ ...current, [message.id]: id }));
-          } : undefined} />;
+          } : undefined,
+          onInsert: onInsertAnswer && settled ? (where) => {
+            const placed = onInsertAnswer(message.content, where);
+            if (placed) setInserted((current) => ({ ...current, [message.id]: placed }));
+          } : undefined,
+          inserted: inserted[message.id],
+          onUndoInsert: () => {
+            const placed = inserted[message.id];
+            if (placed) onUndoInsert?.(placed.blockId);
+            setInserted(({ [message.id]: _gone, ...rest }) => rest);
+          },
+          onGraph: onGraphAnswer && settled ? () => onGraphAnswer(message.id, question, message.content) : undefined,
+        }} />;
       }) : <>
         {play ? <>
           <p className="note-chat-intro">Ask about what's on screen. The AI sees the page as it looks now, what you typed into it and your notes on it.</p>

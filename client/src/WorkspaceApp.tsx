@@ -85,14 +85,14 @@ import {
 import DocumentChildrenMenu from "./components/DocumentChildrenMenu";
 import { DOCUMENT_MARGIN_GUTTER, DOCUMENT_MARKS_PHONE_WIDTH, DOCUMENT_MARKS_WIDTH, type DocumentMarginItem } from "./components/DocumentMargin";
 import NotebookCustomise from "./components/NotebookCustomise";
-import NoteChatPanel from "./components/NoteChatPanel";
+import NoteChatPanel, { type AskAnswerInsertion } from "./components/NoteChatPanel";
 import type { MapSpotlight } from "./lib/mapSpotlight";
 import VaultAnswerPanel, { type VaultAnswerState } from "./components/VaultAnswerPanel";
 import AskScopeSwitch from "./components/AskScopeSwitch";
 import { askScopeToOpen, readAskScope, writeAskScope, type AskScope } from "./lib/askScope";
 import { clampFullScreenMargin, FULL_SCREEN_MARGIN_SETTING, readFullScreenMarginWidth, writeFullScreenMarginWidth } from "./lib/fullScreenMargin";
 import { changedAnswerSources, createVaultAnswerDocument, findSavedAnswer, isVaultAnswer, markCitedPassages, updateVaultAnswerDocument, vaultAnswerMessages, vaultAnswerSettings } from "./lib/vaultAnswer";
-import { answerSideDocContent, buildNoteChatMessage, buildPlayChatMessage, findNoteChat, SUMMARY_SIDE_DOC_PROMPT, summarySideDocTitle } from "./lib/noteChat";
+import { answerSideDocContent, splitTryNext, buildNoteChatMessage, buildPlayChatMessage, findNoteChat, SUMMARY_SIDE_DOC_PROMPT, summarySideDocTitle } from "./lib/noteChat";
 import { momentNoteContent, readHtmlScreen, screenExcerpt } from "./lib/htmlScreens";
 import { decodePlaySources, encodePlaySources, playQuestions, playSourcesPath, setPlayContent } from "./lib/playContent";
 import { QUIZ_RUN_FILE_NAME, QUIZ_RUN_HTML } from "./lib/quizRunGame";
@@ -122,7 +122,7 @@ import { loadDocumentHistory, startDocumentHistorySync } from "./lib/documentHis
 import { getDocumentBackTarget, getDocumentKind, getPresentedParentId, recordDocumentNavigation, takeDocumentBack, type DocumentHistory } from "./lib/documentBreadcrumbs";
 import { joinDocumentBlocks } from "./lib/continuousDocument";
 import { defaultSelectionDestination } from "./lib/selectionDestination";
-import { getEditableDocument, getEditableDocumentText, insertDocumentBlock, remapDocumentRange, splitDocumentMarkdown, type EditableDocument, type DocumentGeneration } from "./lib/editableDocument";
+import { getEditableDocument, getEditableDocumentText, insertDocumentBlock, removeDocumentBlock, remapDocumentRange, splitDocumentMarkdown, type EditableDocument, type DocumentGeneration } from "./lib/editableDocument";
 import { buildDiagramAIMessage, buildDocumentAIMessage, documentAIInstruction, documentAIInstructionSource, QUESTION_PASSAGE_PROMPT, VISUALIZE_PASSAGE_PROMPT, type DiagramAIRequest, type PageBeside, type DocumentAIRequest } from "./lib/documentAI";
 import { findMermaidFences, hasSelectedDiagramInFocus, isMermaidDiagramPassage, mermaidDiagramReply } from "./lib/mermaidDiagrams";
 import { stepGridReply } from "./lib/stepGrid";
@@ -249,7 +249,7 @@ import { getConversationRequestPayload } from "./lib/chatContext";
 import { buildLookupMessages, defaultLanguagePair, guessTextLanguage, languageName, plainReadingText, rememberLanguagePair, meaningCardLine, parseLookupReply, partialLookupReply, savedMeaningIn, wordsDeckTitle, type DocumentLanguageLearning, type LanguagePair, type LookupAnswer, type LookupRequest, type PartialLookup, type SavedMeaning } from "./lib/languageLearning";
 import { loadVaultFileContext, nearestVaultFile } from "./lib/vaultFileContext";
 import { useChatStreams } from "./lib/useChatStreams";
-import { addAIChildNodes, type AIChildNodeProposal } from "./lib/aiChildNodes";
+import { addAIChildNodes, proposeAIChildNodes, type AIChildNodeProposal } from "./lib/aiChildNodes";
 import { pdfNavigationFor, requestPdfPage } from "./lib/pdfNavigation";
 import { pdfContentsDraftGoal, pdfOutlineRoadmapProposal, pdfRoadmapTitle, pdfStepPages, type PdfRoadmapSource } from "./lib/pdfRoadmap";
 import BookPages from "./components/BookPages";
@@ -5162,17 +5162,8 @@ function WorkspaceAppContent({
   /** Save as side doc (Ask panel): one answer kept as a side document of the page, under the question it answers. */
   function handleSaveAnswerAsSideDocument(documentId: string, question: string, answer: string, messageId?: string) {
     const source = currentStateRef.current.conversations[documentId];
-    const content = answerSideDocContent(question, answer);
-    if (!source || !content.trim()) return null;
-    const now = new Date().toISOString();
-    const sideDocument: Conversation = {
-      id: createId("conversation"), kind: "chat", title: excerpt(question.replace(/\s+/g, " ").trim(), 52) || "Answer", parentId: source.id,
-      serviceId: source.serviceId, modelId: source.modelId, ...(source.ai ? { ai: structuredClone(source.ai) } : {}),
-      documents: [...(source.documents ?? [])], branchAnchor: null,
-      childIds: [], messages: [], notes: [], createdAt: now, updatedAt: now,
-      document: { schemaVersion: 1, prompts: [], generations: [], blocks: [{ id: createId("block"), kind: "markdown", content,
-        authorship: "ai", createdAt: now, updatedAt: now }] },
-    };
+    const sideDocument = source ? answerSideDocument(source, question, answer) : null;
+    if (!source || !sideDocument) return null;
     setState((current) => {
       if (!current.conversations[source.id]) return current;
       const next = addChildConversation(current, sideDocument, { activate: true });
@@ -5181,6 +5172,98 @@ function WorkspaceAppContent({
     });
     if (messageId) savedAskAnswersRef.current[messageId] = sideDocument.id;
     return sideDocument.id;
+  }
+
+  /** One Ask answer as a side document of the page: the question quoted, then the answer, written by AI. */
+  function answerSideDocument(source: Conversation, question: string, answer: string): Conversation | null {
+    const content = answerSideDocContent(question, answer);
+    if (!content.trim()) return null;
+    const now = new Date().toISOString();
+    return {
+      id: createId("conversation"), kind: "chat", title: excerpt(question.replace(/\s+/g, " ").trim(), 52) || "Answer", parentId: source.id,
+      serviceId: source.serviceId, modelId: source.modelId, ...(source.ai ? { ai: structuredClone(source.ai) } : {}),
+      documents: [...(source.documents ?? [])], branchAnchor: null,
+      childIds: [], messages: [], notes: [], createdAt: now, updatedAt: now,
+      document: { schemaVersion: 1, prompts: [], generations: [], blocks: [{ id: createId("block"), kind: "markdown", content,
+        authorship: "ai", createdAt: now, updatedAt: now }] },
+    };
+  }
+
+  /**
+   * Insert at cursor / Add to end (Ask panel): the answer goes into the page as AI-written text, under the line
+   * the caret was last on in that page (before it, when the caret is at the start of a paragraph), or at the end.
+   */
+  function handleInsertAskAnswer(documentId: string, answer: string, where: "cursor" | "end"): AskAnswerInsertion | null {
+    const page = currentStateRef.current.conversations[documentId];
+    const content = splitTryNext(answer).body.trim();
+    if (!page || !content || page.vaultFile) return null;
+    const caret = where === "cursor" ? caretBlockIn(documentId) : undefined;
+    const target = caret ? getEditableDocument(page).blocks.find((block) => block.id === caret.blockId) : undefined;
+    let location: { blockId: string; offset: number; replaceTo?: number } | undefined;
+    if (caret && target) {
+      const offset = Math.min(caret.offset, target.content.length);
+      if (offset === 0 && target.content.trim()) location = { blockId: target.id, offset: 0 };
+      else {
+        const lineEnd = target.content.indexOf("\n", offset);
+        // Mid-paragraph, the answer goes after the caret's line; the line break there becomes the gap around it.
+        location = lineEnd === -1 ? { blockId: target.id, offset: target.content.length } : { blockId: target.id, offset: lineEnd, replaceTo: lineEnd + 1 };
+      }
+    }
+    const now = new Date().toISOString();
+    const block = { id: createId("block"), kind: "markdown" as const, content, authorship: "ai" as const, createdAt: now, updatedAt: now };
+    const placed = location ? insertDocumentBlock(page, block, location, now) : null;
+    const updated = placed && placed !== page ? placed : insertDocumentBlock(page, block, undefined, now);
+    if (updated === page) return null;
+    setState((current) => {
+      if (!current.conversations[documentId]) return current;
+      const next = replaceDocumentConversation(current, updated);
+      currentStateRef.current = next;
+      return next;
+    });
+    return { blockId: block.id, at: placed && placed !== page ? "cursor" : "end" };
+  }
+
+  /** Undo for Insert at cursor / Add to end: takes the inserted answer back out, if it is still there. */
+  function handleUndoAskInsert(documentId: string, blockId: string) {
+    setState((current) => {
+      const page = current.conversations[documentId];
+      if (!page) return current;
+      const updated = removeDocumentBlock(page, blockId);
+      if (updated === page) return current;
+      const next = replaceDocumentConversation(current, updated);
+      currentStateRef.current = next;
+      return next;
+    });
+  }
+
+  /**
+   * Graph (Ask panel): the answer becomes a small network on the Map: a side document of the page holding the answer,
+   * with a child document for each of its headings, list items or paragraphs, linked from its passage.
+   */
+  function handleGraphAskAnswer(documentId: string, messageId: string, question: string, answer: string) {
+    const current = currentStateRef.current;
+    const source = current.conversations[documentId];
+    if (!source) return false;
+    const savedId = savedAskAnswerFor(documentId, messageId, question, answer);
+    const saved = savedId ? current.conversations[savedId] : undefined;
+    const hub = saved ?? answerSideDocument(source, question, answer);
+    if (!hub) return false;
+    let next = saved ? current : addChildConversation(current, hub, { activate: false });
+    let childIds = saved?.childIds ?? [];
+    if (!childIds.length) {
+      const made = addAIChildNodes(next, hub.id, proposeAIChildNodes(getEditableDocument(next.conversations[hub.id] ?? hub).blocks), { createId });
+      next = made.state;
+      childIds = made.createdIds;
+    }
+    savedAskAnswersRef.current[messageId] = hub.id;
+    if (next !== current) {
+      currentStateRef.current = next;
+      // Built from the state as it stands; anything that changed it meanwhile wins, and the graph is skipped.
+      setState((latest) => latest === current ? next : latest);
+    }
+    showOnMap(`Answer: ${excerpt(question.replace(/\s+/g, " ").trim(), 60) || hub.title}`,
+      Object.fromEntries([[documentId, 0.6], [hub.id, 1], ...childIds.map((id) => [id, 0.9] as const)]));
+    return true;
   }
 
   /** Asks about a page; on a played page the question carries what its screen shows now. */
@@ -9318,6 +9401,9 @@ function WorkspaceAppContent({
                 : () => { handleSummarizeIntoSideDocument(noteChatFor); closeNoteChat(); }}
               onSaveAnswer={(question, answer, messageId) => handleSaveAnswerAsSideDocument(noteChatFor, question, answer, messageId)}
               savedFor={(messageId, question, answer) => savedAskAnswerFor(noteChatFor, messageId, question, answer)}
+              onInsertAnswer={state.conversations[noteChatFor].vaultFile ? undefined : (answer, where) => handleInsertAskAnswer(noteChatFor, answer, where)}
+              onUndoInsert={(blockId) => handleUndoAskInsert(noteChatFor, blockId)}
+              onGraphAnswer={(messageId, question, answer) => handleGraphAskAnswer(noteChatFor, messageId, question, answer)}
               onOpenSaved={handleOpenAskSavedDocument}
               onStop={chat ? () => chatExecutions.abort([chat.id]) : undefined}
               settings={state.conversations[noteChatFor].vaultFile ? undefined : <>
