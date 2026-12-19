@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal, flushSync } from "react-dom";
-import { editorActionsOf, insertCommand, runEditorCommand, type CaretMove, type EditorAction, type EditorCommand } from "../lib/editorCommands";
+import { editorActionsOf, insertCommand, lineCommand, runEditorCommand, type CaretMove, type EditorAction, type EditorCommand } from "../lib/editorCommands";
 import { MicIcon } from "./DictationButton";
 import { CODE_KEYS_ATTRIBUTE, codeKeyRows, sendCodeKey, type CodeKey } from "../lib/codeKeys";
 import { setMobileDockSlot } from "../lib/mobileDock";
@@ -222,7 +222,7 @@ export function MobileKeyboardProvider({ children }: { children: ReactNode }) {
     </div>, document.body)}
     {barShown && createPortal(<div className="mobile-keyboard-bar" role="toolbar" aria-label="Writing tools" data-mobile-keyboard-bar
       style={{ top: viewport.top + viewport.height - KEYBOARD_BAR_HEIGHT, left: viewport.left, width: viewport.width, height: KEYBOARD_BAR_HEIGHT }}>
-      {/* The writing keys: [[, the Markdown marks a phone keyboard buries, the date and indents, in a row that scrolls sideways. */}
+      {/* The writing keys: lists and indents first, then headings, quotes, [[, the Markdown marks and the date, in a row that scrolls sideways. */}
       <div className="mobile-keyboard-bar-keys">
         {keyboardBarButtons.map((button) => <KeyboardBarButton key={button.command} {...button} onRun={runCommand} />)}
       </div>
@@ -246,15 +246,11 @@ export function MobileKeyboardProvider({ children }: { children: ReactNode }) {
 
 const KEYBOARD_BAR_HEIGHT = 44;
 const iconProps = { width: 22, height: 22, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.7, strokeLinecap: "round" as const, strokeLinejoin: "round" as const, "aria-hidden": true };
-/** Markdown's marks, most used first: headings, bold/italic, lists, quotes, code, links, tasks, tables. */
+/** Markdown's marks a phone keyboard buries, most used first: emphasis, code, links, images, tables. */
 const markdownKeys: { text: string; label: string; shown?: string }[] = [
-  { text: "#", label: "Type # (heading)" },
   { text: "*", label: "Type * (emphasis), or wrap the selection" },
   { text: "**", label: "Type ** (bold), or wrap the selection" },
   { text: "_", label: "Type _ (italic), or wrap the selection" },
-  { text: "- ", label: "Type - (list item)", shown: "-" },
-  { text: "- [ ] ", label: "Type - [ ] (task)", shown: "☐" },
-  { text: "> ", label: "Type > (quote)", shown: ">" },
   { text: "`", label: "Type ` (code), or wrap the selection" },
   { text: "```", label: "Type ``` (code block)" },
   { text: "[", label: "Type [" },
@@ -266,14 +262,25 @@ const markdownKeys: { text: string; label: string; shown?: string }[] = [
   { text: "==", label: "Type == (highlight), or wrap the selection" },
   { text: "|", label: "Type | (table)" },
   { text: "$", label: "Type $ (math)" },
+  { text: "#", label: "Type # (tag)" },
 ];
+/**
+ * The writing bar's keys. Lists come first, as in a notes app: bullet, numbered and task keys turn the caret's whole line
+ * (every line of a selection) into that list or back, and the indent keys nest items under the one above. Then the
+ * heading and quote keys, which also act on the whole line, [[, the Markdown marks and the date.
+ */
 const keyboardBarButtons: { command: EditorCommand; label: string; icon: ReactNode }[] = [
+  { command: lineCommand("bullet"), label: "Bulleted list (tap again to remove)", icon: <svg {...iconProps}><path d="M10 6h11M10 12h11M10 18h11" /><circle cx="4.5" cy="6" r="1.3" fill="currentColor" /><circle cx="4.5" cy="12" r="1.3" fill="currentColor" /><circle cx="4.5" cy="18" r="1.3" fill="currentColor" /></svg> },
+  { command: lineCommand("number"), label: "Numbered list (tap again to remove)", icon: <svg {...iconProps}><path d="M10 6h11M10 12h11M10 18h11" /><path d="M3.5 4.5 5 3.8V8.2M3.4 8.2h3.1" strokeWidth={1.4} /><path d="M3.4 11.2c.3-.7 1-1 1.6-.9.7.1 1.2.6 1 1.3-.2.8-2.6 2.1-2.6 2.8h2.8" strokeWidth={1.4} /><path d="M3.5 16.4c.6-.6 2.7-.6 2.7.6 0 .8-.9 1-1.5 1 .8 0 1.7.3 1.6 1.2-.1 1.2-2.3 1.2-2.9.6" strokeWidth={1.4} /></svg> },
+  { command: lineCommand("task"), label: "Checklist (tap again to remove)", icon: <svg {...iconProps}><rect x="3" y="4" width="5" height="5" rx="1.2" /><path d="m3.8 15.8 1.4 1.4 2.6-3" /><path d="M11 6.5h10M11 16h10" /></svg> },
+  { command: "outdent", label: "Outdent (Shift+Tab)", icon: <svg {...iconProps}><path d="M11 6h10M11 12h10M11 18h10M7 9l-3 3 3 3" /></svg> },
+  { command: "indent", label: "Indent (Tab)", icon: <svg {...iconProps}><path d="M11 6h10M11 12h10M11 18h10M4 9l3 3-3 3" /></svg> },
+  { command: lineCommand("heading"), label: "Heading (tap again for a smaller one)", icon: <span className="mobile-keyboard-bar-text is-mark" aria-hidden="true">H</span> },
+  { command: lineCommand("quote"), label: "Quote (tap again to remove)", icon: <svg {...iconProps}><path d="M5 6v12M9.5 8h11M9.5 12h11M9.5 16h7" /></svg> },
   { command: "wiki-link", label: "Insert [[ link", icon: <span className="mobile-keyboard-bar-text" aria-hidden="true">[[</span> },
   ...markdownKeys.map(({ text, label, shown }) => ({ command: insertCommand(text), label,
     icon: <span className="mobile-keyboard-bar-text is-mark" aria-hidden="true">{shown ?? text}</span> })),
   { command: "date-time", label: "Insert date and time (Ctrl+D)", icon: <svg {...iconProps}><rect x="3" y="5" width="18" height="16" rx="2.5" /><path d="M3 10h18M8 3v4M16 3v4M8 14h2m4 0h2M8 17.5h2" /></svg> },
-  { command: "outdent", label: "Outdent (Shift+Tab)", icon: <svg {...iconProps}><path d="M11 6h10M11 12h10M11 18h10M7 9l-3 3 3 3" /></svg> },
-  { command: "indent", label: "Indent (Tab)", icon: <svg {...iconProps}><path d="M11 6h10M11 12h10M11 18h10M4 9l3 3-3 3" /></svg> },
 ];
 
 const keyboardBarActions: { command: EditorAction; label: string; icon: ReactNode; className?: string }[] = [

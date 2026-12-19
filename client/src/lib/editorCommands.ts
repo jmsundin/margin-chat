@@ -1,10 +1,18 @@
 import { formatDocumentDateTime } from "./documentDateTime";
+import { lineKindChanges, listIndentChanges, mapThroughChanges, type LineKind, type TextChange } from "./markdownEditing";
 
 /**
  * Actions the phone keyboard bar sends to whichever editor holds the caret. Ask AI, the caret's
  * ⋯ menu and voice typing are offered only when the field lists them in EDITOR_ACTIONS_ATTRIBUTE.
  */
-export type EditorCommand = "wiki-link" | "date-time" | "indent" | "outdent" | CaretMove | InsertCommand | EditorAction;
+export type EditorCommand = "wiki-link" | "date-time" | "indent" | "outdent" | CaretMove | InsertCommand | LineCommand | EditorAction;
+/** A line key on the writing bar: turns the caret's line (each line of a selection) into a list, quote or heading, or back. */
+export type LineCommand = `line:${LineKind}`;
+export function lineCommand(kind: LineKind): LineCommand { return `line:${kind}`; }
+/** The kind of line a line command makes, or null for any other command. */
+export function lineCommandKind(command: EditorCommand): LineKind | null {
+  return command.startsWith("line:") ? command.slice("line:".length) as LineKind : null;
+}
 /** One step of the writing bar's cursor pad. */
 export type CaretMove = "caret-left" | "caret-right" | "caret-up" | "caret-down";
 /** A Markdown key on the writing bar: types its text (and wraps a selection in the paired marks). */
@@ -65,12 +73,20 @@ export function runEditorCommand(field: HTMLElement, command: EditorCommand) {
     field.setSelectionRange(at, at);
     return true;
   }
+  const kind = lineCommandKind(command);
+  if (kind) {
+    if (!(field instanceof HTMLTextAreaElement)) return false;
+    return replaceInField(field, lineKindChanges(field.value, field.selectionStart ?? 0, field.selectionEnd ?? 0, kind));
+  }
   if (command === "wiki-link") return insertIntoField(field, "[[");
   if (command === "date-time") return insertIntoField(field, formatDocumentDateTime());
   if (!(field instanceof HTMLTextAreaElement)) return false;
   // Indent or outdent the caret's line by two spaces, like a code editor's Tab.
   const start = field.selectionStart ?? 0, end = field.selectionEnd ?? start;
   const lineStart = field.value.lastIndexOf("\n", start - 1) + 1;
+  // List items nest under the item above.
+  const list = listIndentChanges(field.value, start, end, command === "indent" ? "in" : "out");
+  if (list) return replaceInField(field, list);
   if (command === "indent") {
     field.setSelectionRange(lineStart, lineStart);
     insertIntoField(field, "  ");
@@ -90,5 +106,18 @@ function insertIntoField(field: HTMLTextAreaElement | HTMLInputElement, text: st
   if (text ? document.execCommand("insertText", false, text) : document.execCommand("delete")) return true;
   field.setRangeText(text, field.selectionStart ?? 0, field.selectionEnd ?? 0, "end");
   field.dispatchEvent(new Event("input", { bubbles: true }));
+  return true;
+}
+
+/** Makes the changes as one edit (one undo step), keeping the selection on the same text. */
+function replaceInField(field: HTMLTextAreaElement, changes: TextChange[]) {
+  if (!changes.length) return true;
+  const start = field.selectionStart ?? 0, end = field.selectionEnd ?? start;
+  const from = changes[0].from, to = changes[changes.length - 1].to;
+  let text = "", at = from;
+  for (const change of changes) { text += field.value.slice(at, change.from) + change.insert; at = change.to; }
+  field.setSelectionRange(from, to);
+  insertIntoField(field, text);
+  field.setSelectionRange(mapThroughChanges(start, changes, true), mapThroughChanges(end, changes, true));
   return true;
 }

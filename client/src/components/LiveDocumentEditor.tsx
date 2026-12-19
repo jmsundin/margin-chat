@@ -1,5 +1,5 @@
 import "../lib/dictationEditors";
-import { Annotation, Compartment, EditorSelection, EditorState, MapMode, Prec, StateEffect, StateField, Transaction, type Extension, type Range, type Text } from "@codemirror/state";
+import { Annotation, ChangeSet, Compartment, EditorSelection, EditorState, MapMode, Prec, StateEffect, StateField, Transaction, type Extension, type Range, type Text } from "@codemirror/state";
 import { Decoration, EditorView, WidgetType, drawSelection, keymap, layer, type DecorationSet, type LayerMarker, type ViewUpdate } from "@codemirror/view";
 import { cursorCharLeft, cursorCharRight, cursorLineDown, cursorLineUp, defaultKeymap, history, historyKeymap, indentLess, indentMore } from "@codemirror/commands";
 import { markdown } from "@codemirror/lang-markdown";
@@ -13,7 +13,7 @@ import type { RichDocumentAuthorship, RichDocumentEditorProps, RichDocumentInvoc
 import { describeAge, describeRun } from "../lib/documentAuthorship";
 import { notePaste, watchEditorCopies } from "../lib/pastedLines";
 import { renderObsidianMarkdownToHtml } from "../lib/markdown";
-import { codeLineBreak, getMarkdownBackspaceEdit, getMarkdownEnterEdit } from "../lib/markdownEditing";
+import { codeLineBreak, getMarkdownBackspaceEdit, getMarkdownEnterEdit, lineKindChanges, listIndentChanges, type TextChange } from "../lib/markdownEditing";
 import { formatDocumentDateTime } from "../lib/documentDateTime";
 import { drawingMarkdown, EMPTY_DRAWING, isDrawingMarkdown, readDrawing } from "../lib/documentDrawing";
 import { findMermaidFences, MERMAID_BLOCK_SELECTOR, replaceMermaidFence } from "../lib/mermaidDiagrams";
@@ -41,7 +41,7 @@ import { BLOCK_SEPARATOR, blockIndexAt, blockSelection, isTableBlock, layoutBloc
 import { livePreviewInline, type LivePreviewMode } from "../lib/livePreviewMarkdown";
 import { readDocumentViewMode, saveDocumentViewMode, subscribeDocumentEditorPreference } from "../lib/documentEditorPreference";
 import { editorViewFor } from "../lib/documentModes";
-import { EDITOR_ACTIONS_ATTRIBUTE, WRAPPING_MARKS, insertedText, isCaretMove, listenForEditorCommands, type EditorCommand } from "../lib/editorCommands";
+import { EDITOR_ACTIONS_ATTRIBUTE, WRAPPING_MARKS, insertedText, isCaretMove, lineCommandKind, listenForEditorCommands, type EditorCommand } from "../lib/editorCommands";
 import { findWikiLinkAround, findWikiLinkQuery, type WikiLinkDocument, type WikiLinkSuggestion } from "../lib/wikiLinkSuggestions";
 import WikiLinkMenu, { type WikiLinkMenuState } from "./WikiLinkMenu";
 import { LanguageLearningBar } from "./LanguageLookup";
@@ -1521,10 +1521,29 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
       view.dispatch(view.state.replaceSelection(text), { userEvent: "input", scrollIntoView: true });
       return true;
     }
-    if (command === "indent") return indentMore(view);
-    if (command === "outdent") return indentLess(view);
+    const kind = lineCommandKind(command);
+    if (kind) return changeLines(view, lineKindChanges(view.state.doc.toString(), view.state.selection.main.from, view.state.selection.main.to, kind));
+    if (command === "indent") return indentLines(view, "in");
+    if (command === "outdent") return indentLines(view, "out");
     view.dispatch(view.state.replaceSelection(command === "wiki-link" ? "[[" : formatDocumentDateTime()), { userEvent: "input", scrollIntoView: true });
     return true;
+  }
+
+  /** Makes the writing bar's line edits as one undo step, the caret staying on the same text. */
+  function changeLines(view: EditorView, changes: TextChange[]) {
+    if (!changes.length) return true;
+    const set = ChangeSet.of(changes, view.state.doc.length);
+    view.dispatch({ changes: set, selection: view.state.selection.map(set, 1), userEvent: "input", scrollIntoView: true });
+    return true;
+  }
+
+  /** Tab and Shift+Tab: list items nest under the item above (so numbered items nest too); other lines indent as code does. */
+  function indentLines(view: EditorView, direction: "in" | "out") {
+    if (view.state.readOnly) return false;
+    const main = view.state.selection.main;
+    const changes = listIndentChanges(view.state.doc.toString(), main.from, main.to, direction);
+    if (changes) return changeLines(view, changes);
+    return direction === "in" ? indentMore(view) : indentLess(view);
   }
 
   /** Puts `[[Title]]` in place of what was typed, closing the brackets, with the caret after them. */
@@ -1736,8 +1755,8 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
   }
 
   // The editor is created once per document; its handlers reach this render through these proxies.
-  const handlers = useRef({ commit, editorCommand, notifySelection, notifyPreviewSelection, clearDiagramSelection, enter, backspace, deleteForward, moveBlock, insertMediaFiles, setMode, invoke, placeAskButton, followAutoChange, openCaretMenu, longPress, tap, tapEnd, touchStartsOnCaret, followCaret, updateLinkMenu, linkMenuKey, updateSlashMenu, slashMenuKey, openWikiLinkTarget });
-  handlers.current = { commit, editorCommand, notifySelection, notifyPreviewSelection, clearDiagramSelection, enter, backspace, deleteForward, moveBlock, insertMediaFiles, setMode, invoke, placeAskButton, followAutoChange, openCaretMenu, longPress, tap, tapEnd, touchStartsOnCaret, followCaret, updateLinkMenu, linkMenuKey, updateSlashMenu, slashMenuKey, openWikiLinkTarget };
+  const handlers = useRef({ commit, editorCommand, notifySelection, notifyPreviewSelection, clearDiagramSelection, enter, backspace, deleteForward, moveBlock, insertMediaFiles, setMode, invoke, placeAskButton, followAutoChange, openCaretMenu, longPress, tap, tapEnd, touchStartsOnCaret, followCaret, updateLinkMenu, linkMenuKey, updateSlashMenu, slashMenuKey, openWikiLinkTarget, indentLines });
+  handlers.current = { commit, editorCommand, notifySelection, notifyPreviewSelection, clearDiagramSelection, enter, backspace, deleteForward, moveBlock, insertMediaFiles, setMode, invoke, placeAskButton, followAutoChange, openCaretMenu, longPress, tap, tapEnd, touchStartsOnCaret, followCaret, updateLinkMenu, linkMenuKey, updateSlashMenu, slashMenuKey, openWikiLinkTarget, indentLines };
   useEffect(() => {
     let frame = 0;
     const changed = () => { window.cancelAnimationFrame(frame); frame = window.requestAnimationFrame(() => handlers.current.notifyPreviewSelection()); };
@@ -1878,8 +1897,8 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
           { key: "Shift-Enter", run: (view) => { if (view.state.readOnly) return false; view.dispatch(view.state.replaceSelection("\n"), { userEvent: "input", scrollIntoView: true }); return true; } },
           { key: "Backspace", run: (view) => proxy.current.backspace(view) },
           { key: "Delete", run: (view) => proxy.current.deleteForward(view) },
-          { key: "Tab", run: (view) => indentMore(view) },
-          { key: "Shift-Tab", run: (view) => indentLess(view) },
+          { key: "Tab", run: (view) => proxy.current.indentLines(view, "in") },
+          { key: "Shift-Tab", run: (view) => proxy.current.indentLines(view, "out") },
           { key: "Alt-ArrowUp", run: (view) => proxy.current.moveBlock(view, -1) },
           { key: "Alt-ArrowDown", run: (view) => proxy.current.moveBlock(view, 1) },
           { key: "Mod-b", run: (view) => !view.state.readOnly && toggleWrap(view, "**") },
