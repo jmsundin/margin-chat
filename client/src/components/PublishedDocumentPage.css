@@ -17,3 +17,7 @@
   .published-page-paper { padding: 20px 16px 60px; }
   .published-page-title { font-size: 24px; }
 }
+/* Phones: the brand link is a 40px tap target; negative margins keep the header the same height. */
+@media (pointer: coarse) {
+  .published-page-brand { display: inline-flex; align-items: center; min-height: 40px; margin: -8px 0; padding: 0 6px; margin-left: -6px; }
+}
