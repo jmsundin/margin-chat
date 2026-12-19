@@ -188,14 +188,14 @@ await act(async () => { view.dispatch({ changes: { from: draftStart, to: draftSt
 // Typing `/` opens the command list under the caret; `/ai` + Enter opens Ask AI there and removes what was typed.
 await select(draftStart);
 await type("/");
-assert.ok(container.querySelector(".slash-command-menu"), "/ on an empty line opens the command list");
-assert.ok(container.querySelectorAll("[data-slash-command]").length > 10, "a bare / lists every command");
+assert.ok(document.querySelector(".slash-command-menu"), "/ on an empty line opens the command list");
+assert.ok(document.querySelectorAll("[data-slash-command]").length > 10, "a bare / lists every command");
 await type("ai");
-assert.equal(container.querySelector('[data-slash-command][aria-selected="true"]')?.getAttribute("data-slash-command"), "ai", "/ai picks Ask AI first");
+assert.equal(document.querySelector('[data-slash-command][aria-selected="true"]')?.getAttribute("data-slash-command"), "ai", "/ai picks Ask AI first");
 await key("Enter");
 assert.equal(invocations.length, 1, "/ai + Enter opens Ask AI");
 assert.equal(invocations[0].markdown, "", "the typed /ai is removed");
-assert.ok(!container.querySelector(".slash-command-menu"), "the list closes once a command runs");
+assert.ok(!document.querySelector(".slash-command-menu"), "the list closes once a command runs");
 assert.ok(latest.some((item) => item.id === invocations[0].blockId), "the empty line is saved before AI writes there");
 await act(async () => { invocations[0].restoreFocus(); });
 
@@ -213,19 +213,19 @@ assert.ok(!text().includes("/h2"));
 const escapeAt = view.state.selection.main.head;
 await type(" /quo");
 await key("Escape");
-assert.ok(!container.querySelector(".slash-command-menu"), "Escape closes the list");
+assert.ok(!document.querySelector(".slash-command-menu"), "Escape closes the list");
 assert.ok(text().includes("Groceries /quo"), "Escape keeps the typed text");
 await act(async () => { view.dispatch({ changes: { from: escapeAt, to: view.state.selection.main.head } }); });
 
 // A `/` inside a word, a URL, or code is plain text; a query nothing matches closes the list.
 await type(" and/or https://example.com/a");
-assert.ok(!container.querySelector(".slash-command-menu"), "/ after a letter doesn't open the list");
+assert.ok(!document.querySelector(".slash-command-menu"), "/ after a letter doesn't open the list");
 await type(" /zzzq");
-assert.ok(!container.querySelector(".slash-command-menu"), "nothing matches, so no list");
+assert.ok(!document.querySelector(".slash-command-menu"), "nothing matches, so no list");
 await act(async () => { setBlocks([...latest, block("fence", "```\nls\n```")]); });
 await select(text().indexOf("ls\n```") + 2);
 await type(" /");
-assert.ok(!container.querySelector(".slash-command-menu"), "/ in code is plain text");
+assert.ok(!document.querySelector(".slash-command-menu"), "/ in code is plain text");
 
 // Changes from outside (another tab, AI streaming) update the editor without becoming edits.
 const outsideCount = changes.length;

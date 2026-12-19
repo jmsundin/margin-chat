@@ -1,4 +1,5 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import type { SlashCommand } from "../lib/slashCommands";
 import "./WikiLinkMenu.css";
 import "./SlashCommandMenu.css";
@@ -32,7 +33,7 @@ export default function SlashCommandMenu({ menu, onPick, onHover }: {
   }, [menu.index, menu.items]);
   // Group headings only on the full list; a search shows matches best first.
   const grouped = !menu.query;
-  return <div ref={listRef} className={`wiki-link-menu slash-command-menu${menu.above ? " is-above" : ""}`} role="listbox" aria-label="Commands"
+  return floatOverWindow(<div ref={listRef} className={`wiki-link-menu slash-command-menu${menu.above ? " is-above" : ""}`} role="listbox" aria-label="Commands"
     style={{ top: menu.top, left: menu.left, maxHeight: menu.maxHeight, visibility: menu.placed ? undefined : "hidden" }}
     // Keeps the caret, and a phone's keyboard, in the document while you pick.
     onPointerDown={(event) => event.preventDefault()} onMouseDown={(event) => event.preventDefault()}>
@@ -45,5 +46,13 @@ export default function SlashCommandMenu({ menu, onPick, onHover }: {
         <span className="wiki-link-option-detail">{command.hint}</span>
       </div>
     </div>)}
-  </div>;
+  </div>);
+}
+
+/**
+ * Caret menus are drawn over the whole window, not inside the editor, so an editor in a small box,
+ * such as a margin note, never cuts them off. Their `top` and `left` are window positions.
+ */
+export function floatOverWindow(menu: ReactNode) {
+  return typeof document === "undefined" ? menu : createPortal(menu, document.body);
 }
