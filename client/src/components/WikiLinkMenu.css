@@ -1,7 +1,7 @@
 .wiki-link-menu {
   background: var(--panel-strong); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 6px 24px rgba(0, 0, 0, .16);
   box-sizing: border-box; color: var(--ink); max-height: 264px; max-width: calc(100% - 8px); overflow-y: auto; overscroll-behavior: contain;
-  padding: 4px; position: fixed; width: 320px; z-index: 10000;
+  padding: 4px; position: fixed; width: 320px; z-index: var(--z-popover);
 }
 .wiki-link-menu.is-above { transform: translateY(-100%); }
 .wiki-link-option { border-radius: 7px; cursor: pointer; display: flex; flex-direction: column; gap: 1px; padding: 6px 10px; }
