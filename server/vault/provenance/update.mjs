@@ -11,8 +11,10 @@ import { PROTECTED_AUTHORS, documentLines, forwardBlocks, sha256, splitLines, wr
 
 /**
  * Line-level edits by a connected app (MCP `update_document`). Every operation
- * names its lines by the revision the agent read, and every line it replaces or
- * deletes must still hash to what the agent saw. Under the default policy no
+ * names its lines by the revision the agent read, and every line it replaces
+ * must still hash to what the agent saw. An agent may rewrite content in place
+ * but never remove it: there is no delete, a replacement can't be empty, and a
+ * replacement of a long passage can't cut most of it away (`KEPT_SHARE`). Under the default policy no
  * operation may touch a line the member wrote (or one whose author is unknown):
  * if any does, nothing is applied. Insertions are never modifications.
  * Deterministic: no model is called anywhere here.
@@ -22,6 +24,11 @@ export const MAX_OPERATIONS = 50;
 export const MAX_NEW_TEXT = 20_000;
 const REASON_CHARACTERS = 280;
 const SNIPPET = 80;
+/** A rewrite of at least `SHRINK_FROM` characters of text must keep this share of its length: an update, not a removal. */
+export const KEPT_SHARE = 0.5;
+export const SHRINK_FROM = 200;
+const REMOVAL = "Connected apps can update content but never remove it.";
+const size = (text) => text.replace(/\s+/gu, "").length;
 
 export class UpdateRefused extends Error {
   constructor(code, status, message, details = {}) {
@@ -44,10 +51,13 @@ export function validateOperations(operations) {
     const at = `Operation ${index + 1}`;
     if (!operation || typeof operation !== "object") refuse("INVALID_OPERATIONS", 400, `${at} must be an object.`);
     const op = operation.op;
-    if (!["replace_lines", "insert_lines", "delete_lines", "append_block"].includes(op)) {
-      refuse("INVALID_OPERATIONS", 400, `${at}: op is replace_lines, insert_lines, delete_lines or append_block.`);
+    if (op === "delete_lines") {
+      refuse("REMOVAL_NOT_ALLOWED", 403, `${at}: ${REMOVAL} To correct or bring lines up to date, rewrite them with replace_lines.`);
     }
-    const text = op === "delete_lines" ? "" : operation.new_text;
+    if (!["replace_lines", "insert_lines", "append_block"].includes(op)) {
+      refuse("INVALID_OPERATIONS", 400, `${at}: op is replace_lines, insert_lines or append_block.`);
+    }
+    const text = operation.new_text;
     if (typeof text !== "string") refuse("INVALID_OPERATIONS", 400, `${at} needs new_text.`);
     if (text.length > MAX_NEW_TEXT) refuse("INVALID_OPERATIONS", 400, `${at}: new_text can be at most ${MAX_NEW_TEXT} characters.`);
     if (op === "append_block") {
@@ -64,6 +74,9 @@ export function validateOperations(operations) {
     if (!integer(start) || !integer(end) || start < 0 || end < start) refuse("INVALID_OPERATIONS", 400, `${at}: start_line and end_line are an inclusive range.`);
     if (!Array.isArray(expected) || expected.length !== end - start + 1 || expected.some((hash) => typeof hash !== "string")) {
       refuse("INVALID_OPERATIONS", 400, `${at}: expected_sha256 lists the hash of each line in the range, in order.`);
+    }
+    if (!text.trim()) {
+      refuse("REMOVAL_NOT_ALLOWED", 403, `${at}: ${REMOVAL} replace_lines needs the lines' new wording in new_text.`);
     }
     return { index, op, blockId: operation.block_id, start, end, expected, text };
   });
@@ -129,18 +142,24 @@ export function applyOperations({ file, blocks, operations, policy, createBlockI
           offending.push({ block_id: blockId, line, author_label: author.label ?? (author.type === "human" ? "You" : "Unknown"), snippet: snippet(base[line]) });
         }
       }
+      // A rewrite that drops most of a long passage is a removal by another name.
+      const was = size(base.slice(from, to).join("\n"));
+      if (was >= SHRINK_FROM && size(operation.text) < was * KEPT_SHARE) {
+        refuse("REMOVAL_NOT_ALLOWED", 403,
+          `Operation ${operation.index + 1} would cut most of lines ${from} to ${to - 1} of block ${blockId}. ${REMOVAL} Keep what the lines say and change only what is wrong or out of date.`,
+          { block_id: blockId, start_line: from, end_line: to - 1 });
+      }
     }
     // Apply from the bottom up so earlier line numbers stay valid; insertions
     // at one point keep the order they were sent in.
     const ordered = [...list].sort((a, b) => b.from - a.from || (a.insert === b.insert ? b.operation.index - a.operation.index : a.insert ? 1 : -1));
     for (const { operation, from, to } of ordered) {
-      const lines = operation.op === "delete_lines" || (operation.op === "replace_lines" && operation.text === "") ? [] : splitLines(operation.text);
-      target.lines.splice(from, to - from, ...lines);
+      target.lines.splice(from, to - from, ...splitLines(operation.text));
     }
   }
   if (offending.length) {
     refuse("PROTECTED_AUTHORSHIP", 403,
-      "This update changes lines the user wrote, so nothing was changed. Edit only lines get_document_blame shows as not theirs, insert new lines around theirs, or add your suggestion as a new block.",
+      "This update changes lines the user wrote, so nothing was changed. Rewrite only lines get_document_blame shows as not theirs, insert new lines around theirs, or add your suggestion as a new block.",
       { protected_lines: offending });
   }
   for (const operation of operations) {

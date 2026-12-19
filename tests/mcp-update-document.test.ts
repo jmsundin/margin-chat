@@ -79,16 +79,15 @@ describe("update_document", () => {
     const updated = await tools().update({ document_id: "C", base_revision_id: blame.revision_id, reason: "Tighten the intro",
       operations: [
         { op: "replace_lines", block_id: "ai1", start_line: 1, end_line: 1, expected_sha256: hashes(["AI detail."]), new_text: "Sharper detail.\nAnd one more." },
-        { op: "delete_lines", block_id: "ai2", start_line: 0, end_line: 0, expected_sha256: hashes(["AI kept."]) },
         { op: "insert_lines", block_id: "mine", after_line: 0, new_text: "Agent note between Jon's lines." },
         { op: "append_block", new_text: "A new section by the agent." },
       ] });
-    expect(updated).toMatchObject({ ok: true, document_id: "C", previous_revision_id: blame.revision_id, changed: { added: 3, modified: 1, deleted: 1 },
+    expect(updated).toMatchObject({ ok: true, document_id: "C", previous_revision_id: blame.revision_id, changed: { added: 3, modified: 1, deleted: 0 },
       authorship: { humanLines: 4 } });
     const after = await tools().blame({ document_id: "C" });
     expect(after.revision_id).toBe(updated.revision_id);
     expect(after.blocks.map((block: any) => block.lines.map((line: any) => `${line.author.type}`).join(","))).toEqual([
-      "ai,agent,agent", "human,agent,human,human", "human", "agent"]);
+      "ai,agent,agent", "human,agent,human,human", "ai,human", "agent"]);
     // Jon's lines keep their origin; the agent's new lines name it and this revision.
     expect(after.blocks[1].lines[0].origin_revision_id).toBe(blame.blocks[1].lines[0].origin_revision_id);
     expect(after.blocks[0].lines[1].author).toEqual({ type: "agent", label: "Muse" });
@@ -111,11 +110,10 @@ describe("update_document", () => {
     expect(await revisionCount(vault)).toBe(before);
     const b = await tools().blame({ document_id: "B" });
     expect(await tools().update({ document_id: "B", base_revision_id: b.revision_id, operations: [
-      { op: "delete_lines", block_id: "jon", start_line: 2, end_line: 2, expected_sha256: hashes(["Third."]) }] })).toMatchObject({ code: "PROTECTED_AUTHORSHIP" });
-    // A move is a delete plus an insert: refused for Jon's lines.
+      { op: "replace_lines", block_id: "jon", start_line: 2, end_line: 2, expected_sha256: hashes(["Third."]), new_text: "Third, reworded." }] })).toMatchObject({ code: "PROTECTED_AUTHORSHIP" });
+    // A move rewrites two of Jon's lines: refused.
     expect(await tools().update({ document_id: "B", base_revision_id: b.revision_id, operations: [
-      { op: "delete_lines", block_id: "jon", start_line: 0, end_line: 0, expected_sha256: hashes(["First."]) },
-      { op: "insert_lines", block_id: "jon", after_line: 2, new_text: "First." }] })).toMatchObject({ code: "PROTECTED_AUTHORSHIP" });
+      { op: "replace_lines", block_id: "jon", start_line: 0, end_line: 1, expected_sha256: hashes(["First.", "Second."]), new_text: "Second.\nFirst." }] })).toMatchObject({ code: "PROTECTED_AUTHORSHIP" });
     expect(await revisionCount(vault)).toBe(before);
     // Insertion between Jon's lines is not modification.
     expect(await tools().update({ document_id: "B", base_revision_id: b.revision_id, operations: [
@@ -129,7 +127,7 @@ describe("update_document", () => {
     expect(blame.inferred).toBe(true);
     expect(blame.blocks[2].lines.map((line: any) => line.author.type)).toEqual(["unknown", "unknown"]);
     expect(await tools().update({ document_id: "C", base_revision_id: blame.revision_id, operations: [
-      { op: "delete_lines", block_id: "ai2", start_line: 0, end_line: 0, expected_sha256: hashes(["AI kept."]) }] })).toMatchObject({ code: "PROTECTED_AUTHORSHIP" });
+      { op: "replace_lines", block_id: "ai2", start_line: 0, end_line: 0, expected_sha256: hashes(["AI kept."]), new_text: "AI changed." }] })).toMatchObject({ code: "PROTECTED_AUTHORSHIP" });
   });
 
   test("locked refuses before diffing; open allows what the default refuses (fixture F)", async () => {
@@ -149,11 +147,44 @@ describe("update_document", () => {
     expect(await tools().update({ document_id: "C", base_revision_id: "a".repeat(64), operations: [{ op: "append_block", new_text: "x" }] }))
       .toMatchObject({ code: "STALE_REVISION", status: 409, current_revision_id: blame.revision_id });
     expect(await tools().update({ document_id: "C", base_revision_id: blame.revision_id, operations: [
-      { op: "delete_lines", block_id: "ai1", start_line: 0, end_line: 0, expected_sha256: hashes(["Not this."]) }] }))
+      { op: "replace_lines", block_id: "ai1", start_line: 0, end_line: 0, expected_sha256: hashes(["Not this."]), new_text: "x" }] }))
       .toMatchObject({ code: "LINE_CHANGED", status: 409, block_id: "ai1", line: 0 });
     expect(await tools().update({ document_id: "C", base_revision_id: blame.revision_id, operations: [
-      { op: "delete_lines", block_id: "ai1", start_line: 0, end_line: 1, expected_sha256: hashes(["AI intro.", "AI detail."]) },
+      { op: "replace_lines", block_id: "ai1", start_line: 0, end_line: 1, expected_sha256: hashes(["AI intro.", "AI detail."]), new_text: "Both, reworded." },
       { op: "insert_lines", block_id: "ai1", after_line: 0, new_text: "x" }] })).toMatchObject({ code: "OVERLAPPING_OPERATIONS", status: 400 });
+  });
+
+  test("content is updated in place, never removed: no delete, no empty rewrite, no rewrite that cuts most of a passage", async () => {
+    const { vault, tools, writer } = await setup();
+    const blame = await tools().blame({ document_id: "C" });
+    const before = await revisionCount(vault);
+    const refusedRemoval = { ok: false, code: "REMOVAL_NOT_ALLOWED", status: 403 };
+    // Not even lines an AI wrote can be deleted, alone or beside a good operation.
+    expect(await tools().update({ document_id: "C", base_revision_id: blame.revision_id, operations: [
+      { op: "append_block", new_text: "Fine on its own." },
+      { op: "delete_lines", block_id: "ai1", start_line: 0, end_line: 0, expected_sha256: hashes(["AI intro."]) }] })).toMatchObject(refusedRemoval);
+    for (const new_text of ["", "  \n "]) {
+      expect(await tools().update({ document_id: "C", base_revision_id: blame.revision_id, operations: [
+        { op: "replace_lines", block_id: "ai1", start_line: 0, end_line: 1, expected_sha256: hashes(["AI intro.", "AI detail."]), new_text }] })).toMatchObject(refusedRemoval);
+    }
+    // Open lets an app rewrite Jon's lines, not remove them.
+    const open = await tools().blame({ document_id: "open" });
+    expect(await tools().update({ document_id: "open", base_revision_id: open.revision_id, operations: [
+      { op: "delete_lines", block_id: "j", start_line: 0, end_line: 0, expected_sha256: hashes(["Jon."]) }] })).toMatchObject(refusedRemoval);
+    expect(await revisionCount(vault)).toBe(before);
+
+    const facts = ["Rapamycin extends lifespan in mice across several independent studies.", "The effect is seen in both sexes and when started late in life.",
+      "Human trials so far are small and measure immune function, not lifespan.", "Dosing in people is usually weekly rather than daily."];
+    const created = await writer().run("create_document", { title: "Rapamycin", content: facts.join("\n") });
+    const doc = await tools().blame({ document_id: created.document_id });
+    const whole = { op: "replace_lines", block_id: doc.blocks[0].block_id, start_line: 0, end_line: 3, expected_sha256: hashes(facts) };
+    expect(await tools().update({ document_id: created.document_id, base_revision_id: created.revision_id, operations: [{ ...whole, new_text: "Rapamycin: see elsewhere." }] }))
+      .toMatchObject({ ...refusedRemoval, block_id: doc.blocks[0].block_id, start_line: 0, end_line: 3 });
+    // The same passage brought up to date, a little tighter, is an update.
+    const revised = [facts[0], "The effect holds in both sexes, even when started late.", "Human trials are still small; a 2026 trial measured immune function, not lifespan.", facts[3]];
+    expect(await tools().update({ document_id: created.document_id, base_revision_id: created.revision_id, operations: [{ ...whole, new_text: revised.join("\n") }] }))
+      .toMatchObject({ ok: true, changed: { added: 0, modified: 2, deleted: 0 } });
+    expect((await tools().readAuthorship(created.document_id))!.blocks[0].lines.map((line: any) => line.text)).toEqual(revised);
   });
 
   test("hidden documents, chats and PDF-backed documents are refused", async () => {

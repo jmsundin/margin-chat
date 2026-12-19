@@ -193,7 +193,7 @@ describe("MCP server", () => {
     const refused = await (await rpc(reader, "tools/call", { name: "create_document", arguments: { title: "x", content: "y" } })).json();
     expect(refused.error).toMatchObject({ code: -32602, message: expect.stringContaining("can add documents") });
     const init = await (await rpc(writer, "initialize", { protocolVersion: "2025-06-18", capabilities: {} })).json();
-    expect(init.result.instructions).toContain("the user's own lines can't be changed, moved or deleted");
+    expect(init.result.instructions).toContain("You can update content but never remove it");
 
     const created = (await call(writer, "create_document", { title: "Pricing research: notes/plan", content: "Competitors charge per seat.",
       relations: [{ type: "part-of", document_id: "plan" }] })).structuredContent;
@@ -254,7 +254,7 @@ describe("MCP server", () => {
     const planRead = (await call(other, "read_document", { document_id: "plan", include_authorship: true })).structuredContent.document;
     const pricing = planRead.blocks.find((block: any) => block.block_id === "pricing");
     const refusedUpdate = await call(other, "update_document", { document_id: "plan", base_revision_id: planRead.revision_id,
-      operations: [{ op: "delete_lines", block_id: "pricing", start_line: 0, end_line: 0, expected_sha256: [pricing.lines[0].sha256] }] });
+      operations: [{ op: "replace_lines", block_id: "pricing", start_line: 0, end_line: 0, expected_sha256: [pricing.lines[0].sha256], new_text: "Reworded by an app." }] });
     expect(refusedUpdate.isError).toBe(true);
     expect(JSON.parse(refusedUpdate.content[0].text)).toMatchObject({ code: "PROTECTED_AUTHORSHIP", protected_lines: [{ block_id: "pricing", line: 0, author_label: "You" }] });
     const readerUpdate = await (await rpc(reader, "tools/call", { name: "update_document", arguments: {} })).json();

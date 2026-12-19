@@ -65,7 +65,7 @@ Switch any document to Language mode and tap a word: see its meaning from Wiktio
 
 ### Your second brain in every AI app
 
-Connect the AI apps you already pay for to your vault through Margin Chat's MCP server at `https://www.marginchat.com/api/mcp`. While you chat in Claude, ChatGPT, Gemini, Muse or your coding agent, it can search and read your notes, and save what you make together as new documents or additions to old ones. Nothing in your vault is ever edited or deleted, and documents you hide from AI stay out.
+Connect the AI apps you already pay for to your vault through Margin Chat's MCP server at `https://www.marginchat.com/api/mcp`. While you chat in Claude, ChatGPT, Gemini, Muse or your coding agent, it can search and read your notes, and save what you make together as new documents or additions to old ones. It can bring its own earlier text up to date in place, but your own lines are never changed and nothing is ever deleted, and documents you hide from AI stay out.
 
 ![Your AI apps connect to Margin Chat's MCP server by signing in or with a token, and the server searches, reads and adds to your vault](client/public/connect/ai-apps-to-margin-chat.svg)
 
