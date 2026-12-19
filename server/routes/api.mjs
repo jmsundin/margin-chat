@@ -489,7 +489,7 @@ export function createApiHandler({
         limiter.record(address);
         const noStore = { "Cache-Control": "private, no-store", "X-Robots-Tag": "noindex" };
         if (route.id === "publishedRead") {
-          sendJson(response, 200, await publishedDocuments.read({ token: route.params.token }), noStore);
+          sendJson(response, 200, await publishedDocuments.read({ token: route.params.id }), noStore);
           return;
         }
         // JSON only, so a plain form on another site can't post to it.
@@ -497,7 +497,7 @@ export function createApiHandler({
           throw new HttpError(415, "Send the page as JSON.");
         }
         const body = await readJsonBody(request, PUBLISHED_BODY_LIMIT);
-        sendJson(response, 200, await publishedDocuments.write({ token: route.params.token, body }), noStore);
+        sendJson(response, 200, await publishedDocuments.write({ token: route.params.id, body }), noStore);
         return;
       }
 

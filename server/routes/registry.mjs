@@ -127,8 +127,8 @@ export const API_ROUTES = Object.freeze([
   { id: "publicGraphLessonWrite", methods: ["POST"], path: "/api/public-graph/topics/:id/lesson", parameters: { id: "[0-9a-f-]{36}" } },
   // Publish to web: the owner's switch, and the page anyone with the link reads and edits (server/publishedDocuments).
   { id: "documentPublish", methods: ["GET", "POST", "DELETE"], path: "/api/publish" },
-  { id: "publishedRead", methods: ["GET"], path: "/api/published/:token", parameters: { token: "[A-Za-z0-9_-]{22,64}" } },
-  { id: "publishedWrite", methods: ["PUT"], path: "/api/published/:token", parameters: { token: "[A-Za-z0-9_-]{22,64}" } },
+  { id: "publishedRead", methods: ["GET"], path: "/api/published/:id", parameters: { id: "[A-Za-z0-9_-]{22,64}" } },
+  { id: "publishedWrite", methods: ["PUT"], path: "/api/published/:id", parameters: { id: "[A-Za-z0-9_-]{22,64}" } },
   { id: "webImage", methods: ["GET"], path: "/api/web/image" },
   { id: "jevStatus", methods: ["GET"], path: "/api/jev/status" },
   { id: "jevWorkspace", methods: ["POST"], path: "/api/jev/workspace" },
