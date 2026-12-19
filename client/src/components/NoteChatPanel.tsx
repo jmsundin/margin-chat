@@ -28,11 +28,15 @@ export interface NoteChatPanelProps {
   /** Summarize the whole page into a new side document beside it. Absent where AI can't write one. */
   onSummarize?: () => void;
   /** Keep one answer as a side document of the page; returns the new document's id. */
-  onSaveAnswer?: (question: string, answer: string) => string | null;
+  onSaveAnswer?: (question: string, answer: string, messageId: string) => string | null;
+  /** The side document an answer was already saved as, if it still exists, so reopening Ask doesn't offer to save it twice. */
+  savedFor?: (messageId: string, question: string, answer: string) => string | undefined;
   /** Opens a side document an answer was saved as. */
   onOpenSaved?: (documentId: string) => void;
   /** Switch to asking the whole vault instead, under the title. */
   scopeSwitch?: ReactNode;
+  /** On a computer, the pane beside the page Ask docks into; absent, Ask is a sheet over the page (phones). */
+  container?: HTMLElement | null;
 }
 
 function Answer({ content, onSave, savedId, onOpenSaved }: { content: string; onSave?: () => void; savedId?: string; onOpenSaved?: (id: string) => void }) {
@@ -64,7 +68,7 @@ function TryNext({ items, onPick, label = TRY_NEXT_HEADING, lead }: { items: str
  * Ask: a quiet panel at the right of the page. Answers use the whole note, quote
  * the passages they lean on, and end with a short "Try next" list; picking one puts it in the box.
  */
-export default function NoteChatPanel({ open, title, messages, pending, onAsk, onStop, onClose, draftKey, settings, play = false, scopeSwitch, onSummarize, onSaveAnswer, onOpenSaved }: NoteChatPanelProps) {
+export default function NoteChatPanel({ open, title, messages, pending, onAsk, onStop, onClose, draftKey, settings, play = false, scopeSwitch, onSummarize, onSaveAnswer, onOpenSaved, savedFor, container }: NoteChatPanelProps) {
   // Answers already kept as side documents, by message id, so the button says where it went.
   const [saved, setSaved] = useState<Record<string, string>>({});
   const [draft, setDraftText] = useState(() => draftKey ? loadTextDraft(draftKey) : "");
@@ -117,7 +121,7 @@ export default function NoteChatPanel({ open, title, messages, pending, onAsk, o
     setDraft("");
   }
 
-  return createPortal(<aside className="note-chat" style={sheetStyle} role="complementary" aria-labelledby={titleId}>
+  return createPortal(<aside className={`note-chat${container ? " is-docked" : ""}`} style={container ? undefined : sheetStyle} role="complementary" aria-labelledby={titleId}>
     <header className="note-chat-head">
       <div>
         <h2 id={titleId}>Ask</h2>
@@ -132,9 +136,9 @@ export default function NoteChatPanel({ open, title, messages, pending, onAsk, o
         if (message.role === "user") return <p key={message.id} className="note-chat-question">{message.content}</p>;
         const streaming = pending && message === last;
         const question = turns[index - 1]?.role === "user" ? turns[index - 1].content : "";
-        return <Answer key={message.id} content={message.content} savedId={saved[message.id]} onOpenSaved={onOpenSaved}
+        return <Answer key={message.id} content={message.content} savedId={saved[message.id] ?? (streaming ? undefined : savedFor?.(message.id, question, message.content))} onOpenSaved={onOpenSaved}
           onSave={onSaveAnswer && !streaming ? () => {
-            const id = onSaveAnswer(question, message.content);
+            const id = onSaveAnswer(question, message.content, message.id);
             if (id) setSaved((current) => ({ ...current, [message.id]: id }));
           } : undefined} />;
       }) : <>
@@ -162,5 +166,5 @@ export default function NoteChatPanel({ open, title, messages, pending, onAsk, o
         ? <button type="button" className="note-chat-send" onClick={onStop}>Stop</button>
         : <button type="submit" className="note-chat-send" disabled={!draft.trim()}>Ask</button>}
     </form>
-  </aside>, document.body);
+  </aside>, container ?? document.body);
 }

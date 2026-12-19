@@ -1,18 +1,33 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import "./ResizableSidebar.css";
 
-const STORAGE_KEY = "margin-chat-sidebar-width";
-const DEFAULT_WIDTH = 272;
-const MIN_WIDTH = 220;
-const MAX_WIDTH = 480;
-const clampWidth = (width: number) => Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, width));
+const SIDEBAR_STORAGE_KEY = "margin-chat-sidebar-width";
 
-export default function ResizableSidebar({ children, collapsed, mobile, onResizingChange }: {
+/**
+ * A pane docked beside the page that the person drags wider or narrower: the navigation sidebar on the
+ * left, and Ask on the right. Its width is kept on this device.
+ */
+export default function ResizableSidebar({ children, collapsed, mobile, onResizingChange, side = "left",
+  storageKey = SIDEBAR_STORAGE_KEY, defaultWidth = 272, minWidth = 220, maxWidth = 480, label = "navigation sidebar", className = "" }: {
   children: ReactNode;
   collapsed: boolean;
   mobile: boolean;
   onResizingChange: (resizing: boolean) => void;
+  /** Which edge of the window the pane sits on; its drag handle is on the other edge, next to the page. */
+  side?: "left" | "right";
+  storageKey?: string;
+  defaultWidth?: number;
+  minWidth?: number;
+  /** Widest it goes; the page beside it always keeps some room too. */
+  maxWidth?: number;
+  label?: string;
+  className?: string;
 }) {
+  const MIN_WIDTH = minWidth;
+  const MAX_WIDTH = maxWidth;
+  const DEFAULT_WIDTH = defaultWidth;
+  const STORAGE_KEY = storageKey;
+  const clampWidth = (width: number) => Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, width));
   const [width, setWidth] = useState(() => {
     try {
       const saved = Number(localStorage.getItem(STORAGE_KEY) ?? DEFAULT_WIDTH);
@@ -21,6 +36,8 @@ export default function ResizableSidebar({ children, collapsed, mobile, onResizi
   });
   const [resizing, setResizing] = useState(false);
   const drag = useRef<{ pointerId: number; x: number; width: number; element: HTMLDivElement; cursor: string; userSelect: string } | null>(null);
+  const sideRef = useRef(side);
+  sideRef.current = side;
   const resizingCallback = useRef(onResizingChange);
   resizingCallback.current = onResizingChange;
 
@@ -44,7 +61,8 @@ export default function ResizableSidebar({ children, collapsed, mobile, onResizi
       const current = drag.current;
       if (!current || current.pointerId !== event.pointerId) return;
       event.preventDefault();
-      setWidth(clampWidth(current.width + event.clientX - current.x));
+      const moved = event.clientX - current.x;
+      setWidth(clampWidth(current.width + (sideRef.current === "right" ? -moved : moved)));
     };
     const end = (event: PointerEvent) => { if (event.pointerId === drag.current?.pointerId) stopResize(); };
     window.addEventListener("pointermove", move);
@@ -66,10 +84,11 @@ export default function ResizableSidebar({ children, collapsed, mobile, onResizi
 
   useEffect(() => { if (collapsed || mobile) stopResize(); }, [collapsed, mobile]);
 
-  return <div className={`workspace-sidebar-pane${collapsed ? " is-collapsed" : ""}${resizing ? " is-resizing" : ""}`} style={{ width, flexBasis: width }}>
+  const grow = side === "right" ? "ArrowLeft" : "ArrowRight";
+  return <div className={`workspace-sidebar-pane${side === "right" ? " is-right" : ""}${className ? ` ${className}` : ""}${collapsed ? " is-collapsed" : ""}${resizing ? " is-resizing" : ""}`} style={{ width, flexBasis: width }}>
     {children}
     {!collapsed && !mobile ? <div
-      aria-label="Resize navigation sidebar"
+      aria-label={`Resize ${label}`}
       aria-orientation="vertical"
       aria-valuemin={MIN_WIDTH}
       aria-valuemax={MAX_WIDTH}
@@ -80,7 +99,7 @@ export default function ResizableSidebar({ children, collapsed, mobile, onResizi
       onKeyDown={(event) => {
         if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
         event.preventDefault();
-        setWidth((current) => event.key === "Home" ? MIN_WIDTH : event.key === "End" ? MAX_WIDTH : clampWidth(current + (event.key === "ArrowRight" ? 24 : -24)));
+        setWidth((current) => event.key === "Home" ? MIN_WIDTH : event.key === "End" ? MAX_WIDTH : clampWidth(current + (event.key === grow ? 24 : -24)));
       }}
       onPointerDown={(event) => {
         if (event.button !== 0 || !event.isPrimary || drag.current) return;
@@ -95,7 +114,7 @@ export default function ResizableSidebar({ children, collapsed, mobile, onResizi
       }}
       role="separator"
       tabIndex={0}
-      title="Drag to resize the sidebar. Double-click to reset."
+      title={`Drag to resize the ${label}. Double-click to reset.`}
     ><span /></div> : null}
   </div>;
 }
