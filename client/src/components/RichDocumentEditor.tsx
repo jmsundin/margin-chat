@@ -38,7 +38,7 @@ import DocumentMedia, { MediaInsertForm } from "./DocumentMedia";
 import { isMediaFile, parseMediaBlock } from "../lib/documentMedia";
 import { useVaultMedia } from "../lib/vaultMedia";
 import type { WikiLinkDocument, WikiLinkSuggestion } from "../lib/wikiLinkSuggestions";
-import { insertedText, listenForEditorCommands } from "../lib/editorCommands";
+import { insertedText, lineCommandKind, listenForEditorCommands } from "../lib/editorCommands";
 import { openableHref, openLinkInNewTab, shouldOpenLink } from "../lib/documentLinkOpening";
 import { describeAge, describeRun, type AuthorshipMode, type AuthorshipRun } from "../lib/documentAuthorship";
 import "./RichDocumentEditor.css";
@@ -1071,6 +1071,15 @@ export default function RichDocumentEditor(props: RichDocumentEditorProps) {
       if (command === "date-time") return editor.commands.insertContent({ type: "text", text: formatDocumentDateTime() });
       const text = insertedText(command);
       if (text != null) return editor.commands.insertContent({ type: "text", text });
+      const kind = lineCommandKind(command);
+      if (kind === "bullet") return editor.chain().focus().toggleBulletList().run() || true;
+      if (kind === "number") return editor.chain().focus().toggleOrderedList().run() || true;
+      if (kind === "task") return editor.chain().focus().toggleTaskList().run() || true;
+      if (kind === "quote") return editor.chain().focus().toggleBlockquote().run() || true;
+      if (kind === "heading") {
+        const level = ([1, 2, 3] as const).find((value) => editor.isActive("heading", { level: value })) ?? 0;
+        return (level === 3 ? editor.chain().focus().setParagraph().run() : editor.chain().focus().setHeading({ level: (level + 1) as 1 | 2 | 3 }).run()) || true;
+      }
       if (command !== "indent" && command !== "outdent") return false;
       const list = editor.isActive("taskItem") ? "taskItem" : "listItem";
       return command === "indent" ? editor.commands.sinkListItem(list) || true : editor.commands.liftListItem(list) || true;
