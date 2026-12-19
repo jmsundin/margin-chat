@@ -16,6 +16,7 @@ import { MarginNoteIcon, SideDocumentIcon } from "./DocumentNewButtons";
 import { isApplePlatform } from "../lib/workspaceViewShortcuts";
 import { DEFAULT_SHORTCUTS, SHORTCUT_COUNT, noteMenuUse, openMenuRow, type MenuShortcut } from "../lib/documentMenuUsage";
 import { MenuIcon, type MenuIconName } from "./menuIcons";
+import PublishDocumentDialog from "./PublishDocumentDialog";
 
 export interface DocumentMenuProps {
   conversation: Conversation;
@@ -68,6 +69,8 @@ export interface DocumentMenuProps {
   onRename?: (id: string, title: string) => void;
   /** Desktop app with its own vault folder: show this document's file in Finder or Explorer. */
   onRevealInFolder?: (id: string) => void;
+  /** Offers Publish to web: a public link anyone can read and edit the page at. Only for pages in the cloud vault. */
+  canPublish?: boolean;
   /** Opens Version history: earlier versions of this document to compare and restore. */
   onVersionHistory?: (id: string) => void;
   /** Reads the document aloud, with a player at the bottom of the screen; `readingAloud` when it already is. */
@@ -117,7 +120,7 @@ const AGENT_EDIT_OPTIONS: Array<{ policy: "locked" | "open" | null; label: strin
 
 /** The same document actions are available from its tab and its reading pane. */
 export default function DocumentMenu({ conversation, pinned = false, familyPinned = false, minimized = false, closed = false,
-  onTogglePin, onTogglePinScope, onMinimize, onClose, onRestore, onNewMarginNote, onNewSideDocument, onAskAboutNote, onMoveToSideDocument, onMoveToMargin, onOpenBeside, onPutBackInMargin, onToggleHiddenFromAI, onSetAgentEdit, onMakeRoadmap, onShowOnMap, onToggleBoard, flashcardCount = 0, onReviewFlashcards, onMakeFlashcards, onCheckClaims, maximized = false, onToggleMaximize, onRename, onRevealInFolder, onVersionHistory, onReadAloud, readingAloud = false, revealLabel = "Reveal in Finder", groups = {}, onAssignGroup, className = "", onFocusFallback, pageView = false, languageLearning, onPickWritingView, onMoreFeatures, actionsInHeader = false, menuKeepsListen = false }: DocumentMenuProps) {
+  onTogglePin, onTogglePinScope, onMinimize, onClose, onRestore, onNewMarginNote, onNewSideDocument, onAskAboutNote, onMoveToSideDocument, onMoveToMargin, onOpenBeside, onPutBackInMargin, onToggleHiddenFromAI, onSetAgentEdit, onMakeRoadmap, onShowOnMap, onToggleBoard, flashcardCount = 0, onReviewFlashcards, onMakeFlashcards, onCheckClaims, maximized = false, onToggleMaximize, onRename, onRevealInFolder, canPublish = false, onVersionHistory, onReadAloud, readingAloud = false, revealLabel = "Reveal in Finder", groups = {}, onAssignGroup, className = "", onFocusFallback, pageView = false, languageLearning, onPickWritingView, onMoreFeatures, actionsInHeader = false, menuKeepsListen = false }: DocumentMenuProps) {
   const menuId = useId();
   const [open, setOpen] = useState(false);
   const [groupOpen, setGroupOpen] = useState(false);
@@ -134,6 +137,7 @@ export default function DocumentMenu({ conversation, pinned = false, familyPinne
   const authorship = useAuthorshipMode();
   const spaceActions = useContext(SpaceMenuContext);
   const [renameOpen, setRenameOpen] = useState(false);
+  const [publishOpen, setPublishOpen] = useState(false);
   const [position, setPosition] = useState({ left: 0, top: 0 });
   const menu = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -286,7 +290,7 @@ export default function DocumentMenu({ conversation, pinned = false, familyPinne
         {onMoveToMargin ? <button type="button" role="menuitem" className="document-menu-item" title="Put this document back in the margin of the one it came from, beside its passage. It keeps its text."
           onClick={() => action(onMoveToMargin)}><MarginNoteIcon size={16} /><span>Move to margin</span></button> : null}
       </div> : null}
-      {onTogglePin || onRename || onVersionHistory || (onReviewFlashcards && flashcardCount > 0) || (!actionsInHeader && (onReadAloud || onShowOnMap || onToggleMaximize)) || (menuKeepsListen && (onReadAloud || onToggleMaximize)) ? <MenuSection label="This document">
+      {onTogglePin || onRename || onVersionHistory || canPublish || (onReviewFlashcards && flashcardCount > 0) || (!actionsInHeader && (onReadAloud || onShowOnMap || onToggleMaximize)) || (menuKeepsListen && (onReadAloud || onToggleMaximize)) ? <MenuSection label="This document">
         {/* Pages show Ask AI, Map, Read aloud and Full screen in their header; a note's menu keeps them here. */}
         {(!actionsInHeader || menuKeepsListen) && onReadAloud ? <button type="button" role="menuitem" className="document-menu-item" title={readingAloud ? "Close the player and stop reading this document aloud." : "Have this document read to you, with play, pause and skip buttons at the bottom of the screen."}
           onClick={() => use("readAloud", onReadAloud)}><MenuIcon name="speaker" /><span>{readingAloud ? "Stop reading aloud" : "Read aloud"}</span></button> : null}
@@ -314,6 +318,9 @@ export default function DocumentMenu({ conversation, pinned = false, familyPinne
           <MenuIcon name="rename" /><span>Rename document</span></button> : null}
         {onVersionHistory ? <button type="button" role="menuitem" className="document-menu-item" title="See earlier versions of this document and restore one."
           onClick={() => use("history", onVersionHistory)}><MenuIcon name="history" /><span>Version history</span></button> : null}
+        {canPublish ? <button type="button" role="menuitem" className="document-menu-item" aria-haspopup="dialog"
+          title="Make a public link anyone you share it with can read and write on."
+          onClick={() => { close(true); setPublishOpen(true); }}><MenuIcon name="globe" /><span>Publish to web…</span></button> : null}
       </MenuSection> : null}
       {(onMinimize && !phone && !minimized) || onRestore && (minimized || closed) || onClose ? <MenuSection label="Window">
         {!minimized && onMinimize && !phone
@@ -435,6 +442,7 @@ export default function DocumentMenu({ conversation, pinned = false, familyPinne
     </div>, document.body) : null}
     {renameOpen && onRename ? <RenameDocumentDialog conversation={conversation} onRename={(nextTitle) => onRename(conversation.id, nextTitle)}
       onClose={() => setRenameOpen(false)} returnFocus={trigger.current} onFocusFallback={() => focusFallback.current?.()} /> : null}
+    {publishOpen ? <PublishDocumentDialog documentId={conversation.id} title={title} onClose={() => setPublishOpen(false)} returnFocus={trigger.current} /> : null}
     {groupOpen && onAssignGroup ? <GroupPickerModal isOpen groups={groups} currentGroupId={groupId}
       suggestion={groupPicker.getSuggestion?.(conversation.id)} isSuggesting={groupPicker.isSuggesting} status={groupPicker.status}
       onSelect={(id) => onAssignGroup(conversation.id, id)}

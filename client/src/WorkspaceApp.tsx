@@ -7835,6 +7835,7 @@ function WorkspaceAppContent({
         maximized={maximizedDocument?.id === conversation.id}
         onToggleMaximize={!isCompactDocument(conversation) ? (id) => maximizedDocument?.id === id ? setMaximizedDocumentId(null) : toggleMaximizedDocument(id) : undefined}
         onVersionHistory={conversation.document || conversation.kind === "note" ? (id) => setVersionHistory({ id }) : undefined} revealLabel={revealInFolderLabel()}
+        canPublish={canPublishDocument(conversation)}
         groups={state.groups} onAssignGroup={features.groups ? handleAssignConversationGroup : undefined}
         actionsInHeader={hasHeaderActions(conversation)} menuKeepsListen={isMobileViewport}
         onFocusFallback={() => {
@@ -7923,6 +7924,15 @@ function WorkspaceAppContent({
       </li>)}
       <li aria-current="page"><span>{conversation.title || "Untitled document"}</span></li>
     </ol></nav>;
+  }
+
+  /**
+   * Publish to web needs the page in the cloud vault, where a public link can reach it: not a guest,
+   * not the desktop app's local mode (its server is this computer), and only pages of text.
+   */
+  function canPublishDocument(conversation: Conversation) {
+    return !guest && !inExtension && vault.storageMode === "server" && user.billing.accessKind !== "local"
+      && Boolean(conversation.document || conversation.kind === "note") && !conversation.vaultFile;
   }
 
   /** Map View's menu: only actions that act on the map, with pin and close driving its split pane. */

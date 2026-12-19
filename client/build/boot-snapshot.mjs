@@ -37,7 +37,7 @@ export function bootSnapshotScript() {
   try {
     var path = location.pathname.replace(/\\/+$/, "") || "/";
     // Only the workspace opens from this device's saved account; other pages wait for the server.
-    if (location.protocol !== "margin:" && (/^\\/(pricing|download|connect|terms|privacy|login|signup|try|oauth)(\\/|$)/.test(path)
+    if (location.protocol !== "margin:" && (/^\\/(pricing|download|connect|terms|privacy|login|signup|try|oauth|p)(\\/|$)/.test(path)
       || /[?&]reset_token=/.test(location.search))) return;
     var user = null;
     try { user = JSON.parse(localStorage.getItem(${JSON.stringify(OFFLINE_IDENTITY_KEY)}) || "null"); } catch (error) { user = null; }

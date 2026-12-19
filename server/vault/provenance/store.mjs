@@ -17,7 +17,7 @@ import {
  * its newest sidecar. Keyed by document id, so renaming a file keeps its history.
  */
 
-const SOURCES = new Set(["editor", "ask-ai", "agent-mode", "mcp", "import", "capture", "external-sync", "system", "backfill"]);
+const SOURCES = new Set(["editor", "ask-ai", "agent-mode", "mcp", "import", "capture", "external-sync", "system", "backfill", "link"]);
 const digest = (value) => createHash("sha256").update(value).digest("hex");
 
 export const ownerActor = (userId) => ({ type: "human", id: String(userId), label: "You" });

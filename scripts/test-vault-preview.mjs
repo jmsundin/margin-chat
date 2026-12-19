@@ -31,6 +31,7 @@ import { vector } from "@electric-sql/pglite-pgvector";
 import { loadMigrations, migrateDatabase } from "../server/db/migrations.mjs";
 import * as languageCourseRepository from "../server/db/languageCourseRepository.mjs";
 import * as publicGraphRepository from "../server/db/publicGraphRepository.mjs";
+import * as publishedDocumentRepository from "../server/db/publishedDocumentRepository.mjs";
 import { createPublicGraphService } from "../server/publicGraph/index.mjs";
 import { buildLibraryVault, fixtureEmbedding } from "../tests/helpers/libraryVault.mjs";
 import { parseGeneratedCategories, parseGeneratedDocumentCategories, parseGeneratedMapLevels } from "../server/chat/title.mjs";
@@ -303,6 +304,10 @@ for (const name of Object.keys(languageCourseRepository)) {
 }
 for (const name of Object.keys(publicGraphRepository)) {
   database[name] = async (args) => publicGraphRepository[name](await coursesClient(args?.userId), args);
+}
+// Publish to web links, in the same in-process Postgres.
+for (const name of Object.keys(publishedDocumentRepository)) {
+  database[name] = async (args) => publishedDocumentRepository[name](await coursesClient(args?.userId), args);
 }
 // The shared public graph reads a small made-up Wikipedia instead of the network.
 const fixtureWorld = {

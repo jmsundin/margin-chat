@@ -21,6 +21,7 @@ import { LEARN_BODY_LIMIT, LESSONS_BODY_LIMIT, createLanguageCourseService } fro
 import { RATCHET_BODY_LIMIT, createRatchetService } from "../ratchet/index.mjs";
 import { INTERFACE_SETTINGS_BODY_LIMIT, createInterfaceSettingsService } from "../interfaceSettings/index.mjs";
 import { DOCUMENT_HISTORY_BODY_LIMIT, createDocumentHistoryService } from "../documentHistory/index.mjs";
+import { PUBLISHED_BODY_LIMIT, createPublishedDocumentService } from "../publishedDocuments/index.mjs";
 import { createVaultPassageService } from "../vault/passageIndex.mjs";
 import { MAX_VAULT_FILE_BYTES, vaultQuotaFor } from "../vault/index.mjs";
 import { createRequestAbortScope, handleChatRequest, writeChatStreamEvent } from "./chat.mjs";
@@ -83,6 +84,8 @@ export const LOCAL_MODE_UNAVAILABLE_ROUTES = new Set([
   "passwordChange", "emailVerificationRequest", "accountDelete",
   "extensionSession", "captureCreate", "captureToken", "captureList", "captureGet",
   "oauthProtectedResource", "oauthRegister", "oauthAuthorization", "mcp", "mcpTokens",
+  // A link on this computer can't be opened by anyone else.
+  "documentPublish", "publishedRead", "publishedWrite",
 ]);
 
 const FIFTEEN_MINUTES_MS = 15 * 60 * 1000;
@@ -163,6 +166,7 @@ export function createApiHandler({
   topicExpansionService,
   publicMapService,
   publicGraphService,
+  publishedDocumentService,
   webSearchService,
   webImageReader = fetchPublicImage,
   topicEmbeddingService,
@@ -200,6 +204,7 @@ export function createApiHandler({
   const ratchet = createRatchetService({ database });
   const interfaceSettings = createInterfaceSettingsService({ database });
   const documentHistory = createDocumentHistoryService({ database });
+  const publishedDocuments = publishedDocumentService ?? createPublishedDocumentService({ database, vault: vaultService });
   const vaultPassages = passageService ?? createVaultPassageService({ database, env, vault: vaultService });
   const publicMap = publicMapService ?? createPublicMapService({ database, executeChatReply });
   const publicGraph = publicGraphService ?? createPublicGraphService({ database, executeChatReply });
@@ -238,6 +243,9 @@ export function createApiHandler({
   const emailVerificationByUser = authLimiter("emailVerificationsByUser");
   // One import saves at most a few hundred pictures; this only stops a runaway loop.
   const webImagesByUser = createRateLimiter({ max: 1_000, windowMs: 60 * 60 * 1000 });
+  // A visitor's page saves about once a second while they type and checks for others' edits every few seconds.
+  const publishedReadsByAddress = createRateLimiter({ max: 1_200, windowMs: 10 * 60 * 1000 });
+  const publishedWritesByAddress = createRateLimiter({ max: 1_200, windowMs: 10 * 60 * 1000 });
   const clientAddress = (request) =>
     getClientAddress(request, { trustProxyHeaders: runtimeConfig.trustProxyHeaders === true });
 
@@ -470,6 +478,26 @@ export function createApiHandler({
         const topics = await trialTopics.read();
         if (!topics) throw new HttpError(404, "No trial topics yet.");
         sendJson(response, 200, topics, { "Cache-Control": "public, max-age=600, s-maxage=3600" });
+        return;
+      }
+
+      // A published document: anyone with its link reads and edits it, signed in or not.
+      if (route?.id === "publishedRead" || route?.id === "publishedWrite") {
+        const address = clientAddress(request);
+        const limiter = route.id === "publishedRead" ? publishedReadsByAddress : publishedWritesByAddress;
+        limiter.check(address);
+        limiter.record(address);
+        const noStore = { "Cache-Control": "private, no-store", "X-Robots-Tag": "noindex" };
+        if (route.id === "publishedRead") {
+          sendJson(response, 200, await publishedDocuments.read({ token: route.params.id }), noStore);
+          return;
+        }
+        // JSON only, so a plain form on another site can't post to it.
+        if (!String(request.headers["content-type"] ?? "").toLowerCase().startsWith("application/json")) {
+          throw new HttpError(415, "Send the page as JSON.");
+        }
+        const body = await readJsonBody(request, PUBLISHED_BODY_LIMIT);
+        sendJson(response, 200, await publishedDocuments.write({ token: route.params.id, body }), noStore);
         return;
       }
 
@@ -1079,6 +1107,33 @@ export function createApiHandler({
             await readJsonBody(request),
           ),
         });
+        return;
+      }
+
+      if (route?.id === "documentPublish") {
+        requireExpectedVaultAccount(request, authContext.user);
+        const userId = authContext.user.id;
+        const origin = publicOrigin(request, env);
+        if (request.method === "GET") {
+          const documentId = url.searchParams.get("id") ?? "";
+          if (!documentId || documentId.length > 512) throw new HttpError(400, "Name the document by its id.");
+          sendJson(response, 200, canUseCloudWorkspaceStorage(authContext.user)
+            ? await publishedDocuments.status({ userId, documentId, origin }) : { available: false, published: false }, { "Cache-Control": "private, no-store" });
+          return;
+        }
+        if (!String(request.headers["content-type"] ?? "").toLowerCase().startsWith("application/json")) {
+          throw new HttpError(403, "Publish documents from Margin Chat.");
+        }
+        const body = await readJsonBody(request, 4096);
+        const documentId = typeof body?.id === "string" ? body.id : "";
+        if (!documentId || documentId.length > 512) throw new HttpError(400, "Name the document by its id.");
+        if (request.method === "DELETE") {
+          // Stopping always works, even after a plan ends.
+          sendJson(response, 200, await publishedDocuments.unpublish({ userId, documentId }), { "Cache-Control": "private, no-store" });
+          return;
+        }
+        if (!canUseCloudWorkspaceStorage(authContext.user)) throw new HttpError(403, "Publishing needs a cloud plan, because the page lives in your cloud vault.");
+        sendJson(response, 200, await publishedDocuments.publish({ userId, documentId, origin }), { "Cache-Control": "private, no-store" });
         return;
       }
 

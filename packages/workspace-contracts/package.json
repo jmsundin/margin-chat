@@ -39,6 +39,10 @@
     "./modelPrices": {
       "types": "./modelPrices.d.mts",
       "default": "./modelPrices.mjs"
+    },
+    "./publishedDocument": {
+      "types": "./publishedDocument.d.mts",
+      "default": "./publishedDocument.mjs"
     }
   }
 }
