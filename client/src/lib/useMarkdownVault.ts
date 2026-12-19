@@ -843,10 +843,11 @@ export function useMarkdownVault(args: {
           return rescued || stranded ? engine.read() : snapshot;
         });
         const exists = Object.keys(existing.files).length > 0 || existing.remoteRevision > 0;
-        if (exists) publish(existing);
-        else if (args.legacyHasState) {
+        let migrated = false;
+        if (!exists && args.legacyHasState) {
           const legacy = stateToVaultFiles(stateRef.current, {});
           publish(await engine.edit(legacy, {}));
+          migrated = true;
         }
         initialized.current = true;
         // Whether the vault folder can be opened is known before the workspace shows, so a missing folder still gets
@@ -855,10 +856,27 @@ export function useMarkdownVault(args: {
         const launchFolder = await checkFolderAccess().catch((error: unknown) => { report(error); return null; });
         // A folder the desktop app already syncs for this account goes on doing so; the page doesn't sync the cloud itself.
         const syncBridge = desktopSyncBridge();
-        if (launchFolder && syncBridge && enabledRef.current
-          && await unwrap(syncBridge.syncStatus(user.id, launchFolder.directoryId)).catch(() => null)) await handOverSync(launchFolder.directoryId);
-        // Display durable local files immediately, including when cloud storage is unavailable.
-        publish(await engine.read());
+        let handedOver = false;
+        let handOverError: unknown;
+        try {
+          if (launchFolder && syncBridge && enabledRef.current
+            && await unwrap(syncBridge.syncStatus(user.id, launchFolder.directoryId)).catch(() => null)) {
+            handedOver = true;
+            await handOverSync(launchFolder.directoryId);
+          }
+        } catch (error) {
+          handOverError = error;
+        }
+        // Display durable local files immediately, including when cloud storage is unavailable. The files just read
+        // are shown once, together with the workspace becoming ready: turning the whole vault into documents and
+        // drawing it twice kept the opening screen up for seconds on a phone.
+        if (handedOver || migrated) publish(await engine.read().catch((error: unknown) => {
+          // The files read at the start are still good when the hand-over itself failed.
+          if (handOverError === undefined || !exists) throw error;
+          return existing;
+        }));
+        else publish(existing);
+        if (handOverError !== undefined) throw handOverError;
         if (mounted.current) {
           setReady(true); setStorageMode(enabledRef.current ? "fallback" : "local");
           const recovered = takeVaultRecoveryNotice(storageUserId);
