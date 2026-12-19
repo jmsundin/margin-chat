@@ -38,12 +38,19 @@ function stem(word: string): string {
   return word;
 }
 
+/** The term one lower-case word counts as, or "" for a word too short or too common to count. */
+export function termOf(raw: string): string {
+  const word = raw.replace(/'s$/, "").replace(/^-+|-+$/g, "");
+  if (word.length < 4 || STOP.has(word) || /^\d+$/.test(word)) return "";
+  return stem(word);
+}
+
 export function terms(text: string): string[] {
   const out: string[] = [];
   for (const raw of text.toLowerCase().match(/[\p{L}\p{N}][\p{L}\p{N}'-]*/gu) ?? []) {
-    const word = raw.replace(/'s$/, "").replace(/^-+|-+$/g, "");
-    if (word.length < 4 || STOP.has(word) || /^\d+$/.test(word)) continue;
-    out.push(stem(word));
+    const term = termOf(raw);
+    if (!term) continue;
+    out.push(term);
     if (out.length >= MAX_TERMS_PER_NOTE) break;
   }
   return out;

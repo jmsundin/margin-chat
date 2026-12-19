@@ -70,6 +70,8 @@ export function readBlockLatex(source: string): (LatexToken & { indent: string; 
 
 /** Only line starts can open block math, so a paragraph is never split mid-line. */
 export function findBlockLatexStart(source: string): number | undefined {
+  // Marked asks this for the rest of the document at every paragraph. Most notes hold no display math at all.
+  if (!source.includes("$$") && !source.includes("\\[")) return undefined;
   for (const match of source.matchAll(/(?:^|\n) {0,3}(?:\$\$|\\\[)/g)) {
     const start = match.index! + (match[0].startsWith("\n") ? 1 : 0);
     if (readBlockLatex(source.slice(start))) return start;

@@ -7976,6 +7976,9 @@ function WorkspaceAppContent({
 
   /** A document's panel. `embedded`: opened beside a roadmap, so the page's own window controls stay with the roadmap. */
   function renderConversationChatPanel(conversation: Conversation, view: "chat" | "graph" = "chat", dock?: GraphDockControls, embedded = false, inMargin = false) {
+    // Until the device's files are read there is only an empty placeholder document, hidden behind the opening
+    // screen. Drawing its page and editor cost a phone about a second before the real document could start.
+    if (!vault.ready) return null;
     const maximized = !embedded && view === "chat" && maximizedDocument?.id === conversation.id;
     const fullScreenMargin = maximized ? getFullScreenMarginWidth(conversation) : null;
     const dockHeader = !embedded && view === "chat" && !maximized && pinnedDocumentIds.includes(conversation.id);

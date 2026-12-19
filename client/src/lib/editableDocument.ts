@@ -44,6 +44,19 @@ function sourceBlocks(baseId: string, content: string, createdAt: string, source
 /** A read-only, deterministic projection: the first edit persists it, without rewriting history. */
 export function getEditableDocument(conversation: Conversation): EditableDocument {
   if (conversation.document) return conversation.document;
+  // A conversation is never changed in place, so its projection is worked out once. Drawing the workspace asks
+  // for it many times, and each time split the whole note's Markdown again.
+  let projected = projections.get(conversation);
+  if (!projected) {
+    projected = projectEditableDocument(conversation);
+    projections.set(conversation, projected);
+  }
+  return projected;
+}
+
+const projections = new WeakMap<Conversation, EditableDocument>();
+
+function projectEditableDocument(conversation: Conversation): EditableDocument {
   const document: EditableDocument = { schemaVersion: 1, blocks: [], prompts: [], generations: [] };
   const settings = { serviceId: conversation.serviceId, modelId: conversation.modelId, ...(conversation.ai ? { ai: conversation.ai } : {}) };
   const note = getStandaloneNote(conversation);
