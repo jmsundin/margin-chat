@@ -23,8 +23,9 @@ import {
  * Line authorship for connected apps: who wrote each line (get_document_blame,
  * read_document with include_authorship) and line edits to what the member
  * didn't write (update_document). The member's lines, and lines whose author is
- * unknown, can't be changed, moved or deleted unless the member set the
- * document's agent editing to "open" in the app; no tool here can change that.
+ * unknown, can't be changed or moved unless the member set the document's agent
+ * editing to "open" in the app; no tool here can change that. Nothing can be
+ * removed by a connected app, whoever wrote it and whatever the setting.
  */
 
 const REVISION = /^[a-f0-9]{64}$/u;
@@ -32,7 +33,7 @@ const REVISION = /^[a-f0-9]{64}$/u;
 const AUTHORSHIP_CHARACTERS = 60_000;
 const ORIGIN_LOOKUPS = 40;
 
-const lineHashes = { type: "array", items: { type: "string" }, description: "The sha256 of each line being replaced, in order, as read." };
+const lineHashes = { type: "array", items: { type: "string" }, description: "replace_lines: the sha256 of each line being replaced, in order, as read." };
 
 export const BLAME_TOOL_DEFINITION = {
   name: "get_document_blame",
@@ -54,10 +55,12 @@ export const UPDATE_TOOL_DEFINITION = {
   name: "update_document",
   title: "Update document",
   description: [
-    "Edit lines of a document or note in the user's Margin Chat vault that the user didn't write, such as text an AI or another app added, or text the user pasted from elsewhere (author Pasted).",
+    "Bring a document or note in the user's Margin Chat vault up to date in place: rewrite lines the user didn't write, such as text an AI or another app added, or text the user pasted from elsewhere (author Pasted), and insert new lines where they belong.",
+    "When new information belongs in a document that already exists, update that document here, where the information belongs in it, instead of only appending to its end or creating a second document.",
     "Workflow: read_document with include_authorship (or get_document_blame) → change only lines not by the user → update_document with the revision and line hashes you read.",
-    "Lines the user wrote can't be changed, moved or deleted: if any operation touches one, nothing is applied and the error lists those lines. You may insert new lines between theirs, or add a suggestion as a new block.",
-    "Chats, PDFs and uploaded files can't be updated. No titles, frontmatter, renames or deletions.",
+    "You can update content but never remove it. There is no delete: a rewrite must keep what the lines said that is still true, corrected and brought up to date, and one that is empty or cuts most of a long passage is refused. To record that something no longer holds, say so in the text.",
+    "Lines the user wrote can't be changed or moved: if any operation touches one, nothing is applied and the error lists those lines. You may insert new lines between theirs, or add a suggestion as a new block.",
+    "Chats, PDFs and uploaded files can't be updated. No titles, frontmatter or renames.",
   ].join(" "),
   inputSchema: {
     type: "object",
@@ -73,13 +76,13 @@ export const UPDATE_TOOL_DEFINITION = {
         items: {
           type: "object",
           properties: {
-            op: { type: "string", enum: ["replace_lines", "insert_lines", "delete_lines", "append_block"] },
+            op: { type: "string", enum: ["replace_lines", "insert_lines", "append_block"] },
             block_id: { type: "string", description: "The block's id (not for append_block)." },
-            start_line: { type: "integer", minimum: 0, description: "replace_lines, delete_lines: first line of the inclusive range." },
-            end_line: { type: "integer", minimum: 0, description: "replace_lines, delete_lines: last line of the inclusive range." },
+            start_line: { type: "integer", minimum: 0, description: "replace_lines: first line of the inclusive range." },
+            end_line: { type: "integer", minimum: 0, description: "replace_lines: last line of the inclusive range." },
             after_line: { type: "integer", minimum: -1, description: "insert_lines: insert after this line; -1 inserts before the first." },
             expected_sha256: lineHashes,
-            new_text: { type: "string", maxLength: MAX_NEW_TEXT, description: "Markdown; may span several lines. Empty with replace_lines deletes the range." },
+            new_text: { type: "string", maxLength: MAX_NEW_TEXT, description: "Markdown; may span several lines. Never empty: replace_lines gives the lines' new wording." },
           },
           required: ["op"],
           additionalProperties: false,

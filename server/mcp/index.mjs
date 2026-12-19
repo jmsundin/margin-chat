@@ -34,7 +34,7 @@ const READ_ONLY_NOTE = "This connection is read-only.";
 const WRITE_NOTE = [
   "With create_document and append_to_document you can add to the vault. Search before creating, so you don't duplicate a document that already exists.",
   "To put a picture in a document, write a Markdown image link to a public image or an <svg> element on its own lines (both are saved into the vault), or save one with add_image (a link, a file the user attached, base64 data or SVG) and put the Markdown it returns in the document.",
-  "With update_document you can edit lines the user didn't write (text by AI, other apps or imports); the user's own lines can't be changed, moved or deleted.",
+  "With update_document you can rewrite lines the user didn't write (text by AI, other apps, imports or pastes) and insert new lines anywhere; the user's own lines can't be changed or moved. When new information belongs in a document that already exists, update that document in place rather than only appending or creating another. You can update content but never remove it: there is no delete.",
   "Read with include_authorship (or get_document_blame) first, change only lines not by the user, and send the revision and line hashes you read.",
   "To turn a course, certification path or syllabus you have read into a study roadmap, send its outline to create_roadmap; read_roadmap and add_to_roadmap read and extend one.",
   "An HTML page the user plays in the vault (a game or tool) and the scripts beside it are code: read them with read_page_file and change them in place with edit_page_file, which keeps the version it replaces.",

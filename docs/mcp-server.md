@@ -38,16 +38,17 @@ is at [marginchat.com/connect](https://www.marginchat.com/connect)
 
 When a member makes a token, they choose whether it **Can create documents and
 add to them**. That choice is the token's `write` scope. A write token can add,
-and can edit lines the member didn't write. It can never change, move or delete
-the member's own lines (see [line authorship](line-authorship.md)), and no tool
-deletes or renames a document, changes a title or frontmatter, or changes a
+and can update lines the member didn't write in place. It can never change or
+move the member's own lines (see [line authorship](line-authorship.md)), and it
+can never remove content, whoever wrote it: an app updates the vault, it doesn't
+delete from it. No tool deletes or renames a document, changes a title or frontmatter, or changes a
 document's agent-edit policy.
 
 | Tool | What it does |
 | --- | --- |
 | `create_document` | Writes a new plain Markdown file at the vault root, named after the title (`Title.md`, then `Title 2.md` and so on). Its frontmatter holds `margin-chat-id: mcp-<uuid>`, `title`, `created`, `updated` and `created-by` (the token's name). Optional `relations` add typed links such as `part-of: ["[[Launch plan]]"]`, which show on the map. |
 | `append_to_document` | Adds Markdown at the end of a document, as a new paragraph block after its last block, or at the end of a note or plain file. Chats are refused. |
-| `update_document` | Line edits to a document or note: `replace_lines`, `insert_lines`, `delete_lines` (each naming a `block_id` and lines numbered as in `base_revision_id`, with `expected_sha256` for every line replaced or deleted) and `append_block`. Up to 50 operations, each `new_text` at most 20,000 characters, applied together or not at all. Optional `reason` (280 characters) is kept with the revision. There is no whole-document replace. |
+| `update_document` | Line edits to a document or note: `replace_lines`, `insert_lines` (each naming a `block_id` and lines numbered as in `base_revision_id`, with `expected_sha256` for every line replaced) and `append_block`. There is no delete, and `replace_lines` can't be empty. Up to 50 operations, each `new_text` at most 20,000 characters, applied together or not at all. Optional `reason` (280 characters) is kept with the revision. There is no whole-document replace. |
 | `create_roadmap` | Makes a study roadmap from an outline the app read on a page (a course, certification path or syllabus): `title`, optional `goal` (Markdown for the roadmap's own page), `source_url`, `parent_document_id` (written as `part-of`) and `stages` in order, each with `steps` in order. A step has a `title` and optional `notes` (Markdown), `source_url` (the lesson), `key`, `needs` (keys of other steps) and `optional`. Each step becomes an app document under the roadmap holding the notes and a `Source:` link, written by the app's own Markdown codec, so it opens in Learn like a Draft with AI roadmap; a step without notes is explained when opened. A roadmap with a `source_url` gets an id from that link, so the same page again is refused with `code: "ROADMAP_EXISTS"` and the existing `document_id`. Up to 50 stages and 300 steps per call. |
 | `add_to_roadmap` | Adds steps to an existing roadmap: each entry of `stages` either names an existing `stage_id` (steps go at its end) or is a new stage at the end. `needs` may name keys from the call or existing `step_id`s. Existing steps, their progress and the roadmap's other links are kept; only the roadmap file changes and new step files are added. |
 | `read_page_file` | The source of an HTML page in the vault (a game or tool played there) or of a text file in that page's folder: `path`, with `offset` and `limit` (at most 60,000 characters) to read in parts, or `search` for exact text. An empty `path` lists pages and the files beside them. Returns the `revision_id` an edit needs. |
@@ -70,7 +71,8 @@ checks, in order, and refuses the whole update at the first problem, saving noth
 | `STALE_REVISION` (409) | `base_revision_id` isn't the current revision (`current_revision_id` says what is). |
 | `LINE_CHANGED` (409) | A line's `expected_sha256` doesn't match. |
 | `OVERLAPPING_OPERATIONS` (400) | Two operations touch the same lines of one block. |
-| `PROTECTED_AUTHORSHIP` (403) | An operation replaces, deletes or moves a line by the member or by Unknown. `protected_lines` lists up to 10 as `{ block_id, line, author_label, snippet }`. |
+| `REMOVAL_NOT_ALLOWED` (403) | An operation is `delete_lines`, a `replace_lines` whose `new_text` is blank, or a `replace_lines` that cuts most of a long passage: at least 200 characters of text (not counting spaces) replaced by less than half as much. Applies to every line, whoever wrote it, and in documents set to `agent-edit: open` too. |
+| `PROTECTED_AUTHORSHIP` (403) | An operation replaces or moves a line by the member or by Unknown. `protected_lines` lists up to 10 as `{ block_id, line, author_label, snippet }`. |
 
 Inserting lines between the member's lines is allowed: insertion isn't
 modification. A document whose `agent-edit` is `open` lets the update touch the

@@ -113,9 +113,9 @@ const AUTHORSHIP_MODES: Array<{ mode: AuthorshipMode; label: string; title: stri
 ];
 
 const AGENT_EDIT_OPTIONS: Array<{ policy: "locked" | "open" | null; label: string; short: string; title: string }> = [
-  { policy: null, label: "Only what I didn't write", short: "Not my lines", title: "Apps may change lines an AI, an app or an import wrote, never yours." },
+  { policy: null, label: "Only what I didn't write", short: "Not my lines", title: "Apps may update lines an AI, an app or an import wrote, never yours. They can never remove anything." },
   { policy: "locked", label: "Locked", short: "Locked", title: "Apps may only add to the end of this document." },
-  { policy: "open", label: "Open", short: "Open", title: "Apps may change any line here, including yours." },
+  { policy: "open", label: "Open", short: "Open", title: "Apps may update any line here, including yours. They can never remove anything." },
 ];
 
 /** The same document actions are available from its tab and its reading pane. */

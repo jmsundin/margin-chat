@@ -117,6 +117,12 @@ A document's frontmatter may hold `agent-edit: locked` (connected apps can only
 append) or `agent-edit: open` (they may also edit the member's lines). Absent
 means the default: only lines the member didn't write. Only the app sets it;
 no MCP tool can.
+
+Under every setting a connected app updates content and never removes it:
+`update_document` has no delete, refuses an empty rewrite, and refuses a
+rewrite that cuts most of a long passage (`REMOVAL_NOT_ALLOWED`, see
+[the MCP server](mcp-server.md#updating-a-document)). The text a rewrite
+replaces stays in the vault's history, under the previous revision.
 It's set in the document's ••• menu under **Agent editing**: *Only what I
 didn't write* (the default), *Locked* or *Open*.
 
