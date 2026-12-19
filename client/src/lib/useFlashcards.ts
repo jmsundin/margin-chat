@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import type { Conversation } from "../types";
 import { apiFetch, apiStorageNamespace } from "./apiTransport";
 import { getEditableDocument } from "./editableDocument";
-import { parseDocumentFlashcards } from "./flashcards";
+import { mayHoldFlashcards, parseDocumentFlashcards } from "./flashcards";
 import { getStandaloneNote } from "./standaloneNotes";
 import { buildStudyQueue, scheduleFromReviews, studyDayStart, type FlashcardRating, type FlashcardReview, type FlashcardSchedule, type ScheduleOptions } from "./flashcardSchedule";
 import { FlashcardStore, type FlashcardSnapshot, type StoredFlashcard } from "./flashcardStore";
@@ -105,6 +105,9 @@ async function syncOnce(store: FlashcardStore, userId: string): Promise<SyncStat
  * The person's flashcards: found in their documents as they write, studied on any
  * device, with every answer kept on this device and copied to their account.
  */
+/** How long one slice of looking through documents for cards may run. */
+const LOOK_SLICE_MS = 8;
+
 export function useFlashcards({ userId, conversations, enabled = true }: { userId: string; conversations: Record<string, Conversation>; enabled?: boolean }) {
   const namespace = apiStorageNamespace(userId);
   const store = useMemo(() => new FlashcardStore(namespace), [namespace]);
@@ -165,19 +168,30 @@ export function useFlashcards({ userId, conversations, enabled = true }: { userI
   // hasn't downloaded is simply not looked at, so its cards stay as they were.
   useEffect(() => {
     if (!loaded || !enabled) return;
-    const timer = window.setTimeout(() => {
-      let changed = 0;
-      for (const conversation of Object.values(conversations)) {
-        // A note from the vault that hasn't been edited here yet has no document blocks of its own.
-        const blocks = conversation.document?.blocks ?? (getStandaloneNote(conversation) ? getEditableDocument(conversation).blocks : undefined);
-        if (!blocks || parsedAt.current.get(conversation.id) === conversation.updatedAt) continue;
-        parsedAt.current.set(conversation.id, conversation.updatedAt);
-        const cards = parseDocumentFlashcards(conversation.id, blocks);
-        // A document that never had cards costs nothing to skip.
-        if (!cards.length && ![...store.getSnapshot().cards.values()].some((card) => card.docId === conversation.id && !card.removed)) continue;
-        changed += store.syncDocument(conversation.id, conversation.title || "Untitled", cards);
-      }
-      if (changed) scheduleSync();
+    let timer = window.setTimeout(() => {
+      // Checked first: reading a vault note's blocks splits its Markdown, and this runs over every document after each edit.
+      const pending = Object.values(conversations).filter((conversation) => parsedAt.current.get(conversation.id) !== conversation.updatedAt);
+      let at = 0;
+      // The first look goes through the whole vault: a few milliseconds at a time, so the page keeps drawing and taking taps.
+      const look = () => {
+        const started = Date.now();
+        let changed = 0;
+        for (; at < pending.length && Date.now() - started < LOOK_SLICE_MS; at += 1) {
+          const conversation = pending[at];
+          const note = conversation.document ? null : getStandaloneNote(conversation);
+          // A note from the vault that hasn't been edited here yet has no document blocks of its own.
+          const blocks = conversation.document?.blocks ?? (note ? (mayHoldFlashcards(note.content) ? getEditableDocument(conversation).blocks : []) : undefined);
+          if (!blocks) continue;
+          parsedAt.current.set(conversation.id, conversation.updatedAt);
+          const cards = parseDocumentFlashcards(conversation.id, blocks);
+          // A document that never had cards costs nothing to skip.
+          if (!cards.length && ![...store.getSnapshot().cards.values()].some((card) => card.docId === conversation.id && !card.removed)) continue;
+          changed += store.syncDocument(conversation.id, conversation.title || "Untitled", cards);
+        }
+        if (changed) scheduleSync();
+        if (at < pending.length) timer = window.setTimeout(look, 0);
+      };
+      look();
     }, 600);
     return () => window.clearTimeout(timer);
   }, [conversations, enabled, loaded, scheduleSync, store]);
