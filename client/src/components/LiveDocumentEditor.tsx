@@ -91,10 +91,25 @@ function scrollParentOf(element: HTMLElement) {
 }
 const slashMenuMeasure = {};
 
-/** The highest point a caret menu can reach: the top of the page the editor scrolls in, or of the visible screen. */
-function caretMenuViewportTop(view: EditorView) {
-  const scroller = scrollParentOf(view.dom);
-  return Math.max(typingAreaTop(), scroller ? scroller.getBoundingClientRect().top : 0);
+/**
+ * Where a caret menu (`/` commands, `[[` links) goes on screen, for the `/` or `[[` at `from`. The menu floats over
+ * the whole window, so a small editor, such as a margin note, never cuts it off: it opens below the line, or above
+ * it when there's more room there, and stays inside the window. Null while the line is scrolled out of sight.
+ */
+function placeFloatingCaretMenu(view: EditorView, from: number, width: number) {
+  const start = view.coordsAtPos(from);
+  if (!start) return null;
+  const win = view.dom.ownerDocument.defaultView ?? window;
+  const scroller = scrollParentOf(view.dom)?.getBoundingClientRect();
+  const visibleTop = typingAreaTop(win), visibleBottom = typingAreaBottom(win);
+  if (start.bottom < Math.max(visibleTop, scroller?.top ?? -Infinity) || start.top > Math.min(visibleBottom, scroller?.bottom ?? Infinity)) return null;
+  const { above, maxHeight } = placeCaretMenu({ lineTop: start.top, lineBottom: start.bottom, visibleTop, visibleBottom });
+  const room = win.document.documentElement.clientWidth || win.innerWidth;
+  return {
+    top: Math.round(above ? start.top - 4 : start.bottom + 4),
+    left: Math.round(Math.max(4, Math.min(start.left - 8, room - Math.min(width, room - 8) - 4))),
+    above, maxHeight,
+  };
 }
 
 interface AnchorRange { from: number; to: number; branchIds: string[]; noteIds: string[]; claim?: { id: string; verdict: string; label: string } }
@@ -620,6 +635,31 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
   const [slashMenu, setSlashMenuState] = useState<SlashMenuState | null>(null);
   const slashMenuRef = useRef<SlashMenuState | null>(null);
   const setSlashMenu = (next: SlashMenuState | null) => { slashMenuRef.current = next; setSlashMenuState(next); };
+  // The `/` and `[[` lists float over the window, so they follow their line when anything around the editor scrolls or resizes.
+  const caretMenuOpen = Boolean(slashMenu || linkMenu);
+  useEffect(() => {
+    if (!caretMenuOpen) return;
+    let frame = 0;
+    const follow = () => {
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        const view = viewRef.current;
+        if (!view) return;
+        if (slashMenuRef.current) handlers.current.updateSlashMenu(view);
+        if (linkMenuRef.current) handlers.current.updateLinkMenu(view);
+      });
+    };
+    window.addEventListener("scroll", follow, true);
+    window.addEventListener("resize", follow);
+    window.visualViewport?.addEventListener("resize", follow);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener("scroll", follow, true);
+      window.removeEventListener("resize", follow);
+      window.visualViewport?.removeEventListener("resize", follow);
+    };
+  }, [caretMenuOpen]);
   /** The `/` whose list Escape closed; it stays closed until you type another. */
   const dismissedSlash = useRef<number | null>(null);
   /** The `[[` whose list Escape closed; it stays closed until you type another. */
@@ -1382,17 +1422,12 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
     setLinkMenu(previous ? { ...previous, ...base } : { ...base, top: 0, left: 0, above: false, maxHeight: CARET_MENU_HEIGHT, placed: false });
     view.requestMeasure({
       key: linkMenuMeasure,
-      read(target) {
-        const start = target.coordsAtPos(from);
-        const root = rootRef.current?.getBoundingClientRect();
-        if (!start || !root) return null;
-        const { above, maxHeight } = placeCaretMenu({ lineTop: start.top, lineBottom: start.bottom, visibleTop: caretMenuViewportTop(target), visibleBottom: typingAreaBottom() });
-        return { top: Math.round((above ? start.top - 4 : start.bottom + 4) - root.top), left: Math.round(Math.max(4, Math.min(start.left - root.left - 8, root.width - 324))), above, maxHeight };
-      },
-      write(position) {
+      read(target) { return { position: placeFloatingCaretMenu(target, from, 320) }; },
+      write({ position }) {
         const current = linkMenuRef.current;
-        if (!position || (current && current.from !== from)) return;
-        setLinkMenu({ ...(current ?? base), ...base, index: current?.from === from ? current.index : base.index, ...position, placed: true });
+        if (current && current.from !== from) return;
+        // Hidden, not closed, while its line is scrolled out of sight.
+        setLinkMenu({ top: 0, left: 0, above: false, ...(current ?? base), ...base, index: current?.from === from ? current.index : base.index, ...(position ?? {}), placed: Boolean(position) });
       },
     });
   }
@@ -1421,17 +1456,11 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
     setSlashMenu(previous && previous.from === from ? { ...previous, ...base } : { ...base, top: 0, left: 0, above: false, maxHeight: CARET_MENU_HEIGHT, placed: false });
     view.requestMeasure({
       key: slashMenuMeasure,
-      read(target) {
-        const start = target.coordsAtPos(from);
-        const root = rootRef.current?.getBoundingClientRect();
-        if (!start || !root) return null;
-        const { above, maxHeight } = placeCaretMenu({ lineTop: start.top, lineBottom: start.bottom, visibleTop: caretMenuViewportTop(target), visibleBottom: typingAreaBottom() });
-        return { top: Math.round((above ? start.top - 4 : start.bottom + 4) - root.top), left: Math.round(Math.max(4, Math.min(start.left - root.left - 8, root.width - 284))), above, maxHeight };
-      },
-      write(position) {
+      read(target) { return { position: placeFloatingCaretMenu(target, from, 280) }; },
+      write({ position }) {
         const current = slashMenuRef.current;
-        if (!position || !current || current.from !== from) return;
-        setSlashMenu({ ...current, ...position, placed: true });
+        if (!current || current.from !== from) return;
+        setSlashMenu({ ...current, ...(position ?? {}), placed: Boolean(position) });
       },
     });
   }

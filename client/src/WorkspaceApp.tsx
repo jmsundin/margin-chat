@@ -2210,7 +2210,8 @@ function WorkspaceAppContent({
       // Enter inside a code cell (or any other editor shown within the document) is a new line of code, not a line of writing to ask about.
       if (target?.closest(".live-document-widget, .code-cell")) return;
       // Enter that picks from the `/` command list or the `[[` list isn't the end of a line of writing.
-      if (host.parentElement?.querySelector(":scope > .wiki-link-menu")) return;
+      // Those lists float over the window, outside the editor.
+      if (document.querySelector("body > .wiki-link-menu")) return;
       const id = host.closest<HTMLElement>("[data-block-editor-conversation-id]")?.dataset.blockEditorConversationId;
       if (!id) return;
       // Only the line or list item where Enter was pressed, read before the key moves the caret.

@@ -62,9 +62,9 @@ async function type(value: string) {
   });
 }
 async function caret(at: number) { await act(async () => { view.dispatch({ selection: EditorSelection.cursor(at) }); }); }
-const options = () => [...container.querySelectorAll(".wiki-link-option")].map((item) => item.querySelector(".wiki-link-option-title")?.textContent);
-const selected = () => container.querySelector('.wiki-link-option[aria-selected="true"] .wiki-link-option-title')?.textContent;
-const menu = () => container.querySelector(".wiki-link-menu");
+const options = () => [...document.querySelectorAll(".wiki-link-option")].map((item) => item.querySelector(".wiki-link-option-title")?.textContent);
+const selected = () => document.querySelector('.wiki-link-option[aria-selected="true"] .wiki-link-option-title')?.textContent;
+const menu = () => document.querySelector(".wiki-link-menu");
 const body = () => latest.find((item) => item.id === "body")?.content;
 
 await caret(5);
@@ -102,9 +102,9 @@ await act(async () => { view.dispatch({ changes: { from: 0, to: view.state.doc.l
 await caret("Read [[Old".length);
 assert.ok(menu(), "the list opens inside an existing link");
 assert.deepEqual(options(), [], "nothing matches yet");
-assert.equal(container.querySelector(".wiki-link-empty")?.textContent, "No matching documents");
+assert.equal(document.querySelector(".wiki-link-empty")?.textContent, "No matching documents");
 await act(async () => { view.dispatch({ changes: { from: "Read [[".length, to: "Read [[Old".length, insert: "slee" }, selection: { anchor: "Read [[slee".length }, userEvent: "input.type" }); });
-const option = container.querySelector(".wiki-link-option") as HTMLElement;
+const option = document.querySelector(".wiki-link-option") as HTMLElement;
 await act(async () => { option.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
 assert.equal(view.state.doc.toString().split("\n")[0], "Read [[Sleep and longevity]] today", "a click inserts the link without leaving stray brackets");
 
