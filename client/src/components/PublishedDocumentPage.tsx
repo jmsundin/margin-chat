@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { DocumentBlock } from "@margin-chat/workspace-contracts";
 import { mergeBlockEdits, sameBlocks, type PublishedBlock } from "@margin-chat/workspace-contracts/publishedDocument";
 import LiveDocumentEditor from "./LiveDocumentEditor";
+import { MobileKeyboardDirect, MobileKeyboardProvider } from "./MobileKeyboard";
 import { readPublishedPage, savePublishedPage } from "../lib/publishedDocuments";
 import "./PublishedDocumentPage.css";
 
@@ -147,12 +148,14 @@ export default function PublishedDocumentPage({ token }: { token: string }) {
   const label = status === "loading" ? "Opening…" : status === "saving" ? "Saving…" : status === "saved" ? "Saved"
     : status === "offline" ? "Offline: your edits will save when you're back" : status === "failed" ? "Not saved yet: retrying" : "";
 
-  return <div className="published-page is-quiet-page">
+  // On phones the page gets the app's writing bar above the keyboard (lists, indents, headings, the
+  // cursor pad…). A visitor is here to write, so a tap on the text brings the keyboard straight up.
+  return <MobileKeyboardProvider><div className="published-page is-quiet-page">
     <header className="published-page-header">
       <a className="published-page-brand" href="/" target="_blank" rel="noreferrer">Margin Chat</a>
       <span className={`published-page-status is-${status}`} role="status" aria-live="polite">{label}</span>
     </header>
-    <main className="published-page-paper">
+    <main className="published-page-paper" data-mobile-keyboard-direct>
       {status === "gone" ? <div className="published-page-gone">
         <h1>This page isn't published anymore</h1>
         <p>The link may have been turned off by its owner. Ask them for a new one.</p>
@@ -160,11 +163,11 @@ export default function PublishedDocumentPage({ token }: { token: string }) {
         {/* The page usually opens with its own heading; the title shows only when it doesn't. */}
         {title && !/^#\s/u.test(blocks[0]?.content ?? "") ? <h1 className="published-page-title">{title}</h1> : null}
         {message ? <p className="published-page-note">{message}</p> : null}
-        {status !== "loading" ? <LiveDocumentEditor conversationId={`published-${token.slice(0, 8)}`} blocks={blocks}
+        {status !== "loading" ? <MobileKeyboardDirect><LiveDocumentEditor conversationId={`published-${token.slice(0, 8)}`} blocks={blocks}
           onChangeBlocks={onChangeBlocks} pageMode="write" compactModes ariaLabel={title ? `Edit ${title}` : "Edit this page"}
-          emptyExamples={["Start writing. Anyone with this link can edit this page."]} /> : null}
+          emptyExamples={["Start writing. Anyone with this link can edit this page."]} /></MobileKeyboardDirect> : null}
       </>}
     </main>
     {status === "gone" ? null : <footer className="published-page-footer">Anyone with this link can read and edit this page.</footer>}
-  </div>;
+  </div></MobileKeyboardProvider>;
 }
