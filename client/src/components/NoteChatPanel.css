@@ -83,3 +83,9 @@
 .ask-pane-host { display: flex; flex: 1; min-height: 0; min-width: 0; }
 .note-chat.is-docked { position: relative; inset: auto; z-index: auto; width: 100%; height: 100%; flex: 1; box-shadow: none; }
 .note-chat.is-docked .note-chat-subtitle { max-width: none; }
+/* What to do with an answer: shown under the latest one, and under earlier ones on hover, so the log stays quiet. */
+.note-chat-answer-actions { flex-wrap: wrap; }
+.note-chat-answer-action svg { flex: none; }
+.note-chat-answer-wrap:not(.is-latest) .note-chat-answer-action:not(.is-saved) { opacity: 0; transition: opacity .12s; }
+.note-chat-answer-wrap:not(.is-latest):hover .note-chat-answer-action, .note-chat-answer-wrap:not(.is-latest):focus-within .note-chat-answer-action { opacity: 1; }
+@media (hover: none) { .note-chat-answer-wrap:not(.is-latest) .note-chat-answer-action:not(.is-saved) { opacity: 1; } }
