@@ -4,6 +4,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import type { PDFDocumentProxy, PDFPageProxy, RenderTask } from "pdfjs-dist";
 import type { Conversation, MessageAnchorLink, SelectionDraft, VaultFileReference } from "../types";
 import { useVaultMedia } from "../lib/vaultMedia";
+import { beginFileOpen, fileOpenWasInterrupted, FILE_OPEN_SETTLE_MS } from "../lib/fileOpenGuard";
 import { useFrameEdgeSwipes } from "../lib/frameEdgeSwipe";
 import { markZoomScroll } from "../lib/usePhoneHeaderTuck";
 import { htmlPageTheme, useAppTheme, useHtmlPageLayout, useHtmlPagePrefs, useSmallScreen } from "../lib/htmlPagePrefs";
@@ -80,7 +81,7 @@ export function pdfPageSpan(pages: { first: number; lastLabel?: string }, labels
 
 const flatCount = (entries: PdfOutlineEntry[]): number => entries.reduce((sum, entry) => sum + 1 + flatCount(entry.items), 0);
 
-type Loaded = { status: "loading" } | { status: "missing" } | { status: "error"; message: string } | { status: "ready"; blob: Blob };
+type Loaded = { status: "loading" } | { status: "missing" } | { status: "interrupted" } | { status: "error"; message: string } | { status: "ready"; blob: Blob };
 
 /** The vault finished a sync: an open file may have a newer copy now. */
 export const VAULT_SYNCED_EVENT = "margin-vault-synced";
@@ -97,44 +98,64 @@ async function sameBlob(a: Blob, b: Blob) {
  * page) arrives with a sync: a PDF or picture shows it at once, and a page that is running offers it
  * as `newer` instead, so a game in play isn't restarted under the player.
  */
-function useVaultFile(path: string, holdNewer: boolean): { file: Loaded; newer: Blob | null; loadNewer: () => void } {
+function useVaultFile(path: string, holdNewer: boolean): { file: Loaded; newer: Blob | null; loadNewer: () => void; openAnyway: () => void } {
   const media = useVaultMedia();
   const [state, setState] = useState<Loaded>({ status: "loading" });
   const [newer, setNewer] = useState<Blob | null>(null);
-  const shown = useRef<Blob | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const shown = useRef<{ blob: Blob; version?: unknown } | null>(null);
+  const newerVersion = useRef<unknown>(undefined);
   useEffect(() => {
     shown.current = null; setNewer(null);
     if (!media) { setState({ status: "missing" }); return; }
+    // The page closed without warning while this file was opening: it waits to be asked for, so the app stays usable.
+    if (!attempt && fileOpenWasInterrupted(path)) { setState({ status: "interrupted" }); return; }
     let cancelled = false;
+    let settle: number | undefined;
+    const opened = beginFileOpen(path);
     setState({ status: "loading" });
     media.read(path).then((file) => {
       if (cancelled) return;
-      shown.current = file?.blob ?? null;
+      shown.current = file ? { blob: file.blob, version: file.version } : null;
       setState(file ? { status: "ready", blob: file.blob } : { status: "missing" });
+      // Showing a large file takes more memory than reading it, so it counts as open once it has stayed open.
+      if (file) settle = window.setTimeout(opened, FILE_OPEN_SETTLE_MS);
+      else opened();
     }, (error: unknown) => {
+      opened();
       if (!cancelled) setState({ status: "error", message: error instanceof Error ? error.message : "This file could not be opened." });
     });
     const check = () => {
-      if (document.visibilityState === "hidden") return;
-      void media.read(path).then(async (file) => {
+      if (document.visibilityState === "hidden" || !shown.current) return;
+      void (async () => {
+        const current = shown.current;
+        // Nearly always nothing changed, and saying so must not read a large file into memory again.
+        if (current?.version && await media.unchanged?.(path, current.version).catch(() => false)) { if (!cancelled) setNewer(null); return; }
+        const file = await media.read(path);
         if (cancelled || !file) return;
-        if (shown.current && await sameBlob(shown.current, file.blob)) { if (!cancelled) setNewer(null); return; }
+        if (shown.current && await sameBlob(shown.current.blob, file.blob)) {
+          if (!cancelled) { shown.current = { blob: shown.current.blob, version: file.version }; setNewer(null); }
+          return;
+        }
         if (cancelled) return;
-        if (holdNewer && shown.current) setNewer(file.blob);
-        else { shown.current = file.blob; setState({ status: "ready", blob: file.blob }); }
-      }, () => undefined);
+        if (holdNewer && shown.current) { newerVersion.current = file.version; setNewer(file.blob); }
+        else { shown.current = { blob: file.blob, version: file.version }; setState({ status: "ready", blob: file.blob }); }
+      })().catch(() => undefined);
     };
     window.addEventListener(VAULT_SYNCED_EVENT, check);
     document.addEventListener("visibilitychange", check);
-    return () => { cancelled = true; window.removeEventListener(VAULT_SYNCED_EVENT, check); document.removeEventListener("visibilitychange", check); };
-  }, [media, path, holdNewer]);
+    return () => {
+      cancelled = true; window.clearTimeout(settle); opened();
+      window.removeEventListener(VAULT_SYNCED_EVENT, check); document.removeEventListener("visibilitychange", check);
+    };
+  }, [media, path, holdNewer, attempt]);
   const loadNewer = () => {
     if (!newer) return;
-    shown.current = newer;
+    shown.current = { blob: newer, version: newerVersion.current };
     setState({ status: "ready", blob: newer });
     setNewer(null);
   };
-  return { file: state, newer, loadNewer };
+  return { file: state, newer, loadNewer, openAnyway: () => setAttempt((count) => count + 1) };
 }
 
 /** Shows a PDF, image, HTML page or any other file from the vault, with passages and areas people can select, note and ask about. */
@@ -142,8 +163,12 @@ function useVaultFile(path: string, holdNewer: boolean): { file: Loaded; newer: 
 const NOTEBOOK = /\.ipynb$/iu;
 
 export default function VaultFileViewer(props: VaultFileViewerProps) {
-  const { file, newer, loadNewer } = useVaultFile(props.file.path, props.file.kind === "html");
+  const { file, newer, loadNewer, openAnyway } = useVaultFile(props.file.path, props.file.kind === "html");
   const name = vaultFileTitle(props.file.path);
+  if (file.status === "interrupted") return <div className="vault-file-status" role="status">
+    <p>Margin Chat closed while it was opening “{name}” last time, so it hasn’t been opened again. It may be too large for this device.</p>
+    <button type="button" className="thread-dialog-button" onClick={openAnyway}>Open it anyway</button>
+  </div>;
   if (file.status === "loading") return <div className="vault-file-status" role="status">Opening {name}…</div>;
   if (file.status === "missing") return <div className="vault-file-status">“{name}” isn’t in your vault on this device. If you moved or renamed it, open it from its new place.</div>;
   if (file.status === "error") return <div className="vault-file-status" role="alert">{file.message}</div>;

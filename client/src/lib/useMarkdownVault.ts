@@ -17,6 +17,7 @@ import { attachmentPath, MAX_VAULT_MEDIA_BYTES, MAX_VAULT_MEDIA_LABEL, mediaCont
 import type { VaultMedia } from "./vaultMedia";
 import type { RelatedCloudOptions } from "./relatedDocuments";
 import { VaultSync, pendingVaultChanges } from "./vaultSync";
+import { sameVaultFile } from "./vaultTypes";
 import { VaultFileUploadError, VaultFileUploadsError, type DirectoryStats, type VaultDownloadProgress, type VaultEntry, type VaultFile, type VaultManifest, type VaultIndex, type VaultIndexEntry, type VaultSearchEvent, type VaultSnapshot, type VaultConflict } from "./vaultTypes";
 import { planVaultEviction, preserveDeferredWorkspaceReferences, recentVaultEntries, vaultHydrationClosure } from "./vaultHydration";
 import { recordDocumentHistory } from "./documentHistory";
@@ -1177,7 +1178,11 @@ export function useMarkdownVault(args: {
       const file = snapshot.files[path];
       if (!file) return null;
       const type = file.contentType && file.contentType !== "application/octet-stream" ? file.contentType : vaultFileContentType(path);
-      return { path, blob: new Blob([new Uint8Array(vaultFileBytes(file))], { type }) };
+      return { path, blob: new Blob([new Uint8Array(vaultFileBytes(file))], { type }), version: file };
+    },
+    async unchanged(path, version) {
+      const file = (await engine.read()).files[path];
+      return !!file && !!version && (file === version || sameVaultFile(file, version as VaultFile));
     },
     async save(file) {
       if (file.size > MAX_VAULT_MEDIA_BYTES) {

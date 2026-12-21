@@ -32,6 +32,7 @@ function readManifest(value: unknown): VaultManifest {
     files[path] = { revision: entry.revision, deleted: entry.deleted,
       ...(entry.encoding === "base64" ? { encoding: "base64" as const } : {}),
       ...(typeof entry.contentType === "string" ? { contentType: entry.contentType } : {}),
+      ...(Number.isSafeInteger(entry.size) && (entry.size as number) >= 0 ? { size: entry.size as number } : {}),
     };
   }
   return { schemaVersion: 1, revision: value.revision as number, files };

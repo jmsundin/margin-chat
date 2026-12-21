@@ -297,6 +297,31 @@ function isDeferred(snapshot: VaultSnapshot, path: string) {
   return !!entry && !entry.requested && !snapshot.files[path] && !snapshot.base[path];
 }
 
+/** A file larger than this arrives when it is opened, not with a sync. */
+export const SYNC_FILE_BYTES = 8 * 1024 * 1024;
+/** The most files other than notes one sync brings in; the rest arrive when opened. */
+export const SYNC_ROUND_BYTES = 48 * 1024 * 1024;
+
+/**
+ * The cloud files a sync leaves in the cloud, to arrive when they are opened: PDFs, pictures and other files
+ * this device has never held that are large, or that come after the sync has taken in its share. A sync holds
+ * everything it downloads in memory until it is saved, so a phone asked for a library of PDFs at once ran out
+ * of memory and closed the page, on every start. Notes always arrive, and so does a newer copy of a file
+ * already here. With a folder connected nothing is left out, since the folder mirrors every file.
+ */
+export function cloudFilesLeftForLater(snapshot: VaultSnapshot, entries: Array<[string, VaultEntry]>): Map<string, VaultEntry> {
+  const later = new Map<string, VaultEntry>();
+  if (Object.keys(snapshot.directoryBaselines ?? {}).length) return later;
+  let taken = 0;
+  for (const [path, entry] of entries) {
+    if (entry.deleted || entry.encoding !== "base64" || entry.size === undefined || path === "workspace.json") continue;
+    if (snapshot.files[path] || snapshot.base[path] || snapshot.deferred?.[path]) continue;
+    if (entry.size > SYNC_FILE_BYTES || taken + entry.size > SYNC_ROUND_BYTES) later.set(path, entry);
+    else taken += entry.size;
+  }
+  return later;
+}
+
 const notFound = (error: unknown) => !!error && typeof error === "object" && "statusCode" in error && error.statusCode === 404;
 
 export class VaultSync {
@@ -663,7 +688,8 @@ export class VaultSync {
         if (!validVaultPath(path)) throw new Error("The cloud vault contains an invalid file path.");
       }
       const incoming = new Map<string, VaultFile | null>();
-      const downloads = entries.filter(([path, entry]) => started.base[path]?.revision !== entry.revision && !isDeferred(started, path));
+      const later = cloudFilesLeftForLater(started, entries);
+      const downloads = entries.filter(([path, entry]) => started.base[path]?.revision !== entry.revision && !isDeferred(started, path) && !later.has(path));
       let downloadIndex = 0;
       let downloaded = 0;
       const fetching = downloads.filter(([, entry]) => !entry.deleted).length;
@@ -686,6 +712,11 @@ export class VaultSync {
         // that older response rather than treating it as a cloud history reset.
         if (snapshot.remoteRevision > remote.revision) return null;
         const remoteFiles: Record<string, VaultFile> = {};
+        // Large files this device has never held are listed as cloud files; opening one downloads it.
+        for (const [path, entry] of later) {
+          if (snapshot.files[path] || snapshot.base[path] || snapshot.deferred?.[path]) continue;
+          (snapshot.deferred ??= {})[path] = entry;
+        }
         const remoteOnly = new Set(entries.flatMap(([path]) => isDeferred(snapshot, path) ? [path] : []));
         if (snapshot.deferred) {
           // Keep deferred entries current so opening one later fetches its latest revision.

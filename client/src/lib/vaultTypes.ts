@@ -12,6 +12,8 @@ export interface VaultEntry {
   deleted: boolean;
   encoding?: "base64";
   contentType?: string;
+  /** The file's size in bytes, when the cloud says. */
+  size?: number;
 }
 
 /** The document identity travels with a deferred file so settings that refer
