@@ -1,6 +1,7 @@
 import { createContext } from "react";
 import type { CodeCellSibling } from "./languages";
 import type { CellRun } from "./cellOutput";
+import type { RunEvent, RunResult } from "./runner";
 
 /**
  * What a rendered piece of Markdown needs to know to show its code blocks as
@@ -30,6 +31,11 @@ export interface CodeCellScope {
     /** The next number in the order cells ran, as a notebook's [3]. */
     nextCount?: () => number;
   };
+  /**
+   * Runs the cells somewhere other than the browser, such as Jupyter on this computer in the desktop app.
+   * Its `count` is the kernel's own [n].
+   */
+  runner?: (code: string, options: { onEvent: (event: RunEvent) => void; signal?: AbortSignal }) => Promise<RunResult & { count?: number | null }>;
 }
 
 export const CodeCellScopeContext = createContext<CodeCellScope | null>(null);

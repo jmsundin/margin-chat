@@ -81,9 +81,13 @@ interface CodeCellProps {
   /** This block's position among the code blocks of its piece of Markdown. */
   index: number;
   dark: boolean;
+  /** The name shown over the code, when it isn't the language's (a notebook's kernel, such as "R"). */
+  label?: string;
+  /** No syntax colours, for a language the editor doesn't know (a notebook's R or Julia cells). */
+  plain?: boolean;
 }
 
-export default function CodeCell({ language, source, index, dark }: CodeCellProps) {
+export default function CodeCell({ language, source, index, dark, label, plain = false }: CodeCellProps) {
   const scope = useContext(CodeCellScopeContext);
   const editable = Boolean(scope?.save);
   const kind = codeCellKind(language);
@@ -130,7 +134,7 @@ export default function CodeCell({ language, source, index, dark }: CodeCellProp
         doc: source,
         extensions: [
           lineNumbers(), highlightActiveLineGutter(), highlightActiveLine(), drawSelection(), history(), indentOnInput(), bracketMatching(), closeBrackets(),
-          syntaxHighlighting(classHighlighter), languageExtension(language),
+          syntaxHighlighting(classHighlighter), plain ? [] : languageExtension(language),
           // Write a comment saying what you want; the AI's code for it shows faintly and goes in on Tab.
           ...(editable ? [codeSuggestions({
             language,
@@ -257,14 +261,17 @@ export default function CodeCell({ language, source, index, dark }: CodeCellProp
       if (!frame) frame = requestAnimationFrame(show);
     };
     const session = language === "python" ? scope?.documentId : undefined;
-    const outcome = await runCode(language, code, { setup, session, onEvent, signal: controller.signal });
+    const outcome = scope?.runner
+      ? await scope.runner(code, { onEvent, signal: controller.signal })
+      : await runCode(language, code, { setup, session, onEvent, signal: controller.signal });
     if (frame) cancelAnimationFrame(frame);
     setOutput([...lines]);
     if (abort.current === controller) abort.current = null;
     setRunning(false);
     setStatus("");
     setResult(outcome);
-    const order = latest.current.scope?.runs?.nextCount?.() ?? null;
+    const kernelCount = (outcome as RunResult & { count?: number | null }).count;
+    const order: number | null = kernelCount !== undefined ? kernelCount : latest.current.scope?.runs?.nextCount?.() ?? null;
     setCount(order);
     keepRun(code, { output: lines, result: outcome, count: order });
   }
@@ -287,8 +294,8 @@ export default function CodeCell({ language, source, index, dark }: CodeCellProp
   return <div className={`code-cell is-${language}${dark ? " is-dark" : ""}`} data-code-cell={language}
     onMouseDown={(event) => event.stopPropagation()} onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
     <div className="code-cell-head">
-      <span className="code-cell-language" id={labelId}>{CODE_LANGUAGE_LABELS[language]}</span>
-      {scope?.runs?.nextCount && <span className="code-cell-count" title="When this cell last ran, in the order cells ran">[{running ? "*" : count ?? " "}]</span>}
+      <span className="code-cell-language" id={labelId}>{label ?? CODE_LANGUAGE_LABELS[language]}</span>
+      {(scope?.runs?.nextCount || scope?.runner) && <span className="code-cell-count" title="When this cell last ran, in the order cells ran">[{running ? "*" : count ?? " "}]</span>}
       {!editable && <span className="code-cell-note">Read only</span>}
       <span className="code-cell-spacer" />
       {kind === "run" && <>

@@ -76,3 +76,8 @@
 .notebook-static-output { border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; padding: 6px 0; }
 .notebook-static-output .is-stderr { color: #b42318; }
 .notebook-static-output .code-cell-image { max-width: 100%; margin: 0 12px; }
+
+.notebook-view .notebook-kernel-pick {
+  font: 600 12px/1 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--muted);
+  border: 1px solid var(--line); background: transparent; border-radius: 7px; padding: 6px 8px; min-height: 28px; max-width: 280px;
+}

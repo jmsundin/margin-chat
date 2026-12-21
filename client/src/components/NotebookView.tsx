@@ -3,6 +3,7 @@ import CodeCell from "./CodeCell";
 import CellRichOutput from "./CellRichOutput";
 import { CodeCellScopeContext, runAllCells, type CodeCellScope } from "../lib/codeRunner/codeCellScope";
 import { restartPython } from "../lib/codeRunner/runner";
+import { desktopKernels, hasDesktopJupyter, restartDesktopKernel, runOnDesktopJupyter, type DesktopKernelSpec } from "../lib/codeRunner/desktopJupyter";
 import { CODE_LANGUAGE_LABELS, type CodeCellSibling } from "../lib/codeRunner/languages";
 import { newNotebookCell, NotebookFormatError, parseNotebook, serializeNotebook, withRun, type Notebook, type NotebookCell, type NotebookCellType } from "../lib/codeRunner/notebook";
 import { renderMarkdownToHtml } from "../lib/markdown";
@@ -59,6 +60,17 @@ export default function NotebookView({ path, blob, conversationId }: { path: str
   conflictRef.current = conflict;
 
   const setNotebook = (next: Notebook) => { notebookRef.current = next; setNotebookState(next); };
+
+  // In the desktop app, cells can run on Jupyter on this computer: the person's own Python and packages, or R and Julia.
+  const [kernels, setKernels] = useState<DesktopKernelSpec[]>([]);
+  const [kernelNote, setKernelNote] = useState<string | null>(null);
+  const [picked, setPicked] = useState<string | null>(() => { try { return localStorage.getItem(kernelKey(path)); } catch { return null; } });
+  useEffect(() => {
+    if (!hasDesktopJupyter()) return;
+    let cancelled = false;
+    void desktopKernels().then((found) => { if (!cancelled) { setKernels(found.kernels); setKernelNote(found.reason ?? null); } });
+    return () => { cancelled = true; };
+  }, []);
 
   // The file as this device holds it; a copy changed elsewhere replaces it unless this notebook has unsaved changes.
   useEffect(() => {
@@ -182,9 +194,14 @@ export default function NotebookView({ path, blob, conversationId }: { path: str
   }
 
   const language = notebook?.language ?? null;
-  const siblings = useMemo<CodeCellSibling[]>(() => language
-    ? (notebook?.cells ?? []).filter((cell) => cell.type === "code").map((cell) => ({ language, source: cell.source }))
-    : [], [notebook, language]);
+  const kernel = notebook ? chooseKernel(notebook, kernels, picked) : null;
+  function pickKernel(value: string) {
+    setPicked(value);
+    counter.current = 0;
+    try { localStorage.setItem(kernelKey(path), value); } catch { /* Picked for this visit only. */ }
+  }
+  const siblings = useMemo<CodeCellSibling[]>(() => (notebook?.cells ?? []).filter((cell) => cell.type === "code")
+    .map((cell) => ({ language: language ?? "python", source: cell.source })), [notebook, language]);
 
   function saveCopy() {
     const current = notebookRef.current;
@@ -200,7 +217,17 @@ export default function NotebookView({ path, blob, conversationId }: { path: str
   if (error && !notebook) return <div className="vault-file-status" role="alert">{error}</div>;
   if (!notebook) return <div className="vault-file-status" role="status">Opening {name}…</div>;
 
-  const runsHere = language === "python";
+  const onComputer = kernel && kernel !== BROWSER ? kernels.find((spec) => spec.name === kernel) ?? null : null;
+  const runsHere = !onComputer && language === "python";
+  const runnable = Boolean(onComputer) || runsHere;
+  const cellLabel = language ? CODE_LANGUAGE_LABELS[language] : notebook.languageName.replace(/^./u, (letter) => letter.toUpperCase());
+  const runner = onComputer
+    ? (code: string, options: { onEvent: Parameters<typeof runOnDesktopJupyter>[3]["onEvent"]; signal?: AbortSignal }) => runOnDesktopJupyter(conversationId, onComputer.name, code, options)
+    : undefined;
+  const kernelOptions = [
+    ...(language === "python" ? [{ value: BROWSER, label: "Python · in this browser" }] : []),
+    ...kernels.map((spec) => ({ value: spec.name, label: `${spec.displayName} · on this computer` })),
+  ];
   let codeIndex = -1;
   const insertRow = (at: number, always = false) => <div className={`notebook-insert${always ? " is-always" : ""}`}>
     <button type="button" onClick={() => addCell("code", at)} title="Add a code cell here">+ Code</button>
@@ -209,19 +236,25 @@ export default function NotebookView({ path, blob, conversationId }: { path: str
 
   return <div className={`notebook-view${dark ? " is-dark" : ""}`} data-block-editor-conversation-id={conversationId}>
     <div className="notebook-bar" role="toolbar" aria-label="Notebook">
-      <span className="notebook-kernel" title={runsHere ? "Python runs in this browser (Pyodide): no install, works offline once loaded." : undefined}>
-        {runsHere ? "Python · in this browser" : language ? CODE_LANGUAGE_LABELS[language] : `${notebook.languageName} · can't run here`}
-      </span>
-      {language && <button type="button" className="is-primary" onClick={() => runAllCells(conversationId)} title="Run every code cell, top to bottom">▶ Run all</button>}
-      {runsHere && <button type="button" onClick={() => { counter.current = 0; void restartPython(conversationId); }}
-        title="Restart Python: forget every variable the cells made, as a kernel restart does">Restart</button>}
+      {kernelOptions.length > 1
+        ? <select className="notebook-kernel-pick" aria-label="Where the cells run" value={kernel ?? ""} onChange={(event) => pickKernel(event.target.value)}
+          title="Where the cells run: Python in this browser, or Jupyter on this computer with your own Python and packages">
+          {kernelOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+        </select>
+        : <span className="notebook-kernel" title={runsHere ? "Python runs in this browser (Pyodide): no install, works offline once loaded." : undefined}>
+          {kernelOptions[0]?.label ?? `${cellLabel} · can't run here`}
+        </span>}
+      {runnable && <button type="button" className="is-primary" onClick={() => runAllCells(conversationId)} title="Run every code cell, top to bottom">▶ Run all</button>}
+      {runnable && <button type="button" onClick={() => { counter.current = 0; void (onComputer ? restartDesktopKernel(conversationId) : restartPython(conversationId)); }}
+        title="Restart: forget every variable the cells made, as a kernel restart does">Restart</button>}
       <span className="notebook-bar-spacer" />
       <span className={`notebook-save is-${saveState}`} role="status">
         {saveState === "saving" ? "Saving…" : saveState === "unsaved" ? "Not saved yet" : saveState === "failed" ? "Couldn't save" : "Saved"}
       </span>
       <button type="button" className="notebook-copy" onClick={saveCopy} title="Download this notebook as an .ipynb file">Save a copy</button>
     </div>
-    {!language && <p className="notebook-note">This notebook is written in {notebook.languageName}. Margin Chat runs Python notebooks in the browser, so its code and saved outputs are shown, and you can still edit it.</p>}
+    {!runnable && <p className="notebook-note">This notebook is written in {cellLabel}. The browser runs only Python, so its code and saved outputs are shown, and you can still edit it.{" "}
+      {hasDesktopJupyter() ? kernelNote ?? `Install a ${cellLabel} kernel for Jupyter on this computer to run it here.` : `In the Margin Chat desktop app it can run on Jupyter on your computer.`}</p>}
     {saveError && <p className="notebook-note is-error" role="alert">{saveError} Your changes are still here; they'll be saved with the next change.</p>}
     {conflict !== null && <div className="notebook-conflict" role="alert">
       This notebook changed somewhere else while you had changes here that weren't saved.
@@ -240,12 +273,13 @@ export default function NotebookView({ path, blob, conversationId }: { path: str
         <button type="button" aria-label="Delete cell" title="Delete cell" onClick={() => deleteCell(cell.key)}>×</button>
       </div>;
       let body: React.ReactNode;
-      if (cell.type === "code" && language) {
+      if (cell.type === "code" && runnable) {
         codeIndex += 1;
         const scope: CodeCellScope = {
           cells: siblings,
           offset: codeIndex,
           documentId: conversationId,
+          runner,
           save: (_index, previous, next) => {
             const now = notebookRef.current?.cells.find((item) => item.key === cell.key);
             if (!now || now.source.replace(/\n+$/u, "") !== previous.replace(/\n+$/u, "")) return false;
@@ -259,7 +293,7 @@ export default function NotebookView({ path, blob, conversationId }: { path: str
           },
         };
         body = <CodeCellScopeContext.Provider value={scope}>
-          <CodeCell key={`${cell.key}:${generation}`} language={language} source={cell.source} index={0} dark={dark} />
+          <CodeCell key={`${cell.key}:${generation}`} language={language ?? "python"} plain={!language} label={cellLabel} source={cell.source} index={0} dark={dark} />
         </CodeCellScopeContext.Provider>;
       } else if (cell.type === "code") {
         body = <div className="notebook-static-code">
@@ -282,6 +316,22 @@ export default function NotebookView({ path, blob, conversationId }: { path: str
     })}
     {insertRow(notebook.cells.length, true)}
   </div>;
+}
+
+const BROWSER = "browser";
+const kernelKey = (path: string) => `margin-chat:notebook-kernel:${path}`;
+
+/**
+ * Where a notebook's cells run: the person's pick when it is still there; else the Jupyter kernel the
+ * notebook names, or one for its language, on this computer; else Python in the browser.
+ */
+function chooseKernel(notebook: Notebook, kernels: DesktopKernelSpec[], picked: string | null): string | null {
+  if (picked === BROWSER && notebook.language === "python") return BROWSER;
+  if (picked && kernels.some((spec) => spec.name === picked)) return picked;
+  const named = String((notebook.rest.metadata as { kernelspec?: { name?: string } } | undefined)?.kernelspec?.name ?? "");
+  const match = kernels.find((spec) => spec.name === named) ?? kernels.find((spec) => spec.language === notebook.languageName);
+  if (match) return match.name;
+  return notebook.language === "python" ? BROWSER : null;
 }
 
 /** A Markdown (or raw) cell: shown as text; double-click or Enter to edit; Escape or leaving it to finish. */

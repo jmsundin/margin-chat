@@ -7,8 +7,28 @@ const CHANNEL = "margin-vault";
 const CHANGED_CHANNEL = "margin-vault-changed";
 const SYNC_CHANNEL = "margin-vault-sync";
 const call = (operation) => (...args) => ipcRenderer.invoke(CHANNEL, operation, args);
+const JUPYTER_CHANNEL = "margin-jupyter";
+const JUPYTER_EVENT_CHANNEL = "margin-jupyter-event";
+const jupyter = (operation) => (...args) => ipcRenderer.invoke(JUPYTER_CHANNEL, operation, args);
 
 contextBridge.exposeInMainWorld("marginDesktop", {
+  /** Notebooks on the person's own Jupyter (desktop/jupyterKernel.mjs); code runs only after they allow it in the app's dialog. */
+  jupyter: Object.freeze({
+    version: 1,
+    status: jupyter("status"),
+    kernels: jupyter("kernels"),
+    /** Runs `code` on notebook `session`'s kernel `kernel`; what it prints and shows arrives through onEvent with `runId`. */
+    execute: (session, kernel, code, runId) => ipcRenderer.invoke(JUPYTER_CHANNEL, "execute", [session, kernel, code, runId]),
+    interrupt: jupyter("interrupt"),
+    restart: jupyter("restart"),
+    shutdown: jupyter("shutdown"),
+    /** Calls `listener({ runId, event })` for each output of a running cell; returns a function that stops. */
+    onEvent(listener) {
+      const forward = (_event, payload) => listener(payload);
+      ipcRenderer.on(JUPYTER_EVENT_CHANNEL, forward);
+      return () => ipcRenderer.removeListener(JUPYTER_EVENT_CHANNEL, forward);
+    },
+  }),
   vault: Object.freeze({
     version: 1,
     selection: call("selection"),
