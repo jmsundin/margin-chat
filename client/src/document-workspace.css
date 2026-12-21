@@ -277,20 +277,26 @@
 
 /* Phones: the header slides away while a page is scrolled down and back on the way up
    (usePhoneHeaderTuck). It stays while its drop-down or the sidebar is open.
-   Only transforms move during the slide, so nothing is laid out again frame by frame under the reader's finger
-   (animating the header's margin re-laid out the whole page, a long PDF included, on every frame: the jerk).
-   The page area slides up with the header and is made one header taller at its bottom at once, out of sight,
-   so the extra room shows as the header leaves. On the way back the extra room is taken off only once the
-   slide is over, so no gap flashes at the bottom. While tucked, the page area's box is exactly the screen,
-   so anything fixed inside it still sits where it would against the screen. */
+   The header floats over the top of the page, and only the header itself moves (a transform), so the page's scrolling
+   box never changes size or layer under the reader's finger. iOS stops a scroll in mid-gesture when the box being
+   scrolled, or a box around it, is moved, resized or given a transform: the reader had to lift the finger and start again.
+   Room at the top of the page keeps its first line clear of the header, and things pinned to the top of the page
+   (the PDF page controls, the find bar) sit just under the header while it shows (--phone-header-cover). */
 @media (max-width: 700px) {
-  .document-workspace-header, .document-workspace-with-search { transition: transform .22s ease, margin-bottom 0s linear .22s; }
-  body[data-phone-header="tucked"]:not(:has(.document-header-backdrop, .workspace-sidebar-pane:not(.is-collapsed))) :is(.document-workspace-header, .document-workspace-with-search) {
-    transform: translateY(calc(-1 * var(--tucked-header-height, 44px))); transition: transform .22s ease, margin-bottom 0s; }
-  body[data-phone-header="tucked"]:not(:has(.document-header-backdrop, .workspace-sidebar-pane:not(.is-collapsed))) .document-workspace-with-search { margin-bottom: calc(-1 * var(--tucked-header-height, 44px)); }
+  body { --phone-header-cover: var(--phone-header-height, 44px); }
+  body[data-phone-header="tucked"]:not(:has(.document-header-backdrop, .workspace-sidebar-pane:not(.is-collapsed))) { --phone-header-cover: 0px; }
+  /* Only while a page fills the area under the header; with the map open above a page, or tiles, the header keeps its row. */
+  .document-workspace:has(> .document-workspace-with-search .document-panel.is-active > .document-panel-content > .document-body):not(:has(> .document-workspace-with-search[class*="is-sheet-"])) > .document-workspace-header { position: absolute; top: 0; right: 0; left: 0; transition: transform .22s ease; }
+  body[data-phone-header="tucked"]:not(:has(.document-header-backdrop, .workspace-sidebar-pane:not(.is-collapsed))) .document-workspace:has(> .document-workspace-with-search .document-panel.is-active > .document-panel-content > .document-body):not(:has(> .document-workspace-with-search[class*="is-sheet-"])) > .document-workspace-header { transform: translateY(-100%); }
+  .document-workspace:has(> .document-workspace-with-search .document-panel.is-active > .document-panel-content > .document-body):not(:has(> .document-workspace-with-search[class*="is-sheet-"])) .document-panel.is-active > .document-panel-content > .document-body { scroll-padding-top: calc(var(--phone-header-cover) + 12px); }
+  /* Room for the header as the page's first piece, not as padding: pinned things measure from the page's padding,
+     so they can sit right under the header while it shows and at the very top once it has gone. */
+  .document-workspace:has(> .document-workspace-with-search .document-panel.is-active > .document-panel-content > .document-body):not(:has(> .document-workspace-with-search[class*="is-sheet-"])) .document-panel.is-active > .document-panel-content > .document-body::before { content: ""; display: block; flex: none; height: var(--phone-header-height, 44px); }
+  .document-workspace:has(> .document-workspace-with-search .document-panel.is-active > .document-panel-content > .document-body):not(:has(> .document-workspace-with-search[class*="is-sheet-"])) .document-panel.is-active > .document-panel-content > .document-body .vault-pdf-float { top: var(--phone-header-cover); transition: opacity .18s ease, transform .18s ease, top .22s ease; }
+  .document-workspace:has(> .document-workspace-with-search .document-panel.is-active > .document-panel-content > .document-body):not(:has(> .document-workspace-with-search[class*="is-sheet-"])) .document-panel.is-active > .document-panel-content > .document-body .document-find { top: calc(var(--phone-header-cover) + 8px); }
 }
 @media (max-width: 700px) and (prefers-reduced-motion: reduce) {
-  .document-workspace-header, .document-workspace-with-search { transition: none; }
+  .document-workspace > .document-workspace-header { transition: none; }
 }
 
 /* The phone's top row is full (Map, mode, Ask AI, Read aloud, Full screen, ⋯): the title's dot and chevron sit tight so its name gets the room. */

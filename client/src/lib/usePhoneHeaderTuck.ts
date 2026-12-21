@@ -21,7 +21,8 @@ export function markZoomScroll(scroller: HTMLElement) {
 /**
  * On phones the document header slides away while the reader scrolls down a page and comes
  * back as soon as they scroll up, like a browser's address bar. It marks the body with
- * data-phone-header="tucked" and the header's height (--tucked-header-height); CSS does the rest.
+ * data-phone-header="tucked" and keeps the header's height in --phone-header-height (the header floats over
+ * the page, which is padded by that much); CSS does the rest.
  * `resetKey` (the open document) brings the header back when another page opens.
  */
 export function usePhoneHeaderTuck(resetKey: string) {
@@ -35,6 +36,21 @@ export function usePhoneHeaderTuck(resetKey: string) {
     // not on every scroll event on the way down.
     let tucked = false;
     const show = () => { if (!tucked) return; tucked = false; body.removeAttribute(PHONE_HEADER_ATTRIBUTE); };
+    // The page is padded by the floating header's height, so that height is kept up to date (the title can wrap, dots can appear).
+    let watched: HTMLElement | null = null;
+    let height = -1;
+    const sizes = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => measure());
+    function measure() {
+      const header = document.querySelector<HTMLElement>(".document-workspace > .document-workspace-header");
+      if (header !== watched) { if (watched) sizes?.unobserve(watched); watched = header; if (header) sizes?.observe(header); }
+      // An open drop-down grows the header over the page; the page keeps the room of the closed header.
+      if (header?.classList.contains("is-open") || document.querySelector(".document-header-backdrop")) return;
+      const next = header?.offsetHeight ?? 0;
+      if (!next || next === height) return;
+      height = next;
+      body.style.setProperty("--phone-header-height", `${next}px`);
+    }
+    const frame = requestAnimationFrame(measure);
     const onScroll = (event: Event) => {
       const target = event.target;
       if (!phone.matches || !(target instanceof HTMLElement) || !target.classList.contains("document-body")) return;
@@ -48,7 +64,7 @@ export function usePhoneHeaderTuck(resetKey: string) {
       if (tucked) return;
       const header = target.closest(".document-workspace")?.querySelector<HTMLElement>(".document-workspace-header");
       if (!header?.offsetHeight) return;
-      body.style.setProperty("--tucked-header-height", `${header.offsetHeight}px`);
+      if (header !== watched) measure();
       body.setAttribute(PHONE_HEADER_ATTRIBUTE, "tucked");
       tucked = true;
     };
@@ -58,6 +74,8 @@ export function usePhoneHeaderTuck(resetKey: string) {
     return () => {
       document.removeEventListener("scroll", onScroll, { capture: true });
       phone.removeEventListener?.("change", onChange);
+      cancelAnimationFrame(frame);
+      sizes?.disconnect();
       body.removeAttribute(PHONE_HEADER_ATTRIBUTE);
     };
   }, [resetKey]);
