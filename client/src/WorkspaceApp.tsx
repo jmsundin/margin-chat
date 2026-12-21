@@ -6253,6 +6253,15 @@ function WorkspaceAppContent({
     openLinkedDocumentBeside(anchorId, conversationId);
   }
 
+  /** Sidebar ⋯ → Open beside: the document opens next to the one being read, as Open beside from search does. */
+  function handleOpenSidebarDocumentBeside(conversationId: string) {
+    if (conversationId === activeConversation.id) return;
+    if (isMobileViewport) setLeftSidebarOpen(false);
+    if (isCompactDocument(state.conversations[conversationId])) { openSearchConversation(conversationId, "beside"); return; }
+    if (mainViewMode !== "chat") setMainViewMode("chat");
+    openRelatedDocument(conversationId, "beside");
+  }
+
   /**
    * A related note from Keep reading. The server finds notes across the whole vault, so one may still be only in the
    * cloud (not downloaded to this device yet): it is downloaded first, then opened here or beside, as a [[link]] is.
@@ -8815,6 +8824,7 @@ function WorkspaceAppContent({
               onSelectOutlineItem={handleSelectOutlineItem}
               onOutlineNavigated={() => { if (isMobileViewport) setLeftSidebarOpen(false); }}
               onSelectThread={handleRevealConversation}
+              onOpenThreadBeside={handleOpenSidebarDocumentBeside}
               onToggleGroup={handleToggleConversationGroup}
               onToggleTheme={() =>
                 onSetTheme((current) => getNextTheme(current))

@@ -102,6 +102,8 @@ interface ThreadSidebarProps {
   /** After the Outline moved the reader somewhere without an outline item, such as a PDF chapter. */
   onOutlineNavigated?: () => void;
   onSelectThread: (conversationId: string, options?: { keepSidebarOpen?: boolean }) => void;
+  /** Open a document beside the focused one (focus stays put). Left out, the ⋯ menu has no Open beside. */
+  onOpenThreadBeside?: (conversationId: string) => void;
   onToggleGroup: (groupId: string) => void;
   onToggleTheme: () => void;
   onUnpinThread: (conversationId: string) => void;
@@ -415,6 +417,7 @@ export default function ThreadSidebar({
   onOpenLanguages,
   onNewBoard,
   onPinThread,
+  onOpenThreadBeside,
   onRenameThread,
   revealInFolder,
   onSelectOutlineItem,
@@ -1273,6 +1276,20 @@ export default function ThreadSidebar({
             .filter((thread) => thread.id === openMenuState.threadId)
             .map((thread) => (
               <div key={thread.id} className="thread-item-menu-group" role="none">
+                {onOpenThreadBeside && thread.id !== activeThreadId ? (
+                  <button
+                    className="thread-item-menu-action"
+                    onClick={() => {
+                      setOpenMenuState(null);
+                      onOpenThreadBeside(thread.id);
+                    }}
+                    role="menuitem"
+                    title="Open this document beside the one you're reading."
+                    type="button"
+                  >
+                    Open beside
+                  </button>
+                ) : null}
                 <button
                   className="thread-item-menu-action"
                   onClick={() => {
