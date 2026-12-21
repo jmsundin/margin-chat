@@ -12888,6 +12888,12 @@ body .live-markdown-editor {
   padding: 16px 12px calc(16px + env(safe-area-inset-bottom, 0px));
 }
 
+/* Keep each part of the list at its full height so a short screen scrolls the list instead of
+   squeezing the clipped section box (which hid everything below History on phones). */
+.settings-page-nav > * {
+  flex-shrink: 0;
+}
+
 .settings-page-me {
   align-items: center;
   display: flex;
