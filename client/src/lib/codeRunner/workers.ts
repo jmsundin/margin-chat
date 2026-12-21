@@ -7,6 +7,7 @@
  * Messages a worker sends: {type: "loaded"} when its script runs, then {type: "ready"}
  * after the "init" message gave it its runtime (or {type: "failed", error});
  * then for each run {id, type: "out", stream, text}, {id, type: "table", columns, rows, note},
+ * Python's {id, type: "display", data (a Jupyter mime bundle), result},
  * and finally {id, type: "done", ok, error?}.
  */
 
@@ -119,10 +120,131 @@ function sqlWorker() {
   self.postMessage({ type: "loaded" });
 }
 
-/** Python through Pyodide, loaded from its CDN the first time a Python cell runs. */
+/**
+ * Python through Pyodide, loaded from its CDN the first time a Python cell runs.
+ * Like a Jupyter kernel, the cells of one document share their variables (a
+ * session per document, until it is restarted), the value of a cell's last line
+ * is shown, and pictures, plots and tables come back as rich output.
+ */
 function pythonWorker() {
   let pyodide: any = null;
   let current: string | null = null;
+  /** Each document's variables, by session key. */
+  const sessions = new Map<string, any>();
+  // Turns what a cell shows into Jupyter's mime bundles: plots from matplotlib, objects with
+  // _repr_html_ / _repr_png_ (pandas tables, pictures), display(), and IPython.display's helpers.
+  const HELPERS = `
+import sys, io, os, json, base64, builtins, types, warnings
+os.environ.setdefault("MPLBACKEND", "AGG")
+warnings.filterwarnings("ignore", message=".*non-interactive.*")
+from _margin import emit as _emit
+
+_REPRS = (("_repr_png_", "image/png"), ("_repr_jpeg_", "image/jpeg"), ("_repr_svg_", "image/svg+xml"),
+          ("_repr_html_", "text/html"), ("_repr_markdown_", "text/markdown"), ("_repr_latex_", "text/latex"))
+
+def _bundle(obj):
+    data = {}
+    if not isinstance(obj, type):
+        mimebundle = getattr(obj, "_repr_mimebundle_", None)
+        if callable(mimebundle):
+            try:
+                found = mimebundle()
+                if isinstance(found, tuple): found = found[0]
+                if isinstance(found, dict): data.update({k: v for k, v in found.items() if isinstance(v, (str, bytes))})
+            except Exception:
+                pass
+        for method, mime in _REPRS:
+            if mime in data: continue
+            f = getattr(obj, method, None)
+            if not callable(f): continue
+            try:
+                value = f()
+            except Exception:
+                continue
+            if isinstance(value, tuple): value = value[0]
+            if value is None: continue
+            data[mime] = value
+    for mime, value in list(data.items()):
+        if isinstance(value, bytes):
+            data[mime] = base64.b64encode(value).decode("ascii") if mime in ("image/png", "image/jpeg", "image/gif") else value.decode("utf-8", "replace")
+    if "text/plain" not in data:
+        try:
+            data["text/plain"] = repr(obj)
+        except Exception as error:
+            data["text/plain"] = f"<{type(obj).__name__}: repr failed: {error}>"
+    return data
+
+def _send(data, result=False):
+    _emit(json.dumps({"data": data, "result": result}))
+
+def display(*objs, raw=False, **_):
+    flush_figures()
+    for obj in objs:
+        if raw and isinstance(obj, dict): _send({k: v for k, v in obj.items() if isinstance(v, str)})
+        else: _send(_bundle(obj))
+
+def flush_figures():
+    plt = sys.modules.get("matplotlib.pyplot")
+    if plt is None: return
+    for number in plt.get_fignums():
+        figure = plt.figure(number)
+        buffer = io.BytesIO()
+        figure.savefig(buffer, format="png", bbox_inches="tight", dpi=100)
+        _send({"image/png": base64.b64encode(buffer.getvalue()).decode("ascii"), "text/plain": f"<Figure {number}>"})
+    plt.close("all")
+
+def _patch_pyplot():
+    plt = sys.modules.get("matplotlib.pyplot")
+    if plt is not None and getattr(plt.show, "__name__", "") != "flush_figures":
+        plt.show = lambda *a, **k: flush_figures()
+        plt.show.__name__ = "flush_figures"
+
+class _Shown:
+    def __init__(self, mime, value, plain): self._mime, self._value, self._plain = mime, value, plain
+    def _repr_mimebundle_(self, *a, **k): return {self._mime: self._value, "text/plain": self._plain}
+
+def HTML(data=None, **_): return _Shown("text/html", str(data or ""), "<IPython.core.display.HTML object>")
+def Markdown(data=None, **_): return _Shown("text/markdown", str(data or ""), str(data or ""))
+def Latex(data=None, **_): return _Shown("text/latex", str(data or ""), str(data or ""))
+def SVG(data=None, filename=None, **_):
+    if filename: data = open(filename).read()
+    return _Shown("image/svg+xml", data.decode() if isinstance(data, bytes) else str(data or ""), "<IPython.core.display.SVG object>")
+def Image(data=None, filename=None, format=None, **_):
+    if filename: data = open(filename, "rb").read(); format = format or filename.rsplit(".", 1)[-1]
+    kind = "image/jpeg" if (format or "").lower() in ("jpg", "jpeg") or (isinstance(data, bytes) and data[:2] == b"\\xff\\xd8") else "image/png"
+    return _Shown(kind, base64.b64encode(data).decode("ascii") if isinstance(data, bytes) else str(data or ""), "<IPython.core.display.Image object>")
+def clear_output(*a, **k): pass
+
+def _close_figures():
+    plt = sys.modules.get("matplotlib.pyplot")
+    if plt is not None: plt.close("all")
+
+_ipython = types.ModuleType("IPython"); _ipython_display = types.ModuleType("IPython.display")
+for _name, _value in dict(display=display, HTML=HTML, Markdown=Markdown, Latex=Latex, SVG=SVG, Image=Image, clear_output=clear_output).items():
+    setattr(_ipython_display, _name, _value)
+_ipython.display = _ipython_display
+_ipython.get_ipython = lambda: None
+sys.modules.setdefault("IPython", _ipython); sys.modules.setdefault("IPython.display", _ipython_display)
+builtins.display = display
+
+async def _run_cell(code, namespace):
+    from pyodide.code import eval_code_async
+    if "matplotlib" in code and "matplotlib.pyplot" not in sys.modules:
+        # Loaded first, so plt.show() in this cell already shows the plot where it is called.
+        try:
+            import matplotlib.pyplot
+        except Exception:
+            pass
+    _patch_pyplot()
+    try:
+        result = await eval_code_async(code, namespace, filename="<cell>")
+    finally:
+        _patch_pyplot()
+    if result is not None:
+        namespace["_"] = result
+        _send(_bundle(result), True)
+    flush_figures()
+`;
   self.onmessage = async (event: MessageEvent) => {
     const message = event.data;
     if (message.type === "init") {
@@ -132,28 +254,50 @@ function pythonWorker() {
         const write = (stream: string) => ({ batched: (text: string) => { if (current) self.postMessage({ id: current, type: "out", stream, text }); } });
         pyodide.setStdout(write("stdout"));
         pyodide.setStderr(write("stderr"));
-        pyodide.setStdin({ stdin: () => { throw new Error("input() is not available in code blocks."); } });
+        pyodide.setStdin({ stdin: () => { throw new Error("input() is not available in code cells."); } });
+        pyodide.registerJsModule("_margin", {
+          emit: (json: string) => {
+            if (!current) return;
+            try {
+              const { data, result } = JSON.parse(json);
+              self.postMessage({ id: current, type: "display", data, result: Boolean(result) });
+            } catch { /* An output that can't be read is left out. */ }
+          },
+        });
+        await pyodide.runPythonAsync(HELPERS);
         self.postMessage({ type: "ready" });
       } catch (error) { self.postMessage({ type: "failed", error: String((error as Error)?.message ?? error) }); }
+      return;
+    }
+    if (message.type === "reset") {
+      sessions.get(message.session)?.destroy();
+      sessions.delete(message.session);
+      try { pyodide?.runPython("_close_figures()"); } catch { /* Nothing to close. */ }
       return;
     }
     if (message.type !== "run" || !pyodide) return;
     const { id } = message;
     current = id;
-    const globals = pyodide.toPy({ __name__: "__main__" });
+    const session = typeof message.session === "string" && message.session ? message.session : null;
+    let namespace = session ? sessions.get(session) : null;
+    if (!namespace) {
+      namespace = pyodide.toPy({ __name__: "__main__" });
+      if (session) sessions.set(session, namespace);
+    }
     try {
       // Packages the code imports (numpy, pandas…) load on first use.
       await pyodide.loadPackagesFromImports(message.code, { messageCallback: () => undefined, errorCallback: () => undefined }).catch(() => undefined);
-      await pyodide.runPythonAsync(message.code, { globals });
+      const runCell = pyodide.globals.get("_run_cell");
+      try { await runCell(message.code, namespace); } finally { runCell.destroy(); }
       self.postMessage({ id, type: "done", ok: true });
     } catch (error) {
       const text = String((error as Error)?.message ?? error);
       // Keep the traceback from the cell's own code: drop Pyodide's internal frames.
       const lines = text.split("\n");
-      const start = lines.findIndex((line) => line.includes('File "<exec>"'));
+      const start = lines.findIndex((line) => line.includes('File "<cell>"'));
       self.postMessage({ id, type: "done", ok: false, error: start > 0 ? ["Traceback (most recent call last):", ...lines.slice(start)].join("\n") : text });
     } finally {
-      globals.destroy();
+      if (!session) namespace.destroy();
       current = null;
     }
   };

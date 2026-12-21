@@ -108,7 +108,8 @@ import { MenuIcon } from "./components/menuIcons";
 import DocumentModeSwitch from "./components/DocumentModeSwitch";
 import ReadAloudPlayer from "./components/ReadAloudPlayer";
 import { DOCUMENT_MODE_LABELS, automaticModeReason, clearDocumentModePick, codeShareOf, documentModeOf, saveDocumentModePick, useDocumentModePicks, type DocumentMode } from "./lib/documentModes";
-import { RUN_ALL_CELLS_EVENT } from "./lib/codeRunner/codeCellScope";
+import { runAllCells } from "./lib/codeRunner/codeCellScope";
+import { restartPython } from "./lib/codeRunner/runner";
 import { readDocumentViewMode, subscribeDocumentEditorPreference } from "./lib/documentEditorPreference";
 import DocumentViewsMenu from "./components/DocumentViewsMenu";
 import WorkspaceModeToggle from "./components/WorkspaceModeToggle";
@@ -7864,13 +7865,15 @@ function WorkspaceAppContent({
 
   /** Code mode's bar above the page: run every cell, or ask AI about the code in the Ask panel. */
   function renderCodeModeBar(conversation: Conversation) {
-    const { cells } = codeShareOf(getEditableDocument(conversation).blocks);
+    const { cells, python } = codeShareOf(getEditableDocument(conversation).blocks);
     const ask = (question: string) => { setNoteChatFor(conversation.id); handleAskAboutNote(conversation.id, question); };
     const aiOff = isHiddenFromAI(conversation);
     return <div className="code-mode-bar" role="toolbar" aria-label="Code">
       <span className="code-mode-count">{cells} {cells === 1 ? "cell" : "cells"}</span>
       <button type="button" className="is-primary" title="Run every cell, top to bottom"
-        onClick={() => window.dispatchEvent(new CustomEvent(RUN_ALL_CELLS_EVENT, { detail: { documentId: conversation.id } }))}>▶ Run all</button>
+        onClick={() => runAllCells(conversation.id)}>▶ Run all</button>
+      {python && <button type="button" title="Restart Python: forget the variables this document's cells made, as a notebook's kernel restart does"
+        onClick={() => { void restartPython(conversation.id).then(() => setVaultAddedNotice("Python restarted. Variables from earlier runs are gone.")); }}>Restart</button>}
       {aiOff ? null : <>
         <button type="button" title="AI explains what the code does, cell by cell" onClick={() => ask("Explain what the code in this document does, cell by cell, in plain words.")}>Explain</button>
         <button type="button" title="AI looks for mistakes in the code and shows the fixed cells" onClick={() => ask("Find the mistakes in this document's code. For each one, say what is wrong and show the fixed cell.")}>Fix</button>

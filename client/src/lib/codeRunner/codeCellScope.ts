@@ -1,5 +1,6 @@
 import { createContext } from "react";
 import type { CodeCellSibling } from "./languages";
+import type { CellRun } from "./cellOutput";
 
 /**
  * What a rendered piece of Markdown needs to know to show its code blocks as
@@ -19,9 +20,34 @@ export interface CodeCellScope {
   offset: number;
   /** Saves the `index`-th code block of this piece; false when it changed elsewhere and was left alone. */
   save?: (index: number, previous: string, next: string) => boolean;
+  /**
+   * Where each cell's last run is kept, as a notebook file keeps its outputs. Without it, a cell in a
+   * document keeps its last output on this device.
+   */
+  runs?: {
+    load: (index: number) => CellRun | null;
+    save: (index: number, run: CellRun | null) => void;
+    /** The next number in the order cells ran, as a notebook's [3]. */
+    nextCount?: () => number;
+  };
 }
 
 export const CodeCellScopeContext = createContext<CodeCellScope | null>(null);
 
 /** Code mode's Run all: every cell of the document whose id is `detail.documentId` runs, in page order. */
 export const RUN_ALL_CELLS_EVENT = "margin-chat:run-code-cells";
+
+export interface RunAllCellsDetail {
+  documentId: string;
+  /** Each cell of that document adds itself here, so they can be run in page order, not the order they appeared in. */
+  cells: Array<{ node: Element; run: () => void }>;
+}
+
+/** Runs every cell of a document, top to bottom. Each language runs one cell at a time, in the order asked. */
+export function runAllCells(documentId: string) {
+  const detail: RunAllCellsDetail = { documentId, cells: [] };
+  window.dispatchEvent(new CustomEvent<RunAllCellsDetail>(RUN_ALL_CELLS_EVENT, { detail }));
+  detail.cells
+    .sort((a, b) => a.node === b.node ? 0 : a.node.compareDocumentPosition(b.node) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1)
+    .forEach((cell) => cell.run());
+}

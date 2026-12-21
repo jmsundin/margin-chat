@@ -15,8 +15,10 @@ import { rust } from "@codemirror/lang-rust";
 import { html } from "@codemirror/lang-html";
 import { css } from "@codemirror/lang-css";
 import { CODE_LANGUAGE_LABELS, codeCellKind, previewDocument, previewPage, sqlSetup, type CodeLanguage } from "../lib/codeRunner/languages";
-import { CodeCellScopeContext, RUN_ALL_CELLS_EVENT } from "../lib/codeRunner/codeCellScope";
+import { CodeCellScopeContext, RUN_ALL_CELLS_EVENT, type RunAllCellsDetail } from "../lib/codeRunner/codeCellScope";
 import { runCode, type RunEvent, type RunResult } from "../lib/codeRunner/runner";
+import { keepCellRun, loadKeptCellRun, type CellRun, type OutputLine } from "../lib/codeRunner/cellOutput";
+import CellRichOutput from "./CellRichOutput";
 import { codeSuggestions } from "../lib/codeRunner/ghostText";
 import { newlineKeepingIndent } from "../lib/codeRunner/keepIndent";
 import { requestCodeSuggestion } from "../lib/api";
@@ -60,8 +62,6 @@ function languageExtension(language: CodeLanguage): Extension {
   }
 }
 
-type OutputLine = { kind: "stdout" | "stderr"; text: string } | { kind: "table"; columns: string[]; rows: unknown[][]; note: string };
-
 /** A tap on the key row above the phone keyboard, typed as if the hardware key had been pressed. */
 function pressCodeKey(view: EditorView, key: CodeKey) {
   if (view.state.readOnly) return;
@@ -96,9 +96,14 @@ export default function CodeCell({ language, source, index, dark }: CodeCellProp
   const [conflict, setConflictState] = useState(false);
   const conflictRef = useRef(false);
   const setConflict = (value: boolean) => { conflictRef.current = value; setConflictState(value); };
-  const [output, setOutput] = useState<OutputLine[]>([]);
+  const keptRun = useMemo(() => scope?.runs?.load(index) ?? null,
+    // Read once: after that, this cell's own runs are what it shows.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    []);
+  const [output, setOutput] = useState<OutputLine[]>(keptRun?.output ?? []);
   const [status, setStatus] = useState("");
-  const [result, setResult] = useState<RunResult | null>(null);
+  const [result, setResult] = useState<RunResult | null>(keptRun?.result ?? null);
+  const [count, setCount] = useState<number | null>(keptRun?.count ?? null);
   const [running, setRunning] = useState(false);
   const abort = useRef<AbortController | null>(null);
   const latest = useRef({ scope, index, language, text, running: false, run: () => undefined as void });
@@ -187,12 +192,36 @@ export default function CodeCell({ language, source, index, dark }: CodeCellProp
 
   useEffect(() => () => abort.current?.abort(), []);
 
+  // A document's cell shows its last output again when the page opens, from this device.
+  useEffect(() => {
+    const documentId = scope?.documentId;
+    if (kind !== "run" || scope?.runs || !documentId) return;
+    let cancelled = false;
+    void loadKeptCellRun(documentId, language, source).then((run) => {
+      if (cancelled || !run || latest.current.running) return;
+      setOutput((shown) => shown.length ? shown : run.output);
+      setResult((shown) => shown ?? run.result);
+    });
+    return () => { cancelled = true; };
+    // Once, for the code the cell opened with.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  /** Keeps a run's outputs: in the notebook file, or for a document on this device. */
+  function keepRun(code: string, run: CellRun | null) {
+    const current = latest.current.scope;
+    if (current?.runs) { current.runs.save(latest.current.index, run); return; }
+    if (current?.documentId) void keepCellRun(current.documentId, language, stored(code), run);
+  }
+
   // Code mode's Run all: every cell of that document runs, in page order, each runtime queuing its own.
   useEffect(() => {
     function onRunAll(event: Event) {
-      const documentId = (event as CustomEvent<{ documentId: string }>).detail?.documentId;
+      const detail = (event as CustomEvent<Partial<RunAllCellsDetail>>).detail;
       const owner = host.current?.closest<HTMLElement>("[data-block-editor-conversation-id]")?.dataset.blockEditorConversationId;
-      if (documentId && owner === documentId && !latest.current.running) latest.current.run();
+      if (!detail?.documentId || owner !== detail.documentId || latest.current.running || !host.current) return;
+      if (Array.isArray(detail.cells)) detail.cells.push({ node: host.current, run: () => latest.current.run() });
+      else latest.current.run();
     }
     window.addEventListener(RUN_ALL_CELLS_EVENT, onRunAll);
     return () => window.removeEventListener(RUN_ALL_CELLS_EVENT, onRunAll);
@@ -217,6 +246,7 @@ export default function CodeCell({ language, source, index, dark }: CodeCellProp
     const onEvent = (event: RunEvent) => {
       if (event.type === "status") { setStatus(event.text); return; }
       if (event.type === "table") lines.push({ kind: "table", columns: event.columns, rows: event.rows, note: event.note });
+      else if (event.type === "display") { if (lines.length <= 2000) lines.push({ kind: "display", data: event.data, result: event.result }); }
       else {
         const last = lines.at(-1);
         // Keep output to a sane size: a loop printing a million lines would otherwise freeze the page.
@@ -226,13 +256,17 @@ export default function CodeCell({ language, source, index, dark }: CodeCellProp
       }
       if (!frame) frame = requestAnimationFrame(show);
     };
-    const outcome = await runCode(language, code, { setup, onEvent, signal: controller.signal });
+    const session = language === "python" ? scope?.documentId : undefined;
+    const outcome = await runCode(language, code, { setup, session, onEvent, signal: controller.signal });
     if (frame) cancelAnimationFrame(frame);
     setOutput([...lines]);
     if (abort.current === controller) abort.current = null;
     setRunning(false);
     setStatus("");
     setResult(outcome);
+    const order = latest.current.scope?.runs?.nextCount?.() ?? null;
+    setCount(order);
+    keepRun(code, { output: lines, result: outcome, count: order });
   }
   latest.current = { scope, index, language, text, running, run: () => { void run(); } };
 
@@ -254,10 +288,11 @@ export default function CodeCell({ language, source, index, dark }: CodeCellProp
     onMouseDown={(event) => event.stopPropagation()} onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
     <div className="code-cell-head">
       <span className="code-cell-language" id={labelId}>{CODE_LANGUAGE_LABELS[language]}</span>
+      {scope?.runs?.nextCount && <span className="code-cell-count" title="When this cell last ran, in the order cells ran">[{running ? "*" : count ?? " "}]</span>}
       {!editable && <span className="code-cell-note">Read only</span>}
       <span className="code-cell-spacer" />
       {kind === "run" && <>
-        {!empty && !running && <button type="button" className="code-cell-button is-quiet" onClick={() => { setOutput([]); setResult(null); }}>Clear</button>}
+        {!empty && !running && <button type="button" className="code-cell-button is-quiet" onClick={() => { setOutput([]); setResult(null); setCount(null); keepRun(view.current?.state.doc.toString() ?? text, null); }}>Clear</button>}
         <button type="button" className={`code-cell-button${running ? " is-stop" : " is-run"}`} onClick={() => void run()} title={running ? "Stop" : "Run (⌘/Ctrl+Enter)"}>
           {running ? "■ Stop" : "▶ Run"}
         </button>
@@ -285,10 +320,13 @@ export default function CodeCell({ language, source, index, dark }: CodeCellProp
             </table></div>
             <div className="code-cell-table-note">{line.note}</div>
           </div>
+        : line.kind === "display" ? <CellRichOutput key={at} data={line.data} dark={dark} />
         : <pre key={at} className={`code-cell-stream is-${line.kind}`}>{line.text}</pre>)}
       {result?.error && <pre className="code-cell-error">{result.error}</pre>}
       {result && !running && <div className="code-cell-result">
-        {result.stopped ? "Stopped." : result.ok ? `${output.length ? "Done" : "Done, nothing printed"} in ${formatMs(result.ms)}.` : `Failed after ${formatMs(result.ms)}.`}
+        {result.restarted ? `${result.stopped ? "Stopped." : "Failed."} Python restarted, so variables from earlier cells are gone: run them again.`
+          : result.ms === 0 ? result.ok ? "Saved output." : "Saved output, with an error."
+          : result.stopped ? "Stopped." : result.ok ? `${output.length ? "Done" : "Done, nothing printed"} in ${formatMs(result.ms)}.` : `Failed after ${formatMs(result.ms)}.`}
       </div>}
     </div>}
     {page && (page.attached

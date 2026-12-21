@@ -17,13 +17,21 @@ type Runtime = "javascript" | "sql" | "python" | "java" | "clang" | "rust";
 const RUNTIME: Record<Exclude<CodeLanguage, "html" | "css">, Runtime> = { javascript: "javascript", typescript: "javascript", sql: "sql", python: "python", java: "java", c: "clang", c89: "clang", cpp: "clang", rust: "rust" };
 /** Seconds a run may take once its language is loaded. Rust includes the round trip to the Rust Playground. */
 const TIME_LIMIT_S: Record<Runtime, number> = { javascript: 10, sql: 10, python: 20, java: 20, clang: 20, rust: 40 };
+/** A notebook's Python keeps its variables between cells, so a long computation gets longer before it is stopped (which restarts Python). */
+const SESSION_TIME_LIMIT_S = 300;
 
 export type RunEvent =
   | { type: "status"; text: string }
   | { type: "out"; stream: "stdout" | "stderr"; text: string }
-  | { type: "table"; columns: string[]; rows: unknown[][]; note: string };
+  | { type: "table"; columns: string[]; rows: unknown[][]; note: string }
+  /** Rich output, as a Jupyter mime bundle ("text/plain", "text/html", "image/png" as base64…); `result` is the value of the cell's last line. */
+  | { type: "display"; data: Record<string, string>; result: boolean };
 
-export interface RunResult { ok: boolean; error?: string; stopped?: boolean; ms: number }
+export interface RunResult {
+  ok: boolean; error?: string; stopped?: boolean; ms: number;
+  /** Python had to be restarted (stopped or out of time), so the variables earlier cells made are gone. */
+  restarted?: boolean;
+}
 
 interface WorkerMessage { type: string; id?: string; [key: string]: unknown }
 
@@ -184,6 +192,11 @@ function loadTypescript(status: (text: string) => void) {
 export interface RunOptions {
   /** SQL run before the cell, so it sees the tables the cells above it made. */
   setup?: string[];
+  /**
+   * Python only: cells run with the same session share their variables, as a notebook's do.
+   * Without one, each run starts with none.
+   */
+  session?: string;
   onEvent: (event: RunEvent) => void;
   signal?: AbortSignal;
 }
@@ -197,7 +210,7 @@ export function runCode(language: Exclude<CodeLanguage, "html" | "css">, code: s
   return run;
 }
 
-async function runNow(runtime: Runtime, language: CodeLanguage, code: string, { setup = [], onEvent, signal }: RunOptions): Promise<RunResult> {
+async function runNow(runtime: Runtime, language: CodeLanguage, code: string, { setup = [], session, onEvent, signal }: RunOptions): Promise<RunResult> {
   const started = performance.now();
   const status = (text: string) => onEvent({ type: "status", text });
   if (signal?.aborted) return { ok: false, stopped: true, ms: 0 };
@@ -224,14 +237,16 @@ async function runNow(runtime: Runtime, language: CodeLanguage, code: string, { 
       listeners.delete(runtime);
       resolve({ ...result, ms: performance.now() - began });
     };
-    const onAbort = () => { stopRuntime(runtime); finish({ ok: false, stopped: true }); };
+    const restarted = runtime === "python" && Boolean(session);
+    const limit = restarted ? SESSION_TIME_LIMIT_S : TIME_LIMIT_S[runtime];
+    const onAbort = () => { stopRuntime(runtime); finish({ ok: false, stopped: true, restarted }); };
     const timer = setTimeout(() => {
       stopRuntime(runtime);
-      finish({ ok: false, error: `Stopped after ${TIME_LIMIT_S[runtime]} seconds. Is there an endless loop?` });
-    }, TIME_LIMIT_S[runtime] * 1000);
+      finish({ ok: false, restarted, error: `Stopped after ${limit} seconds. Is there an endless loop?` });
+    }, limit * 1000);
     signal?.addEventListener("abort", onAbort, { once: true });
     listeners.set(runtime, (message) => {
-      if (message.type === "crashed" || message.type === "failed") { stopRuntime(runtime); finish({ ok: false, error: String(message.error) }); return; }
+      if (message.type === "crashed" || message.type === "failed") { stopRuntime(runtime); finish({ ok: false, restarted, error: String(message.error) }); return; }
       if (runtime === "java") {
         if (message.type === "progress") { if (message.stage === "compile") status("Compiling…"); return; }
         if (message.type !== "result") return;
@@ -252,14 +267,26 @@ async function runNow(runtime: Runtime, language: CodeLanguage, code: string, { 
         return;
       }
       if (message.type === "out") onEvent({ type: "out", stream: message.stream === "stderr" ? "stderr" : "stdout", text: String(message.text) });
+      else if (message.type === "display" && message.data && typeof message.data === "object") onEvent({ type: "display", data: message.data as Record<string, string>, result: Boolean(message.result) });
       else if (message.type === "table") onEvent({ type: "table", columns: message.columns as string[], rows: message.rows as unknown[][], note: String(message.note ?? "") });
       else if (message.type === "done") finish({ ok: Boolean(message.ok), error: message.error ? String(message.error) : undefined });
     });
     if (runtime === "java") post(runtime, { cmd: "run", source: javaProgram(code), input: "", platform: "posix" });
     else if (runtime === "clang") post(runtime, { type: "run", id, language, code: cProgram(code, language as "c" | "c89" | "cpp") });
     else if (runtime === "rust") post(runtime, { type: "run", id, code: rustProgram(code) });
-    else post(runtime, { type: "run", id, code, typescript: language === "typescript", setup });
+    else post(runtime, { type: "run", id, code, typescript: language === "typescript", setup, session });
   });
+}
+
+/**
+ * Forgets the variables a notebook's cells made, as a Jupyter kernel restart does.
+ * Waits for a run in progress to finish first; does nothing when Python hasn't started.
+ */
+export function restartPython(session: string): Promise<void> {
+  const previous = queue.get("python") ?? Promise.resolve();
+  const reset = previous.catch(() => undefined).then(() => { if (ready.has("python")) post("python", { type: "reset", session }); });
+  queue.set("python", reset);
+  return reset;
 }
 
 function abortable<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {

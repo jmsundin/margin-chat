@@ -51,7 +51,7 @@ describe("Code mode", () => {
   const block = (content: string) => ({ kind: "markdown", content });
   test("counts runnable cells and opens a page that is mostly code in Code", () => {
     const code = [block("Kaplan–Meier curves.\n\n```python\nimport pandas as pd\ndf = pd.read_csv('cohort.csv')\nprint(df.describe())\n```")];
-    expect(codeShareOf(code)).toEqual({ cells: 1, mostlyCode: true });
+    expect(codeShareOf(code)).toEqual({ cells: 1, mostlyCode: true, python: true });
     expect(documentModeOf({ id: "a" }, {}, "live", codeShareOf(code))).toBe("code");
     expect(documentModeOf({ id: "a" }, { a: "write" }, "live", codeShareOf(code))).toBe("write");
   });

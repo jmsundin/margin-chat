@@ -107,6 +107,13 @@
 .code-cell.code-cell .code-cell-table tr:last-child td { border-bottom: 0; }
 .code-cell.code-cell .code-cell-table td.is-null { color: var(--cell-muted); font-style: italic; }
 
+.code-cell-count { font: 12px/1 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: var(--cell-muted); white-space: pre; }
+.code-cell.code-cell .code-cell-image { display: block; max-width: 100%; height: auto; border-radius: 4px; background: #fff; align-self: flex-start; }
+.code-cell .code-cell-html { display: block; width: 100%; border: 0; background: transparent; }
+.code-cell .code-cell-markdown { font-size: 14px; }
+.code-cell .code-cell-markdown > :first-child { margin-top: 0; }
+.code-cell .code-cell-markdown > :last-child { margin-bottom: 0; }
+
 .code-cell-conflict { border-top: 1px solid var(--cell-border); padding: 8px 12px; font-size: 13px; color: var(--cell-error); display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 
 .code-cell-preview { border-top: 1px solid var(--cell-border); }

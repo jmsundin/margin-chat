@@ -1,0 +1,78 @@
+/* A Jupyter notebook: a quiet bar, then its cells one under another. */
+.notebook-view { display: flex; flex-direction: column; gap: 2px; margin: 0 0 24px; }
+
+.notebook-bar {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
+  padding: 6px 0 8px;
+}
+.notebook-kernel { font: 600 12px/1 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--muted); letter-spacing: 0.02em; }
+.notebook-view .notebook-bar button, .notebook-view .notebook-conflict button, .notebook-view .notebook-undo button {
+  font: 600 13px/1 system-ui, -apple-system, "Segoe UI", sans-serif;
+  border: 1px solid var(--line); background: transparent; color: var(--ink);
+  border-radius: 7px; padding: 6px 10px; min-height: 28px; cursor: pointer;
+}
+.notebook-bar button:hover, .notebook-conflict button:hover, .notebook-undo button:hover { border-color: var(--line-strong, var(--muted)); }
+.notebook-bar button.is-primary { color: var(--sage, #2f8a5f); border-color: color-mix(in srgb, var(--sage, #2f8a5f) 45%, transparent); }
+.notebook-bar .notebook-copy { font-weight: 500; }
+.notebook-bar-spacer { flex: 1; }
+.notebook-save { font-size: 12px; color: var(--muted); }
+.notebook-save.is-failed { color: #b42318; }
+
+.notebook-note { margin: 4px 0 8px; font-size: 13px; color: var(--muted); }
+.notebook-note.is-error { color: #b42318; }
+.notebook-conflict, .notebook-undo {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
+  margin: 4px 0 8px; padding: 8px 10px; border-radius: 8px;
+  border: 1px solid var(--line); font-size: 13px;
+}
+.notebook-conflict { border-color: color-mix(in srgb, #b42318 45%, transparent); }
+.notebook-undo button.is-quiet { border-color: transparent; color: var(--muted); }
+
+.notebook-cell { position: relative; }
+.notebook-cell .code-cell { margin: 4px 0; }
+
+/* Cell tools show on hover or focus, top right, out of the code's way. */
+.notebook-cell-tools {
+  position: absolute; top: 4px; right: 4px; z-index: 1;
+  display: flex; gap: 2px; opacity: 0; transition: opacity 120ms;
+}
+.notebook-cell.is-code .notebook-cell-tools { top: -22px; }
+.notebook-cell:hover .notebook-cell-tools, .notebook-cell:focus-within .notebook-cell-tools { opacity: 1; }
+.notebook-view .notebook-cell-tools button {
+  border: 1px solid var(--line); background: var(--panel-strong, var(--paper, #fff)); color: var(--muted);
+  border-radius: 6px; width: 24px; height: 22px; font-size: 12px; line-height: 1; cursor: pointer; padding: 0;
+}
+.notebook-cell-tools button:hover:not(:disabled) { color: var(--ink); }
+.notebook-cell-tools button:disabled { opacity: 0.4; cursor: default; }
+@media (pointer: coarse) { .notebook-cell-tools { opacity: 1; position: static; justify-content: flex-end; } .notebook-cell.is-code .notebook-cell-tools { top: auto; } }
+
+/* Add a cell: a thin row between cells that shows on hover; always shown at the end. */
+.notebook-insert { display: flex; justify-content: center; gap: 6px; height: 14px; opacity: 0; transition: opacity 120ms; }
+.notebook-insert:hover, .notebook-insert:focus-within, .notebook-insert.is-always { opacity: 1; }
+.notebook-insert.is-always { height: auto; margin-top: 8px; }
+.notebook-view .notebook-insert button {
+  font: 500 12px/1 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--muted);
+  border: 1px solid var(--line); background: var(--panel-strong, transparent); border-radius: 999px; padding: 3px 10px; cursor: pointer;
+}
+.notebook-insert button:hover { color: var(--ink); border-color: var(--line-strong, var(--muted)); }
+@media (pointer: coarse) { .notebook-insert { opacity: 1; height: auto; margin: 4px 0; } }
+
+.notebook-text { padding: 4px 2px; border-radius: 6px; cursor: text; outline: none; }
+.notebook-text:focus-visible { box-shadow: 0 0 0 2px var(--focus-ring, var(--sage, #2f8a5f)); }
+.notebook-text.is-empty { color: var(--muted); font-size: 13px; font-style: italic; }
+.notebook-markdown > :first-child { margin-top: 0; }
+.notebook-markdown > :last-child { margin-bottom: 0; }
+.notebook-markdown img { max-width: 100%; }
+.notebook-text pre { margin: 0; white-space: pre-wrap; font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.notebook-text-editor {
+  display: block; width: 100%; box-sizing: border-box; resize: none; min-height: 3em;
+  padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line-strong, var(--line));
+  background: transparent; color: var(--ink); font: 13.5px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+.notebook-text-editor:focus { outline: none; border-color: var(--sage, #2f8a5f); }
+
+.notebook-static-code { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; margin: 4px 0; }
+.notebook-static-code pre { margin: 0; padding: 8px 12px; white-space: pre-wrap; font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.notebook-static-output { border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; padding: 6px 0; }
+.notebook-static-output .is-stderr { color: #b42318; }
+.notebook-static-output .code-cell-image { max-width: 100%; margin: 0 12px; }
