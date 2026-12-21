@@ -105,7 +105,7 @@ export function automaticModeReason(document: { id: string; nodeType?: string; l
   return null;
 }
 
-export interface CodeShare { cells: number; mostlyCode: boolean }
+export interface CodeShare { cells: number; mostlyCode: boolean; /** Some cells are Python, whose variables last between runs. */ python?: boolean }
 const NO_CODE: CodeShare = { cells: 0, mostlyCode: false };
 const codeShares = new WeakMap<object, CodeShare>();
 
@@ -116,15 +116,16 @@ const codeShares = new WeakMap<object, CodeShare>();
 export function codeShareOf(blocks: ReadonlyArray<{ kind?: string; content?: string }>): CodeShare {
   const known = codeShares.get(blocks);
   if (known) return known;
-  let cells = 0, code = 0, all = 0;
+  let cells = 0, code = 0, all = 0, python = false;
   for (const block of blocks) {
     if (block.kind !== "markdown" || !block.content) continue;
     const fences = findRunnableFences(block.content);
     cells += fences.length;
+    python ||= fences.some((fence) => fence.language === "python");
     code += fences.reduce((total, fence) => total + fence.source.replace(/\s+/gu, "").length, 0);
     all += block.content.replace(/\s+/gu, "").length;
   }
-  const share = cells ? { cells, mostlyCode: code * 2 >= all } : NO_CODE;
+  const share = cells ? { cells, mostlyCode: code * 2 >= all, ...(python ? { python } : {}) } : NO_CODE;
   codeShares.set(blocks, share);
   return share;
 }
