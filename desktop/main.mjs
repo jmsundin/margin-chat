@@ -8,6 +8,7 @@ import { DEEP_LINK_SCHEME, findDeepLink, pathForDeepLink, pathForWebsiteLink } f
 import { createPermissionHandlers } from "./permissions.mjs";
 import { createShellUpdater, DEFAULT_FEED } from "./shellUpdater.mjs";
 import { createVaultWatchers, registerVaultBridge } from "./vaultBridge.mjs";
+import { createJupyterManager, registerJupyterBridge } from "./jupyterKernel.mjs";
 import { createVaultFolders } from "./vaultFolders.mjs";
 import { createVaultSyncManager } from "./vaultSync.mjs";
 import { isSharedPublicGraphPath, startLocalBackend } from "./localMode.mjs";
@@ -171,6 +172,37 @@ function handleAppRequest(request) {
   if (MODE_PATHS[url.pathname]) return switchAppMode(MODE_PATHS[url.pathname]);
   if (isProxiedPath(url.pathname)) return forwardToBackend(request, url);
   return DEV_URL ? serveFromDevServer(request, url) : serveClientFile(url);
+}
+
+/** Where the person's answer to "Run notebook code on this computer?" is kept. */
+const JUPYTER_PERMISSION_FILE = () => path.join(app.getPath("userData"), "jupyter-permission.json");
+let notebookAsk = null;
+
+/**
+ * Asks once, in the app's own dialog, before any notebook code runs on this computer: a cell runs
+ * with the person's files and permissions, so a web page alone must never be able to start it.
+ */
+async function allowNotebookCode(sender, jupyterPath) {
+  try {
+    if (JSON.parse(readFileSync(JUPYTER_PERMISSION_FILE(), "utf8")).allowed === true) return true;
+  } catch { /* Not asked yet. */ }
+  notebookAsk ??= (async () => {
+    const window = BrowserWindow.fromWebContents(sender) ?? undefined;
+    const { response } = await dialog.showMessageBox(window, {
+      type: "question",
+      buttons: ["Allow", "Don't allow"],
+      defaultId: 0,
+      cancelId: 1,
+      message: "Run notebook code on this computer?",
+      detail: `Margin Chat will start Jupyter (${jupyterPath}) and run the code in notebook cells when you press Run, with your Python, your files and your permissions, as Jupyter does. Only run notebooks you trust.`,
+    });
+    const allowed = response === 0;
+    if (allowed) {
+      try { writeFileSync(JUPYTER_PERMISSION_FILE(), JSON.stringify({ allowed: true, at: new Date().toISOString() })); } catch { /* Asked again next time. */ }
+    }
+    return allowed;
+  })().finally(() => { notebookAsk = null; });
+  return notebookAsk;
 }
 
 function isAppUrl(rawUrl) {
@@ -523,6 +555,11 @@ if (!app.requestSingleInstanceLock()) {
       }
     }
     protocol.handle(SCHEME, handleAppRequest);
+
+    // Notebooks run on the person's own Jupyter, once they allow it here (desktop/jupyterKernel.mjs).
+    const jupyter = createJupyterManager({ cwd: app.getPath("home"), log: (message) => console.log(message) });
+    registerJupyterBridge({ ipcMain, isAppUrl, manager: jupyter, allowed: allowNotebookCode });
+    app.on("will-quit", () => jupyter.close());
 
     // The check handler keeps a vault folder chosen before readable at launch (desktop/permissions.mjs).
     const permissions = createPermissionHandlers(isAppUrl);

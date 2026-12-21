@@ -33,6 +33,7 @@
       "updates.mjs",
       "preload.cjs",
       "vaultBridge.mjs",
+      "jupyterKernel.mjs",
       "vaultFolders.mjs",
       "vaultFs.mjs",
       "vaultWatcher.mjs",
