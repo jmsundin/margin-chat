@@ -17,6 +17,7 @@ import {
   type SidebarDateSection, type SidebarDocumentFilters, type SidebarDocumentSort,
 } from "../lib/sidebarDocumentOrder";
 import type { SidebarDocumentOrder } from "../lib/useSidebarDocumentOrder";
+import { MenuIcon } from "./menuIcons";
 import "./ThreadSidebar.css";
 
 type ThemeMode = "light" | "dark";
@@ -1287,7 +1288,8 @@ export default function ThreadSidebar({
                     title="Open this document beside the one you're reading."
                     type="button"
                   >
-                    Open beside
+                    <MenuIcon name="beside" />
+                    <span>Open beside</span>
                   </button>
                 ) : null}
                 <button
@@ -1313,7 +1315,8 @@ export default function ThreadSidebar({
                   role="menuitem"
                   type="button"
                 >
-                  Rename
+                  <MenuIcon name="rename" />
+                  <span>Rename</span>
                 </button>
                 {revealInFolder?.canReveal(thread.id) ? (
                   <button
@@ -1326,18 +1329,21 @@ export default function ThreadSidebar({
                     title="Show this document's file in your vault folder."
                     type="button"
                   >
-                    {revealInFolder.label}
+                    <MenuIcon name="folder" />
+                    <span>{revealInFolder.label}</span>
                   </button>
                 ) : null}
                 {spaceActions ? <button type="button" role="menuitem" aria-haspopup="dialog" className="thread-item-menu-action"
                   title="A space is a workspace you're actively in: its documents open as tabs when you switch to it."
                   onClick={() => { setOpenMenuState(null); setSpacePickerFor(thread); }}>
-                  Add to space…
+                  <MenuIcon name="space" />
+                  <span>Add to space…</span>
                 </button> : null}
                 {groupsEnabled ? <button type="button" role="menuitem" aria-haspopup="dialog" className="thread-item-menu-action"
                   title="A group is a label, like a tag. Each document sits in one group."
                   onClick={() => { setOpenMenuState(null); setGroupPickerFor(thread.id); }}>
-                  Add to group…
+                  <MenuIcon name="group" />
+                  <span>Add to group…</span>
                 </button> : null}
                 <button
                   className="thread-item-menu-action is-danger"
@@ -1345,7 +1351,8 @@ export default function ThreadSidebar({
                   role="menuitem"
                   type="button"
                 >
-                  Delete
+                  <MenuIcon name="trash" />
+                  <span>Delete</span>
                 </button>
               </div>
             ))}

@@ -1681,6 +1681,8 @@ button {
   background: var(--button-surface);
 }
 
+.thread-item-menu-action .menu-icon { flex: none; }
+
 .thread-item-menu-action .thread-item-pin-icon {
   height: 16px;
   width: 16px;
