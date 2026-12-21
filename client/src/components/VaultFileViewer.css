@@ -1,5 +1,6 @@
 .vault-file-viewer { display: flex; flex-direction: column; gap: 8px; margin: 0 0 18px; }
 .vault-file-status { color: var(--muted); font-size: .85rem; margin: 0 0 18px; padding: 22px; border: 1px dashed var(--line); border-radius: 8px; }
+.vault-file-status > p { margin: 0 0 12px; }
 .vault-file-toolbar { position: sticky; top: 0; z-index: 3; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 0; background: var(--bg); }
 .vault-file-toolbar button { background: var(--panel-strong); color: var(--ink); border: 1px solid var(--line); border-radius: 6px; padding: 3px 10px; font: inherit; font-size: .78rem; cursor: pointer; min-width: 30px; }
 .vault-file-toolbar button:hover:not(:disabled) { border-color: var(--line-strong); }

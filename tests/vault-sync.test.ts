@@ -679,3 +679,85 @@ describe("multi-device Markdown sync", () => {
     expect((await phone.read()).conflicts).toHaveLength(0);
   });
 });
+
+describe("large cloud files wait until they are opened", () => {
+  // The test cloud takes small commits, so each file is small and the cloud reports the size the name stands for.
+  const bytes = (_megabytes: number, fill: number): VaultFile => ({
+    content: Buffer.alloc(1024, fill).toString("base64"), encoding: "base64", contentType: "application/pdf" });
+  function sizedCloud(megabytes: Record<string, number>) {
+    const remote = cloud();
+    const manifest = remote.transport.manifest;
+    remote.transport.manifest = async () => {
+      const listed = await manifest();
+      for (const [path, entry] of Object.entries(listed.files)) {
+        const size = megabytes[path] ?? (path.startsWith("Pictures/") ? 7 : undefined);
+        if (size !== undefined && !entry.deleted) entry.size = size * 1024 * 1024;
+      }
+      return listed;
+    };
+    return remote;
+  }
+
+  test("a phone syncing after a library of PDFs was added keeps its notes and leaves the large files in the cloud", async () => {
+    const remote = sizedCloud({ "Files/small.pdf": 1, "Files/large.pdf": 9 }); const desk = remote.device(); const phone = remote.device();
+    await desk.edit({ "Notes/a.md": file("First note.") }, {});
+    await desk.sync(); await phone.sync();
+    const small = bytes(1, 1), large = bytes(9, 2);
+    await desk.edit({ ...(await desk.read()).files, "Notes/b.md": file("Second note."), "Files/small.pdf": small, "Files/large.pdf": large }, (await desk.read()).files);
+    await desk.sync();
+    const read: string[] = [];
+    const original = remote.transport.read;
+    remote.transport.read = (path, entry) => { read.push(path); return original(path, entry); };
+    const synced = await phone.sync();
+    expect(read.sort()).toEqual(["Files/small.pdf", "Notes/b.md"]);
+    expect(Object.keys(synced.files).sort()).toEqual(["Files/small.pdf", "Notes/a.md", "Notes/b.md"]);
+    expect(synced.deferred?.["Files/large.pdf"]).toMatchObject({ deleted: false, encoding: "base64" });
+    expect(pendingVaultChanges(synced)).toEqual([]);
+    // Nothing is deleted from the cloud because the phone doesn't hold it, and later syncs leave it be.
+    await replace(phone, "Notes/a.md", "First note, edited on the phone.");
+    await phone.sync(); await desk.sync();
+    expect((await desk.read()).files["Files/large.pdf"]).toEqual(large);
+    expect((await phone.sync()).files["Files/large.pdf"]).toBeUndefined();
+    // Opening it downloads it, and from then on a newer copy arrives with a sync like any file here.
+    const entry = (await phone.read()).deferred!["Files/large.pdf"];
+    expect((await phone.pull([["Files/large.pdf", entry]]))?.files["Files/large.pdf"]).toEqual(large);
+    expect((await phone.read()).deferred).toBeUndefined();
+    const newer = bytes(9, 3);
+    await desk.edit({ ...(await desk.read()).files, "Files/large.pdf": newer }, (await desk.read()).files);
+    await desk.sync();
+    expect((await phone.sync()).files["Files/large.pdf"]).toEqual(newer);
+    remote.transport.read = original;
+  });
+
+  test("one sync brings in a limited share of files; a file removed in the cloud before it was opened just goes", async () => {
+    const remote = sizedCloud({}); const desk = remote.device(); const phone = remote.device();
+    await desk.edit({ "Notes/a.md": file("A note.") }, {});
+    await desk.sync(); await phone.sync();
+    const pictures = Object.fromEntries(Array.from({ length: 9 }, (_, index) => [`Pictures/${index}.png`, { ...bytes(7, index), contentType: "image/png" }]));
+    await desk.edit({ ...(await desk.read()).files, ...pictures }, (await desk.read()).files);
+    await desk.sync();
+    const synced = await phone.sync();
+    // 48 MB a sync: six 7 MB pictures arrive, three stay in the cloud.
+    expect(Object.keys(synced.files).filter((path) => path.startsWith("Pictures/"))).toHaveLength(6);
+    const waiting = Object.keys(synced.deferred ?? {});
+    expect(waiting).toHaveLength(3);
+    const previous = (await desk.read()).files;
+    const next = { ...previous }; delete next[waiting[0]];
+    await desk.edit(next, previous); await desk.sync();
+    const after = await phone.sync();
+    expect(Object.keys(after.deferred ?? {}).sort()).toEqual(waiting.slice(1).sort());
+    expect(after.files[waiting[0]]).toBeUndefined();
+    expect(pendingVaultChanges(after)).toEqual([]);
+  });
+
+  test("with a folder connected every file still arrives, since the folder mirrors the vault", async () => {
+    const remote = sizedCloud({ "Files/large.pdf": 9 }); const desk = remote.device();
+    const large = bytes(9, 4);
+    await desk.edit({ "Notes/a.md": file("A note."), "Files/large.pdf": large }, {});
+    await desk.sync();
+    const snapshot = emptyVault();
+    snapshot.directoryBaselines = { folder: { files: {}, manifest: JSON.parse(stateToVaultFiles(createEmptyState(), {})["workspace.json"].content) } };
+    const computer = new VaultSync(store(snapshot), remote.transport);
+    expect((await computer.sync()).files["Files/large.pdf"]).toEqual(large);
+  });
+});
