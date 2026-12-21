@@ -83,7 +83,7 @@ export function AppearanceSettings({ onSetTheme, theme }: {
       <div className="app-settings-section">
         <div className="app-settings-copy">
           <span className="app-settings-label">AI behaviour</span>
-          <p className="app-settings-description">Thinks with you: press Enter after a line or paragraph and the AI asks one question about it in the margin, and Ask AI answers end with a question. When you ask: the AI only answers what you ask.</p>
+          <p className="app-settings-description">Thinks with you: press Enter after a line or paragraph and the AI thinks along in the margin (it answers a question you asked, weighs a choice, or adds what a claim leaves out). When you ask: the AI only answers what you ask.</p>
         </div>
         <OptionGroup label="AI behaviour" onChange={(aiBehaviour) => saveNotebookPrefs({ aiBehaviour })}
           options={[["thinks", "Thinks with you"], ["asks", "When you ask"]]} value={notebook.aiBehaviour} />
@@ -91,10 +91,10 @@ export function AppearanceSettings({ onSetTheme, theme }: {
 
       <div className="app-settings-section">
         <div className="app-settings-copy">
-          <span className="app-settings-label">Its questions lean</span>
+          <span className="app-settings-label">It leans</span>
           <p className="app-settings-description">How the AI's margin questions push: helping your idea, plainly, or as a sceptic.</p>
         </div>
-        <OptionGroup label="Its questions lean" onChange={(stance) => saveNotebookPrefs({ stance })}
+        <OptionGroup label="It leans" onChange={(stance) => saveNotebookPrefs({ stance })}
           options={[["supportive", "Supportive"], ["neutral", "Neutral"], ["antagonistic", "Antagonistic"]]} value={notebook.stance} />
       </div>
 

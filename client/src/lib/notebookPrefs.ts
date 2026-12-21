@@ -2,8 +2,8 @@
  * How the AI thinks with you, and where its questions and your notes show (the Customise
  * window). Saved per device, like the quiet page.
  *
- * - aiBehaviour "thinks": pressing Enter after a line or paragraph asks one question about it in the
- *   margin, and answers hand the thinking back with a follow-up question.
+ * - aiBehaviour "thinks": pressing Enter after a line or paragraph gets a short thought about it in the
+ *   margin: an answer to a question the user asked, a read on a choice, or what a claim leaves out.
  *   "asks": the AI only answers what you ask.
  * - marginMode "bubbles" (the default): a small bubble beside each passage with the note's first
  *   words; pointing at it shows more, clicking it opens the note. The margin stays narrow.
@@ -14,7 +14,7 @@
  *   bottom you can drag to any height. "side": a panel from the right that covers all but a thin strip
  *   of the page on the left; tapping that strip goes back to the page.
  * - proactive: no longer used (Thinks with you now asks on Enter); kept so saved settings still read.
- * - stance: how its questions lean: supportive, neutral or antagonistic.
+ * - stance: how it leans: supportive, neutral or antagonistic.
  */
 export type AIBehaviour = "thinks" | "asks";
 export type MarginMode = "bubbles" | "full";

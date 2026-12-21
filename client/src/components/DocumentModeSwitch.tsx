@@ -154,11 +154,11 @@ export default function DocumentModeSwitch({ title, mode, offered, onPick, onLea
           onClick={() => ai.onBehaviour(thinks ? "asks" : "thinks")}>
           <span className="document-mode-ai-text">
             <span className="document-mode-name">Thinks with you</span>
-            <span className="document-mode-hint">{thinks ? "Enter after a paragraph: one question in the margin" : "Off: the AI only answers what you ask"}</span>
+            <span className="document-mode-hint">{thinks ? "Enter after a paragraph: the AI thinks along in the margin" : "Off: the AI only answers what you ask"}</span>
           </span>
           <span className="document-mode-switch-track" aria-hidden="true"><span /></span>
         </button>
-        <div className="document-mode-stance-label" id={`${popupId}-stance`}>Its questions lean</div>
+        <div className="document-mode-stance-label" id={`${popupId}-stance`}>It leans</div>
         <div className="document-mode-stance" role="group" aria-labelledby={`${popupId}-stance`}>
           {(["supportive", "neutral", "antagonistic"] as const).map((stance) => <button key={stance} type="button" role="menuitemradio"
             aria-checked={ai.stance === stance} onClick={() => ai.onStance(stance)}>

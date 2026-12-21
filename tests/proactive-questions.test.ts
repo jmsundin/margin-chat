@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { pickProactivePassage, stanceQuestionPrompt } from "../client/src/lib/proactiveQuestions";
+import { pickProactivePassage, stanceQuestionPrompt, thinkingThread, THINK_WITH_ME_PROMPT } from "../client/src/lib/proactiveQuestions";
 import type { Conversation } from "../client/src/types";
 
 const at = (minute: number) => `2026-11-07T10:${String(minute).padStart(2, "0")}:00.000Z`;
@@ -69,8 +69,31 @@ describe("Thinks with you: a question after Enter", () => {
   });
 
   test("leans the question the way the user chose", () => {
-    expect(stanceQuestionPrompt("Ask.", "neutral")).toBe("Ask.");
-    expect(stanceQuestionPrompt("Ask.", "antagonistic")).toContain("sceptic");
-    expect(stanceQuestionPrompt("Ask.", "supportive")).toContain("strongest version");
+    expect(stanceQuestionPrompt("Ask.", "neutral")).toContain("even-handed");
+    expect(stanceQuestionPrompt("Ask.", "antagonistic")).toContain("without hostility");
+    expect(stanceQuestionPrompt("Ask.", "supportive")).toContain("build on");
+  });
+
+  test("a question the user asks gets an answer, not another question", () => {
+    expect(THINK_WITH_ME_PROMPT).toContain("answer it directly");
+    expect(THINK_WITH_ME_PROMPT).toContain("Never reply to a question with a question");
+    expect(THINK_WITH_ME_PROMPT).toContain("stay on the question I started with");
+  });
+
+  test("a line in a note on a note carries the page and the notes above it", () => {
+    const note = (id: string, parentId: string, quote: string, text: string): Conversation => ({
+      ...doc([block(`${id}-b`, text, 4)]), id, parentId, document: { ...doc([block(`${id}-b`, text, 4)]).document!, marginNote: true },
+      branchAnchor: { id: `${id}-a`, sourceConversationId: parentId, sourceMessageId: "m", quote, prompt: "", createdAt: "" },
+    } as Conversation);
+    const page = { ...doc([block("p", "Do I deepen my current stack or focus on AI?", 4)]), id: "page", title: "Career" } as Conversation;
+    const first = note("n1", "page", "Do I deepen my current stack or focus on AI?", "Why are these competing paths?\nBecause they are different technologies.");
+    const second = note("n2", "n1", "Because they are different technologies.", "Does AI not run on software?\nOk, what are the software skills relevant to AI?");
+    const all = { page, n1: first, n2: second };
+    expect(thinkingThread(all, page)).toBeNull();
+    const thread = thinkingThread(all, second)!;
+    expect(thread.page).toEqual({ title: "Career", text: "Do I deepen my current stack or focus on AI?" });
+    expect(thread.earlierInThisThread.map((step) => step.about)).toEqual(["Do I deepen my current stack or focus on AI?", "Because they are different technologies."]);
+    expect(thread.earlierInThisThread[0].note).toContain("Why are these competing paths?");
+    expect(thread.earlierInThisThread[1].note).toBe("(the note in `document`)");
   });
 });
