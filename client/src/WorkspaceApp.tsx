@@ -3303,6 +3303,8 @@ function WorkspaceAppContent({
             }
             // A note in its parent's margin sits beside its passage with its own short link.
             if (isCompactDocument(childConversation) && showsMarginInPanel(parentConversation)) continue;
+            // A side document resting in its parent's margin (as a title, or open there) is tied to its passage by the margin.
+            if (getMarginSideDocuments(parentConversation)?.resting.some((item) => item.id === childConversation.id)) continue;
             // A minimized child shown as a node beside its document gets its curve below.
             if (minimizedNodeElements.some((node) => node.dataset.minimizedNodeId === childConversation.id)) continue;
 
@@ -8167,7 +8169,7 @@ function WorkspaceAppContent({
       // Full screen is in the document's ⋯ menu; the header shows only the way back out.
       fullScreenToggle={!embedded && view === "chat" && !dockHeader && maximized ? renderFullScreenButton(conversation) : undefined}
       documentMenu={dockHeader || bareHeader ? null : view === "graph" ? renderMapDocumentMenu(conversation, dock) : renderDocumentMenu(conversation)}
-      minimizedSideDocuments={embedded || (view === "chat" && getMinimizedChildNodes(conversation)) ? undefined : minimizedSideDocumentsByParent.get(conversation.id)}
+      minimizedSideDocuments={embedded || (view === "chat" && (getMinimizedChildNodes(conversation) || getMarginSideDocuments(conversation))) ? undefined : minimizedSideDocumentsByParent.get(conversation.id)}
       moveTargets={blockMoveTargets} onMoveBlock={handleMoveDocumentBlock}
       linkSuggestions={(query) => wikiLinkSuggestions({ conversations: state.conversations, cloudDocuments: vault.cloudDocuments, currentId: conversation.id }, query)}
       resolveWikiLink={(target) => resolveWikiLinkDocument(target, state.conversations, vault.cloudDocuments)}
@@ -8245,7 +8247,8 @@ function WorkspaceAppContent({
    */
   function getMinimizedChildNodes(conversation: Conversation): { nodes: MinimizedChildNode[]; compact: boolean } | null {
     const minimized = minimizedSideDocumentsByParent.get(conversation.id);
-    if (!minimized?.length || isMobileViewport || maximizedDocument || isCompactDocument(conversation)
+    // With the narrow margin, they rest in the margin itself as titles (see getMarginSideDocuments).
+    if (!minimized?.length || marginMarks || isMobileViewport || maximizedDocument || isCompactDocument(conversation)
       || pinnedDocumentIds.includes(conversation.id)) return null;
     const openChildren = (documentChildrenByParent.get(conversation.id) ?? []).filter((child) => child.parentId === conversation.id
       && !isCompactDocument(child) && visibleDocumentIds.has(child.id));
@@ -8301,9 +8304,24 @@ function WorkspaceAppContent({
    * On wider screens a document's margin notes live inside its frame, each beside its passage,
    * and the frame grows by the margin so the text keeps its width. Phones keep the notes column.
    */
+  /**
+   * Beside the page (not on phones, in Full screen or in a pinned pane), a document's side documents live in
+   * its margin with its notes, in the order of the page: the ones put away rest as titles that open where you
+   * click, and the one open as a page beside it keeps its title there, lit.
+   */
+  function getMarginSideDocuments(conversation: Conversation): { resting: Conversation[]; beside: Conversation | undefined } | null {
+    if (!marginMarks || isMobileViewport || maximizedDocument || isCompactDocument(conversation) || pinnedDocumentIds.includes(conversation.id)) return null;
+    const resting = minimizedSideDocumentsByParent.get(conversation.id) ?? [];
+    if (!resting.length) return null;
+    const beside = (documentChildrenByParent.get(conversation.id) ?? []).find((child) => child.parentId === conversation.id
+      && !isCompactDocument(child) && visibleDocumentIds.has(child.id) && !pinnedDocumentIds.includes(child.id));
+    return { resting, beside };
+  }
+
   function showsMarginInPanel(conversation: Conversation, view: "chat" | "graph" = "chat") {
     return view === "chat" && (!isMobileViewport || marginMarks) && !isCompactDocument(conversation)
-      && !closedMarginNotes[conversation.id] && (getMarginDocuments(conversation).length > 0 || getClaimMarginItems(conversation).length > 0);
+      && !closedMarginNotes[conversation.id] && (getMarginDocuments(conversation).length > 0 || getClaimMarginItems(conversation).length > 0
+        || Boolean(getMarginSideDocuments(conversation)));
   }
   /**
    * Full screen: how wide the margin beside the page is. Its edge sets it (one width for every full screen
@@ -8495,7 +8513,20 @@ function WorkspaceAppContent({
         ai: Boolean(note.document?.blocks.length) && note.document!.blocks.every((block) => block.authorship === "ai" || !block.content.trim()),
         pending: Boolean(note.document?.generations.some((generation) => generation.status === "streaming")) };
     });
-    return items.length || claims.length ? [...items, ...claims] : undefined;
+    const side = view === "chat" ? getMarginSideDocuments(conversation) : null;
+    const sideItems = side ? [...side.resting, ...(side.beside ? [side.beside] : [])].map((child): DocumentMarginItem => {
+      const note = isCompactDocument(child);
+      const open = () => handleOpenDocumentReference(conversation.id, child.id);
+      if (child.id === side.beside?.id) return { id: child.id, anchored: Boolean(child.branchAnchor), node: null, kind: "document", beside: true,
+        title: child.title || "Untitled document", label: child.title, onOpenBeside: open };
+      return { id: child.id, anchored: Boolean(child.branchAnchor), node: renderMarginWindow(child, view), foldable: true,
+        ...(note ? {} : { kind: "document" as const, onOpenBeside: open }),
+        label: note ? getEditableDocumentText(child).trim().split(/\r?\n/)[0]?.slice(0, 80) || child.title : child.title,
+        title: note ? noteTitle(child) : child.title || "Untitled document", createdAt: child.createdAt,
+        width: (() => { const size = marginResizePreviews[child.id] ?? child.document?.marginNote?.size; return size ? getMarginDocumentSize(size).width : undefined; })(),
+        pending: Boolean(child.document?.generations.some((generation) => generation.status === "streaming")) };
+    }) : [];
+    return items.length || claims.length || sideItems.length ? [...items, ...sideItems, ...claims] : undefined;
   }
 
   /** The column of notes beside a document on phones, and beside a margin note for its own notes. */
