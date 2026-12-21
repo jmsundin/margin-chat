@@ -1,17 +1,25 @@
 # Releasing the desktop app
 
-The desktop app gets updates two ways. Only one of them needs you.
+The desktop app gets updates two ways. Both happen on their own when main changes.
 
 | What changed | How it reaches desktop users | What you do |
 | --- | --- | --- |
 | Anything in the web client (`client/`), the server, the API | Every Production release. Installed apps download the new client within 15 minutes and reload at a quiet moment (`desktop/clientBundles.mjs`). | Nothing. Merge to main as usual. |
-| The app itself: `desktop/`, the Electron version, packaging, icons, entitlements | A Desktop release. Installed apps check 30 seconds after launch and every 4 hours, download the new version, and install it on quit or on Restart now (`desktop/shellUpdater.mjs`). | Run **Desktop release**, test the draft, run **Desktop publish**. |
+| The app itself: `desktop/`, the Electron version, packaging, icons, entitlements | A Desktop release. Installed apps check 30 seconds after launch and every 4 hours, download the new version, and install it on quit or on Restart now (`desktop/shellUpdater.mjs`). | Nothing. Merge to main as usual. |
 
-So most weeks need no desktop release at all. Pull requests that touch
+**Desktop release runs by itself after every successful Production release on
+main**, just as production follows main. It builds the commit production now
+runs, raises the patch number (0.1.4 → 0.1.5) and publishes the release
+straight away, with no draft. If that commit already has a desktop release
+(drafts count), the run stops after a few seconds without making another. A
+failed Production release starts no desktop release.
+
+Run it by hand (below) when you want a `minor` or `major` number, or a draft to
+test on your Mac before anyone gets it. Pull requests that touch
 `desktop/` run **Desktop check**, which packages the app on macOS and Linux,
 so a broken build shows up on the pull request.
 
-## The flow
+## Running it by hand
 
 1. **Actions → Desktop release → Run workflow** on `main`.
    - **bump**: `patch` for fixes, `minor` for new features, `major` for big
