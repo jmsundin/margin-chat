@@ -5,7 +5,8 @@ import type { AIStance } from "./notebookPrefs";
 
 /**
  * Thinks with you: when the user presses Enter after a line or paragraph of their own, the AI reads
- * it with the rest of the note and puts one question in the margin beside it. At most one per
+ * it with the rest of the note and puts a short thought in the margin beside it (an answer when the
+ * line asks something, a read on a choice, or what a claim leaves out). At most one per
  * paragraph, never on text the AI wrote, and never on a paragraph that already has a note.
  */
 
@@ -105,13 +106,63 @@ export function pickProactivePassage(conversation: Conversation, asked: Readonly
   return { sectionKey, blockId, from, to: end, quote: content.slice(from, end), sourceContent: content };
 }
 
+/**
+ * What Thinks with you asks for on Enter. It used to ask only for a question that tests the passage,
+ * so a question the user typed back ("ok, what are the skills?") was met with another question. Now
+ * the AI first reads what kind of line it is and helps with that: a question gets its answer.
+ * The words are the user's prompt too, so they read well in the note's prompt history.
+ */
+export const THINK_WITH_ME_PROMPT = [
+  "Think with me about this passage, toward what I'm trying to work out on this page. Decide which one of these helps most, and do only that:",
+  "- If I asked a question, even one aimed at you (\"ok, what are…?\", \"so I need to…?\"), answer it directly with specifics. Never reply to a question with a question.",
+  "- If I'm weighing a choice, say what the choice turns on, give your honest read of each side, and suggest how to decide or a way to get both.",
+  "- If I stated a claim or a plan, add what I'm missing: a consideration, an example, a consequence or a counterpoint.",
+  "- Only if you can't help without knowing something I left out, ask one short question.",
+  "Keep it short: about 80 words at most, or up to 5 short bullets, with no preamble. You may end with one short question that moves me forward, but only after giving me something first.",
+  "`earlierInThisThread` in the JSON is what we have already said. Don't repeat it, don't challenge a point I have already answered, don't open with \"Why assume\", and stay on the question I started with instead of drifting.",
+].join("\n");
+
 const STANCE_LINES: Record<AIStance, string> = {
-  supportive: " Be on my side: ask what would make the strongest version of this idea even better supported.",
-  neutral: "",
-  antagonistic: " Take the opposite side, as a sharp sceptic would: press on the weakest assumption.",
+  supportive: " Lean supportive: build on what I'm trying to do and help me make it work.",
+  neutral: " Lean neutral: stay even-handed and give each side its fair weight.",
+  antagonistic: " Lean challenging: raise the strongest honest objection once, plainly and without hostility, then help me deal with it. Disagree with the idea, not with every word I use.",
 };
 
-/** The Question this prompt in the stance the user chose. */
+/** A prompt (Thinks with you, or Question this) leaning the way the user chose. */
 export function stanceQuestionPrompt(base: string, stance: AIStance): string {
   return base + STANCE_LINES[stance];
+}
+
+/** One earlier step of a thread of notes on notes: the words a note was put on, and what the note says. */
+export interface ThinkingStep { about: string; note: string }
+/** The page a thread of notes hangs from, and the notes from the first one down to the one being written in. */
+export interface ThinkingThread { page: { title: string; text: string }; earlierInThisThread: ThinkingStep[] }
+
+const MAX_THREAD_PAGE_CHARS = 6000;
+const MAX_THREAD_STEP_CHARS = 1200;
+const clip = (text: string, max: number) => text.length > max ? `${text.slice(0, max)}…` : text;
+
+/**
+ * What came before a line written in a margin note: the page the notes are on and each note above it.
+ * A note's own text is all the AI would otherwise see, so it lost the question the user started with
+ * and kept pressing on the last few words. Null for a page (the page is already the whole context).
+ */
+export function thinkingThread(conversations: Record<string, Conversation>, conversation: Conversation): ThinkingThread | null {
+  if (!conversation.document?.marginNote) return null;
+  const steps: ThinkingStep[] = [];
+  const seen = new Set<string>();
+  let current: Conversation | undefined = conversation;
+  while (current?.document?.marginNote && !seen.has(current.id)) {
+    seen.add(current.id);
+    // The note being written in is the request's own document; the steps are the notes above it, and what each was about.
+    steps.unshift({ about: clip(current.branchAnchor?.quote?.trim() ?? "", MAX_THREAD_STEP_CHARS),
+      note: current === conversation ? "(the note in `document`)" : clip(getEditableDocument(current).blocks.map((block) => block.content).join("\n\n").trim(), MAX_THREAD_STEP_CHARS) });
+    current = current.parentId ? conversations[current.parentId] : undefined;
+  }
+  if (!current) return null;
+  const text = getEditableDocument(current).blocks.map((block) => block.content).join("\n\n").trim();
+  // Around the passage the thread started from, when the page is too long to send whole.
+  const start = steps[0]?.about ? text.indexOf(steps[0].about) : -1;
+  const from = text.length <= MAX_THREAD_PAGE_CHARS || start < 0 ? 0 : Math.max(0, Math.min(start - MAX_THREAD_PAGE_CHARS / 2, text.length - MAX_THREAD_PAGE_CHARS));
+  return { page: { title: current.title, text: (from > 0 ? "…" : "") + clip(text.slice(from), MAX_THREAD_PAGE_CHARS) }, earlierInThisThread: steps };
 }

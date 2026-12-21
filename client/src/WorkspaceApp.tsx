@@ -98,7 +98,7 @@ import { decodePlaySources, encodePlaySources, playQuestions, playSourcesPath, s
 import { QUIZ_RUN_FILE_NAME, QUIZ_RUN_HTML } from "./lib/quizRunGame";
 import PlaySourcesDialog from "./components/PlaySourcesDialog";
 import type { HtmlScreen } from "./lib/htmlDocuments";
-import { pickProactivePassage, stanceQuestionPrompt, type EnterCaret } from "./lib/proactiveQuestions";
+import { pickProactivePassage, stanceQuestionPrompt, thinkingThread, THINK_WITH_ME_PROMPT, type EnterCaret } from "./lib/proactiveQuestions";
 import { DEFAULT_NOTEBOOK_PREFS, THINKS_SHORTCUT_LABEL, isThinksShortcut, readNotebookPrefs, saveNotebookPrefs, subscribeNotebookPrefs } from "./lib/notebookPrefs";
 import MinimizedChildNodes, { getMinimizedChildNodesWidth, type MinimizedChildNode } from "./components/MinimizedChildNodes";
 import DocumentBreadcrumbs from "./components/DocumentBreadcrumbs";
@@ -2195,7 +2195,7 @@ function WorkspaceAppContent({
     proactiveAsked.current.add(passage.sectionKey);
     handleDocumentSubmit(conversationId, {
       blockId: passage.blockId, from: passage.from, to: passage.to, quote: passage.quote, sourceContent: passage.sourceContent,
-      prompt: stanceQuestionPrompt(QUESTION_PASSAGE_PROMPT, readNotebookPrefs().stance), destination: "margin", replaceSelection: false, background: true,
+      prompt: stanceQuestionPrompt(THINK_WITH_ME_PROMPT, readNotebookPrefs().stance), destination: "margin", replaceSelection: false, background: true,
     });
   };
   useEffect(() => {
@@ -2796,7 +2796,7 @@ function WorkspaceAppContent({
       if (event.repeat) return;
       const aiBehaviour = readNotebookPrefs().aiBehaviour === "thinks" ? "asks" : "thinks";
       saveNotebookPrefs({ aiBehaviour });
-      setUploadNotice({ message: aiBehaviour === "thinks" ? "Thinks with you is on: press Enter after a paragraph for a question in the margin." : "Thinks with you is off: the AI only answers what you ask.", kind: "info" });
+      setUploadNotice({ message: aiBehaviour === "thinks" ? "Thinks with you is on: press Enter after a paragraph and the AI thinks along in the margin." : "Thinks with you is off: the AI only answers what you ask.", kind: "info" });
     }
     document.addEventListener("keydown", handleThinksShortcut, true);
     return () => document.removeEventListener("keydown", handleThinksShortcut, true);
@@ -3844,6 +3844,8 @@ function WorkspaceAppContent({
       // An answer in a side document is a direct explanation in every AI behaviour; it helps the user think the
       // question through only when they ask for that. Text written into the page gets neither.
       thinkOnRequest: request.destination === "side", beside: await besideNow,
+      // A line in a note on a note: the page and the notes above it, so the reply keeps to what the user set out to work out.
+      thread: request.destination === "margin" ? thinkingThread(currentStateRef.current.conversations, source) : null,
       roadmap: roadmapOutline(source, currentStateRef.current.conversations) });
     // A diagram the AI rewrites stays one Mermaid fence, whatever words come with it.
     const diagramReply = request.destination === "inline" && (request.visualize || request.replaceSelection && isMermaidDiagramPassage(selectedQuote));
@@ -8450,7 +8452,7 @@ function WorkspaceAppContent({
   function renderNotebookStanceButton() {
     return <button type="button" className={`notebook-stance-button${notebookPrefs.aiBehaviour === "asks" ? " is-asks" : ""}`}
       aria-haspopup="dialog" aria-expanded={customiseOpen} onClick={() => setCustomiseOpen(true)}
-      title={notebookPrefs.aiBehaviour === "asks" ? "The AI answers only when you ask. Click to change." : "Press Enter after a line and the AI asks about it in the margin. Click to change."}>
+      title={notebookPrefs.aiBehaviour === "asks" ? "The AI answers only when you ask. Click to change." : "Press Enter after a line and the AI thinks along in the margin. Click to change."}>
       {notebookPrefs.aiBehaviour === "asks" ? "When you ask" : "Thinks with you"}<span aria-hidden="true">▾</span>
     </button>;
   }

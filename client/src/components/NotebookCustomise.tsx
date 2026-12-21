@@ -5,13 +5,13 @@ import "./NotebookCustomise.css";
 
 type Option<T extends string> = { value: T; label: string; hint: string };
 const BEHAVIOURS: Option<AIBehaviour>[] = [
-  { value: "thinks", label: "Thinks with you", hint: "Press Enter after a line or paragraph and the AI asks one question about it in the margin. Answers are plain explanations, like Ask AI; ask it to help you think a question through and it guides you with questions instead." },
+  { value: "thinks", label: "Thinks with you", hint: "Press Enter after a line or paragraph and the AI thinks along in the margin: it answers a question you asked, weighs a choice you are facing, or adds what a claim leaves out. Ask AI answers stay plain explanations." },
   { value: "asks", label: "When you ask", hint: "The AI answers what you ask and nothing more." },
 ];
 const STANCES: Option<AIStance>[] = [
-  { value: "supportive", label: "Supportive", hint: "Questions that help the strongest version of your idea." },
-  { value: "neutral", label: "Neutral", hint: "Plain questions about evidence and gaps." },
-  { value: "antagonistic", label: "Antagonistic", hint: "Questions from a sharp sceptic who disagrees with you." },
+  { value: "supportive", label: "Supportive", hint: "Builds on your idea and helps you make it work." },
+  { value: "neutral", label: "Neutral", hint: "Even-handed: gives each side its fair weight." },
+  { value: "antagonistic", label: "Antagonistic", hint: "Raises the strongest objection once, then helps you deal with it." },
 ];
 const MARGINS: Option<MarginMode>[] = [
   { value: "bubbles", label: "Bubbles", hint: "A small bubble beside each passage with the note's first words; click it to read the note." },
@@ -63,7 +63,7 @@ export default function NotebookCustomise({ open, prefs, theme, quietPage, onCha
         <button type="button" className="notebook-customise-close" aria-label="Close" onClick={onClose}>×</button>
       </header>
       <Pills label="AI behaviour" options={BEHAVIOURS} value={prefs.aiBehaviour} onChange={(aiBehaviour) => onChange({ aiBehaviour })} />
-      <Pills label="Its questions lean" options={STANCES} value={prefs.stance} onChange={(stance) => onChange({ stance })} />
+      <Pills label="It leans" options={STANCES} value={prefs.stance} onChange={(stance) => onChange({ stance })} />
       <Pills label="Notes and questions appear" options={MARGINS} value={prefs.marginMode} onChange={(marginMode) => onChange({ marginMode })} />
       <Pills label="Theme" value={theme} onChange={onThemeChange}
         options={[{ value: "light", label: "Light", hint: "Warm paper and dark ink." }, { value: "dark", label: "Dark", hint: "Light ink on a dark page." }]} />
