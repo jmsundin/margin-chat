@@ -31,7 +31,10 @@ export function usePhoneHeaderTuck(resetKey: string) {
     const phone = window.matchMedia?.(PHONE_QUERY);
     if (!phone) return undefined;
     const last = new WeakMap<HTMLElement, number>();
-    const show = () => body.removeAttribute(PHONE_HEADER_ATTRIBUTE);
+    // Touching the body's attributes restyles the whole page, so it changes only when the header really moves,
+    // not on every scroll event on the way down.
+    let tucked = false;
+    const show = () => { if (!tucked) return; tucked = false; body.removeAttribute(PHONE_HEADER_ATTRIBUTE); };
     const onScroll = (event: Event) => {
       const target = event.target;
       if (!phone.matches || !(target instanceof HTMLElement) || !target.classList.contains("document-body")) return;
@@ -42,10 +45,12 @@ export function usePhoneHeaderTuck(resetKey: string) {
       if (Math.abs(top - previous) < MIN_MOVE) return;
       last.set(target, top);
       if (top < previous) { show(); return; }
+      if (tucked) return;
       const header = target.closest(".document-workspace")?.querySelector<HTMLElement>(".document-workspace-header");
       if (!header?.offsetHeight) return;
       body.style.setProperty("--tucked-header-height", `${header.offsetHeight}px`);
       body.setAttribute(PHONE_HEADER_ATTRIBUTE, "tucked");
+      tucked = true;
     };
     const onChange = () => { if (!phone.matches) show(); };
     document.addEventListener("scroll", onScroll, { capture: true, passive: true });
@@ -53,7 +58,7 @@ export function usePhoneHeaderTuck(resetKey: string) {
     return () => {
       document.removeEventListener("scroll", onScroll, { capture: true });
       phone.removeEventListener?.("change", onChange);
-      show();
+      body.removeAttribute(PHONE_HEADER_ATTRIBUTE);
     };
   }, [resetKey]);
 }

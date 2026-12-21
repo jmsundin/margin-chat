@@ -276,13 +276,21 @@
 .document-panel .document-roadmap-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* Phones: the header slides away while a page is scrolled down and back on the way up
-   (usePhoneHeaderTuck). It stays while its drop-down or the sidebar is open. */
+   (usePhoneHeaderTuck). It stays while its drop-down or the sidebar is open.
+   Only transforms move during the slide, so nothing is laid out again frame by frame under the reader's finger
+   (animating the header's margin re-laid out the whole page, a long PDF included, on every frame: the jerk).
+   The page area slides up with the header and is made one header taller at its bottom at once, out of sight,
+   so the extra room shows as the header leaves. On the way back the extra room is taken off only once the
+   slide is over, so no gap flashes at the bottom. While tucked, the page area's box is exactly the screen,
+   so anything fixed inside it still sits where it would against the screen. */
 @media (max-width: 700px) {
-  .document-workspace-header { transition: margin-top .22s ease; }
-  body[data-phone-header="tucked"]:not(:has(.document-header-backdrop, .workspace-sidebar-pane:not(.is-collapsed))) .document-workspace-header { margin-top: calc(-1 * var(--tucked-header-height, 44px)); }
+  .document-workspace-header, .document-workspace-with-search { transition: transform .22s ease, margin-bottom 0s linear .22s; }
+  body[data-phone-header="tucked"]:not(:has(.document-header-backdrop, .workspace-sidebar-pane:not(.is-collapsed))) :is(.document-workspace-header, .document-workspace-with-search) {
+    transform: translateY(calc(-1 * var(--tucked-header-height, 44px))); transition: transform .22s ease, margin-bottom 0s; }
+  body[data-phone-header="tucked"]:not(:has(.document-header-backdrop, .workspace-sidebar-pane:not(.is-collapsed))) .document-workspace-with-search { margin-bottom: calc(-1 * var(--tucked-header-height, 44px)); }
 }
 @media (max-width: 700px) and (prefers-reduced-motion: reduce) {
-  .document-workspace-header { transition: none; }
+  .document-workspace-header, .document-workspace-with-search { transition: none; }
 }
 
 /* The phone's top row is full (Map, mode, Ask AI, Read aloud, Full screen, ⋯): the title's dot and chevron sit tight so its name gets the room. */

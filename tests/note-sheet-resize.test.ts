@@ -37,4 +37,14 @@ describe("phone note sheet: taps that keep it open", () => {
     expect(keepsNoteOpen(aside as any, prompt as any)).toBe(true);
     expect(keepsNoteOpen(aside as any, page as any)).toBe(false);
   });
+  test("the caret menu's Ask AI over the note keeps the note open", () => {
+    const aside = document.createElement("aside");
+    const menu = document.createElement("div");
+    menu.className = "mobile-selection-actions caret-actions";
+    menu.setAttribute("role", "group");
+    const ask = document.createElement("button");
+    menu.append(ask);
+    document.body.append(aside, menu);
+    expect(keepsNoteOpen(aside as any, ask as any)).toBe(true);
+  });
 });
