@@ -109,6 +109,15 @@ export function AppearanceSettings({ onSetTheme, theme }: {
 
       <div className="app-settings-section">
         <div className="app-settings-copy">
+          <span className="app-settings-label">Open notes and side documents in the margin</span>
+          <p className="app-settings-description">Beside the page, notes and side documents rest as titles and open where you click. They can stay open until you fold them, with the margin scrolling along, or close on their own when you open another.</p>
+        </div>
+        <OptionGroup label="Open notes and side documents in the margin" onChange={(marginCards) => saveNotebookPrefs({ marginCards })}
+          options={[["stay", "Stay open"], ["one", "One at a time"]]} value={notebook.marginCards} />
+      </div>
+
+      <div className="app-settings-section">
+        <div className="app-settings-copy">
           <span className="app-settings-label">On a phone, notes open from</span>
           <p className="app-settings-description">The bottom, as a sheet you drag to any height, or the side, covering all but a thin strip of the page on the left. Tap the strip to go back to the page.</p>
         </div>

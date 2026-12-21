@@ -193,8 +193,10 @@ try {
   assert(menu(), "Clicking a crumb opens its level immediately.");
   await click(row("interviews").querySelector('[aria-label="Open Interview notes beside"]'));
   assert.equal(latest.activeConversationId, "main", "Open beside keeps focus.");
-  assert.deepEqual(panes(), ["main", "interviews"], "Open beside puts it next to its source; the side document it replaces waits in the bubbles.");
-  assert(container.querySelector('[data-document-id="main"] .minimized-child-node[aria-label="Open side document: Cool roofs evidence"]'));
+  assert.deepEqual(panes(), ["main", "interviews"], "Open beside puts it next to its source; the side document it replaces waits as a title in the margin.");
+  assert(container.querySelector('[data-document-id="main"] .document-margin-title.is-document[aria-label="Open document: Cool roofs evidence"]'));
+  assert(container.querySelector('[data-document-id="main"] .document-margin-title.is-beside[aria-current="true"][data-margin-title-id="interviews"]'), "The page open beside is lit among the margin's titles.");
+  assert.equal(container.querySelector('[data-document-id="main"] .minimized-child-node'), null, "The narrow margin replaces the column of bubbles.");
   assert.equal(revealed.at(-1), "interviews", "The opened document scrolls into view.");
   await click(trigger(0));
   assert.deepEqual(rowTags(), ["Open", "Open", "Minimized"]);

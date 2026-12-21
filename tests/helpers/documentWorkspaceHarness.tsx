@@ -10,6 +10,9 @@ const browser = new Window({ url: "http://document-workspace.test" });
 browser.localStorage.setItem("margin-chat:test-classic-editor", "1");
 // These cover the full toolbars; the quiet page (on by default) hides some of them until hovered.
 browser.localStorage.setItem("margin-chat:quiet-page", "false");
+// These cover the column of side document bubbles beside a page, which the wide "Full notes" margin keeps.
+// With the default narrow margin, side documents rest as titles in the margin (see the breadcrumb checks).
+browser.localStorage.setItem("margin-chat:notebook", JSON.stringify({ marginMode: "full" }));
 browser.sessionStorage.setItem("margin-chat:left-sidebar-open", "true");
 browser.happyDOM.setWindowSize({ width: 1600, height: 1000 });
 const workspaceStyles = browser.document.createElement("style");

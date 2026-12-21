@@ -10,6 +10,9 @@
  *   "full": every note sits open in a wide right margin beside its passage (phones keep bubbles
  *   while the quiet page is on). Settings saved before bubbles ("right", "marks") read as bubbles,
  *   so everyone starts from the narrow margin.
+ * - marginCards: beside the page, notes and side documents rest in the margin as titles and open where you
+ *   click. "stay" (the default): each stays open until you fold it, and the margin scrolls with the page.
+ *   "one": opening one folds the one before, so only one is open at a time.
  * - phoneNotesFrom: where an open note comes from on a phone. "bottom" (the default): a sheet from the
  *   bottom you can drag to any height. "side": a panel from the right that covers all but a thin strip
  *   of the page on the left; tapping that strip goes back to the page.
@@ -19,13 +22,14 @@
 export type AIBehaviour = "thinks" | "asks";
 export type MarginMode = "bubbles" | "full";
 export type PhoneNotesFrom = "bottom" | "side";
+export type MarginCards = "stay" | "one";
 export type AIStance = "supportive" | "neutral" | "antagonistic";
-export interface NotebookPrefs { aiBehaviour: AIBehaviour; marginMode: MarginMode; phoneNotesFrom: PhoneNotesFrom; proactive: boolean; stance: AIStance }
+export interface NotebookPrefs { aiBehaviour: AIBehaviour; marginMode: MarginMode; marginCards: MarginCards; phoneNotesFrom: PhoneNotesFrom; proactive: boolean; stance: AIStance }
 
 import { onSyncedSettingChange, writeSyncedSetting } from "./interfaceSettings";
 
 const KEY = "margin-chat:notebook";
-export const DEFAULT_NOTEBOOK_PREFS: NotebookPrefs = { aiBehaviour: "thinks", marginMode: "bubbles", phoneNotesFrom: "bottom", proactive: false, stance: "supportive" };
+export const DEFAULT_NOTEBOOK_PREFS: NotebookPrefs = { aiBehaviour: "thinks", marginMode: "bubbles", marginCards: "stay", phoneNotesFrom: "bottom", proactive: false, stance: "supportive" };
 const listeners = new Set<() => void>();
 let cached: { raw: string | null; prefs: NotebookPrefs } | null = null;
 
@@ -35,6 +39,7 @@ export function parseNotebookPrefs(raw: string | null): NotebookPrefs {
   return {
     aiBehaviour: value.aiBehaviour === "asks" ? "asks" : "thinks",
     marginMode: (value.marginMode as string) === "full" ? "full" : "bubbles",
+    marginCards: value.marginCards === "one" ? "one" : "stay",
     phoneNotesFrom: value.phoneNotesFrom === "side" ? "side" : "bottom",
     proactive: value.proactive === true,
     stance: value.stance === "neutral" || value.stance === "antagonistic" ? value.stance : "supportive",

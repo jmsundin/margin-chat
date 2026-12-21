@@ -4,11 +4,11 @@ import { DEFAULT_NOTEBOOK_PREFS, parseNotebookPrefs } from "../client/src/lib/no
 describe("notebook prefs", () => {
   test("defaults to thinking with you, notes as bubbles", () => {
     expect(parseNotebookPrefs(null)).toEqual(DEFAULT_NOTEBOOK_PREFS);
-    expect(DEFAULT_NOTEBOOK_PREFS).toEqual({ aiBehaviour: "thinks", marginMode: "bubbles", phoneNotesFrom: "bottom", proactive: false, stance: "supportive" });
+    expect(DEFAULT_NOTEBOOK_PREFS).toEqual({ aiBehaviour: "thinks", marginCards: "stay", marginMode: "bubbles", phoneNotesFrom: "bottom", proactive: false, stance: "supportive" });
   });
 
   test("reads saved choices", () => {
-    expect(parseNotebookPrefs(JSON.stringify({ aiBehaviour: "asks", marginMode: "full", phoneNotesFrom: "side", proactive: true, stance: "antagonistic" }))).toEqual({ aiBehaviour: "asks", marginMode: "full", phoneNotesFrom: "side", proactive: true, stance: "antagonistic" });
+    expect(parseNotebookPrefs(JSON.stringify({ aiBehaviour: "asks", marginCards: "one", marginMode: "full", phoneNotesFrom: "side", proactive: true, stance: "antagonistic" }))).toEqual({ aiBehaviour: "asks", marginCards: "one", marginMode: "full", phoneNotesFrom: "side", proactive: true, stance: "antagonistic" });
   });
 
   test("settings saved before bubbles start from the narrow margin", () => {
