@@ -131,6 +131,45 @@
   pointer-events: none;
 }
 
+/* On a computer: a small pill in the top right corner, just under the header's buttons so it never covers them,
+   and never catching the pointer. */
+.vault-fetch-indicator.is-corner {
+  background: var(--status-bg);
+  border: 1px solid var(--status-border);
+  border-radius: 999px;
+  box-shadow: var(--status-shadow);
+  margin: 0;
+  max-width: min(340px, calc(100vw - 32px));
+  overflow: hidden;
+  pointer-events: none;
+  position: fixed;
+  right: 16px;
+  top: 60px;
+  z-index: var(--z-toast);
+}
+
+.vault-fetch-count {
+  color: var(--ink);
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.vault-fetch-bar {
+  background: var(--line);
+  bottom: 0;
+  height: 2px;
+  left: 0;
+  position: absolute;
+  right: 0;
+}
+
+.vault-fetch-bar > span {
+  background: var(--sage);
+  display: block;
+  height: 100%;
+  transition: width 0.2s ease-out;
+}
+
 .vault-fetch-label {
   min-width: 0;
   overflow: hidden;
