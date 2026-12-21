@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { getSelectionTooltipLayout } from "../lib/selectionTooltip";
 import { typingAreaBottom } from "../lib/typingArea";
+import { copySelection } from "../lib/selectionMenu";
 import { useVisualViewport } from "../lib/useVisualViewport";
 import type { DocumentCaretMenu } from "./DocumentPanel";
 import { SelectionIcon, SelectionToolbarRow, type SelectionIconName } from "./SelectionToolbar";
@@ -55,6 +56,16 @@ export function CaretActions({ menu, mobile, onNote, onSideDocument, onLink, onF
     void menu.paste().then((done) => { if (done) onClose(); else { setPasting(false); setPasteBlocked(true); } },
       () => { setPasting(false); setPasteBlocked(true); });
   };
+  const link = menu.link;
+  const [linkCopied, setLinkCopied] = useState(false);
+  /** A web address copies as itself; a [[link]] as the link, ready to paste into another note. */
+  const copyLink = () => {
+    if (!link) return;
+    void copySelection(link.kind === "web" ? link.address : `[[${link.address}]]`).then((done) => {
+      setLinkCopied(done);
+      if (done) window.setTimeout(onClose, 600);
+    });
+  };
   const hint = pasteBlocked ? <p className="caret-actions-hint" role="status">{PASTE_BLOCKED_HINT}</p> : null;
 
   useLayoutEffect(() => {
@@ -96,7 +107,11 @@ export function CaretActions({ menu, mobile, onNote, onSideDocument, onLink, onF
       style={{ left: layout.left, top: layout.top, maxHeight: layout.maxHeight }}>
       <SelectionToolbarRow
         label="Actions at the cursor"
-        actions={[
+        actions={link ? [
+          { icon: "open", label: "Open", ariaLabel: `Open ${link.label || link.address}`, onSelect: run(link.open) },
+          ...(link.edit ? [{ icon: "rewrite" as const, label: "Edit", ariaLabel: "Edit this link", onSelect: run(link.edit) }] : []),
+          { icon: "copy", label: linkCopied ? "Copied" : "Copy link", onSelect: copyLink },
+        ] : [
           { icon: "paste", label: "Paste", ariaLabel: "Paste at the cursor", onSelect: paste },
           ...(paragraph ? [
             { icon: "note" as const, label: "Note", ariaLabel: marginNoteLabel === "Margin note" ? "Add a margin note to this paragraph" : "Create a side note on this paragraph", onSelect: run(onNote) },
@@ -105,6 +120,7 @@ export function CaretActions({ menu, mobile, onNote, onSideDocument, onLink, onF
           ] : []),
         ]}
         more={[
+          ...(link ? [{ icon: "paste" as const, label: "Paste", onSelect: paste }] : []),
           { icon: "select", label: "Select paragraph", onSelect: run(menu.selectParagraph) },
           ...(paragraph ? [{ icon: "find" as const, label: "Find related", onSelect: run(onFindRelated) }] : []),
         ]}
@@ -139,7 +155,16 @@ export function CaretActions({ menu, mobile, onNote, onSideDocument, onLink, onF
   return createPortal(<div ref={ref} className="mobile-selection-actions caret-actions" data-testid="caret-actions" role="group" aria-label="Actions at the cursor"
     data-pasting={pasting || undefined}
     style={{ top, left, width, visibility: pasting ? "hidden" : undefined }} onMouseDown={(event) => event.preventDefault()}>
-    <div className="mobile-selection-actions-row">
+    {link ? <p className="caret-actions-link-address" title={link.address}>{link.kind === "web" ? link.address.replace(/^https?:\/\/(www\.)?/i, "") : link.address}</p> : null}
+    {link ? <div className="mobile-selection-actions-row">
+      {item("open", "Open", run(link.open), { ariaLabel: `Open ${link.label || link.address}` })}
+      {link.edit ? item("rewrite", "Edit", run(link.edit), { ariaLabel: "Edit this link" }) : null}
+      {item("copy", linkCopied ? "Copied" : "Copy link", copyLink)}
+      {item("ai", "Ask AI", run(menu.askAI), { ariaLabel: "Ask AI here", ai: true })}
+      <button type="button" aria-label="More actions at the cursor" aria-expanded={moreOpen} onClick={() => setMoreOpen((open) => !open)}>
+        <SelectionIcon name="more" /><span>More</span>
+      </button>
+    </div> : <div className="mobile-selection-actions-row">
       {item("paste", "Paste", paste, { ariaLabel: "Paste at the cursor" })}
       {paragraph ? item("note", "Note", run(onNote), { ariaLabel: marginNoteLabel === "Margin note" ? "Add a margin note to this paragraph" : "Create a side note on this paragraph" }) : null}
       {/* A hold opens this menu instead of selecting a word, so Select is one tap away. */}
@@ -149,9 +174,11 @@ export function CaretActions({ menu, mobile, onNote, onSideDocument, onLink, onF
       <button type="button" aria-label="More actions at the cursor" aria-expanded={moreOpen} onClick={() => setMoreOpen((open) => !open)}>
         <SelectionIcon name="more" /><span>More</span>
       </button>
-    </div>
+    </div>}
     {hint}
     {moreOpen ? <div className="mobile-selection-actions-more" role="group" aria-label="More actions at the cursor">
+      {link ? item("paste", "Paste", paste, { ariaLabel: "Paste at the cursor" }) : null}
+      {link && paragraph ? item("note", "Note", run(onNote), { ariaLabel: "Add a margin note to this paragraph" }) : null}
       {paragraph ? item("side", "Side doc", run(onSideDocument), { ariaLabel: "Create a side document from this paragraph" }) : null}
       {menu.selectWord ? item("select", "Paragraph", run(menu.selectParagraph), { ariaLabel: "Select paragraph" }) : null}
       {paragraph ? item("find", "Find related", run(onFindRelated)) : null}

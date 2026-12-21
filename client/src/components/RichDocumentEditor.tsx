@@ -85,6 +85,16 @@ export interface RichDocumentCaretMenu {
   selectParagraph: () => void;
   /** Select the word at the caret (phones: what a hold used to do before it opened this menu). */
   selectWord?: () => void;
+  /** Set when the menu was opened by a hold on a link: it leads with the link's own actions. */
+  link?: {
+    kind: "web" | "wiki";
+    /** The web address, or the document a `[[link]]` names. */
+    address: string;
+    label: string;
+    open: () => void;
+    /** Puts the caret in the link with the keyboard up, its Markdown showing (absent when the text can't be changed). */
+    edit?: () => void;
+  };
 }
 export interface RichDocumentDecoration {
   from: number;

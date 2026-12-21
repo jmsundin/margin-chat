@@ -38,7 +38,8 @@ import MathEquationDialog from "./MathEquationDialog";
 import { addTableColumn, addTableRow, deleteTableColumn, deleteTableRow, parseMarkdownTable, setTableCell, tableCellSource, tableCellSourceOffset, tableCellSpan, tableCellText, type TableChange } from "../lib/markdownTable";
 import { caretInCellText, markTablePassages, tableCellAt, tableCellElement } from "../lib/liveTableDom";
 import { BLOCK_SEPARATOR, blockIndexAt, blockSelection, isTableBlock, layoutBlocks, liveBlockInfo, reflowBlocks, renderedTableSelection, snapOutOfGaps, visibleEnd, type LiveBlock, type TextSource, type TextSpan } from "../lib/liveDocument";
-import { livePreviewInline, type LivePreviewMode } from "../lib/livePreviewMarkdown";
+import { livePreviewInline, textLinkAt, textLinkIsBeingEdited, type LivePreviewMode, type TextLink } from "../lib/livePreviewMarkdown";
+import { openLinkInNewTab } from "../lib/documentLinkOpening";
 import { readDocumentViewMode, saveDocumentViewMode, subscribeDocumentEditorPreference } from "../lib/documentEditorPreference";
 import { editorViewFor } from "../lib/documentModes";
 import { EDITOR_ACTIONS_ATTRIBUTE, WRAPPING_MARKS, insertedText, isCaretMove, lineCommandKind, listenForEditorCommands, type EditorCommand } from "../lib/editorCommands";
@@ -995,7 +996,7 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
    * The action menu at the caret: the paragraph it sits in, plus Ask AI, Paste and Select
    * that act where the caret was when the menu opened. Only an empty selection opens it.
    */
-  function openCaretMenu(view: EditorView, blockId?: string) {
+  function openCaretMenu(view: EditorView, blockId?: string, link?: TextLink) {
     const current = latest.current;
     if (!current.onCaretMenu) return false;
     const live = stateOf(view);
@@ -1023,6 +1024,20 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
     current.onCaretMenu({
       paragraph: paragraphOf(view, block),
       rect: selectionRect(view),
+      ...(link ? { link: {
+        kind: link.kind,
+        address: link.address,
+        label: link.label,
+        open() { openTextLink(link); },
+        // Into the link's words with the keyboard up: its Markdown shows on that line, so the words and the address both can change.
+        edit: writable ? () => {
+          const target = viewRef.current;
+          if (!target) return;
+          target.focus();
+          target.dispatch({ selection: EditorSelection.cursor(Math.min(link.to, target.state.doc.length)), userEvent: "select", scrollIntoView: true });
+          openMobileKeyboard(target.contentDOM);
+        } : undefined,
+      } } : {}),
       askAI() { const target = back(); if (target) invoke(target); },
       async paste() {
         // Read in the tap itself: iOS asks with its own small Paste bubble unless the text was copied here.
@@ -1112,6 +1127,15 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
     if (viewRef.current !== view || stateOf(view).mode === "reading") return;
     if (selectedBefore && !view.state.selection.main.empty) return;
     tapMenuAt.current = null;
+    // A hold on a link brings its own menu (Open, Edit, Copy link) at the link, rather than selecting a word of it.
+    const link = textLinkAt(view, point.target);
+    if (link && !textLinkIsBeingEdited(view.state, view.hasFocus, link.from, stateOf(view).mode)) {
+      const native = window.getSelection();
+      if (native && !native.isCollapsed && native.anchorNode && view.dom.contains(native.anchorNode)) native.collapse(native.focusNode, native.focusOffset);
+      view.dispatch({ selection: EditorSelection.cursor(link.to) });
+      openCaretMenu(view, undefined, link);
+      return;
+    }
     // The phone selected the word itself (it does unless the touch started on the caret): keep it.
     if (!view.state.selection.main.empty) { notifySelection(view); return; }
     const word = wordAtPoint(view, point);
@@ -1193,7 +1217,7 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
     if (!mobileRef.current || viewRef.current !== view || stateOf(view).mode === "reading" || !latest.current.onCaretMenu) return false;
     const main = view.state.selection.main;
     if (!main.empty || !point.target || !view.contentDOM.contains(point.target)) return false;
-    if (point.target.closest("a, [data-note-target], .obsidian-wikilink, [contenteditable='false'], input, button, textarea, select")) return false;
+    if (point.target.closest("a, [data-href], [data-note-target], .obsidian-wikilink, [contenteditable='false'], input, button, textarea, select")) return false;
     // With the keyboard down and the page read-only there is nothing for the tap to do here.
     if (!keyboardOpenRef.current && view.state.readOnly) return false;
     const coords = view.coordsAtPos(main.head);
@@ -1211,6 +1235,15 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
     const before = caretAtPress.current;
     caretAtPress.current = null;
     if (viewRef.current !== view || !before || stateOf(view).mode === "reading") return false;
+    // One tap opens a link, inside the touch (so the phone lets it open a tab) and without moving the caret
+    // or raising the keyboard. A link on the line being written is text like the rest: the tap places the caret.
+    const link = view.state.selection.main.empty ? textLinkAt(view, point.target) : null;
+    if (link && !textLinkIsBeingEdited(view.state, view.hasFocus, link.from, stateOf(view).mode)) {
+      tapMenuAt.current = null;
+      lastTap.current = null;
+      openTextLink(link);
+      return true;
+    }
     if (multiTap(view, point)) return true;
     const main = view.state.selection.main;
     if (!main.empty || main.head !== before.head || !point.target || !view.contentDOM.contains(point.target)) return false;
@@ -1226,6 +1259,13 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
     if (!caretMenuOpenAtPress.current) openCaretMenu(view);
     return true;
   }
+  /** Opens a link from the text: a web address in a new tab, a `[[link]]` beside this document. */
+  function openTextLink(link: TextLink) {
+    if (link.kind === "web") { openLinkInNewTab(link.address); return; }
+    const view = viewRef.current;
+    if (openWikiLinkTarget(link.address) && keyboardOpenRef.current) view?.contentDOM.blur();
+  }
+
   /**
    * The phone moves the caret without asking the editor to scroll there: the space bar's trackpad,
    * the keyboard's arrows, a caret drag. While the keyboard is up, a caret that left the visible part

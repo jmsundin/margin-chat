@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import "./SelectionToolbar.css";
 
-export type SelectionIconName = "highlight" | "note" | "side" | "link" | "copy" | "cut" | "paste" | "select" | "find" | "explain" | "rewrite" | "question" | "visualize" | "cards" | "ai" | "more";
+export type SelectionIconName = "highlight" | "note" | "side" | "link" | "copy" | "cut" | "paste" | "select" | "find" | "explain" | "rewrite" | "question" | "visualize" | "cards" | "open" | "ai" | "more";
 
 const ICON_PATHS: Record<Exclude<SelectionIconName, "ai" | "more">, React.ReactNode> = {
   highlight: <><path d="M9.5 2.5l4 4-6 6H3.5v-4z" /><path d="M2 14.5h12" /></>,
@@ -9,6 +9,7 @@ const ICON_PATHS: Record<Exclude<SelectionIconName, "ai" | "more">, React.ReactN
   side: <><path d="M3 2.5h6l3 3v8H3z" /><path d="M9 2.5v3h3" /><path d="M7.5 8v4M5.5 10h4" /></>,
   link: <><path d="M6.8 9.2a2.6 2.6 0 003.7 0l2.2-2.2a2.6 2.6 0 00-3.7-3.7l-.9.9" /><path d="M9.2 6.8a2.6 2.6 0 00-3.7 0L3.3 9a2.6 2.6 0 003.7 3.7l.9-.9" /></>,
   copy: <><rect x="5.5" y="5.5" width="8" height="8" rx="1.5" /><path d="M10.5 5.5v-2a1 1 0 00-1-1h-6a1 1 0 00-1 1v6a1 1 0 001 1h2" /></>,
+  open: <><path d="M9.5 2.5h4v4" /><path d="M13.5 2.5L7.5 8.5" /><path d="M12 9.5v3a1 1 0 01-1 1H3.5a1 1 0 01-1-1V5a1 1 0 011-1h3" /></>,
   cut: <><circle cx="4.5" cy="11.5" r="2" /><circle cx="11.5" cy="11.5" r="2" /><path d="M6 10L12 2.5M10 10L4 2.5" /></>,
   paste: <><rect x="3" y="3" width="10" height="11" rx="1.5" /><path d="M6 3V2h4v1" /><path d="M6 7.5h4M6 10h3" /></>,
   select: <><path d="M3 4.5h10M3 8h10M3 11.5h6" /><path d="M1.5 3v10" strokeDasharray="1.5 1.5" /></>,
