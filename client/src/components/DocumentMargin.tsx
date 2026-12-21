@@ -265,7 +265,9 @@ export function keepsNoteOpen(aside: HTMLElement | null, target: EventTarget | n
   const element = target instanceof Element ? target : null;
   if (!element) return true;
   return Boolean(aside?.contains(element)
-    || element.closest("[role=menu], [role=dialog], .selection-toolbar-row, [data-mobile-keyboard-toggle], [data-mobile-keyboard-bar], [data-mobile-composer], [data-note-sheet]"));
+    // The phone's caret and selection menus float over the note from document.body: tapping their Ask AI, Paste or Select
+    // inside a note acts on the note, so it must not count as a tap outside (that closed the note and lost the Ask AI prompt).
+    || element.closest("[role=menu], [role=dialog], .selection-toolbar-row, .caret-actions, .mobile-selection-actions, [data-mobile-keyboard-toggle], [data-mobile-keyboard-bar], [data-mobile-composer], [data-note-sheet]"));
 }
 
 /**

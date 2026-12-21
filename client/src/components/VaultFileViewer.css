@@ -241,3 +241,22 @@
   .vault-pdf-float-button { width: 40px; height: 40px; }
   .vault-file-toolbar.vault-pdf-float-zoom button { min-width: 38px; height: 38px; }
 }
+
+/* Phones: a page with notes on it carries a tab at its right edge with how many; a tap lists them, a tap on one opens it.
+   Computers show those notes in the margin beside the page, so there is no tab. */
+.vault-pdf-page-notes { position: absolute; top: 14px; right: 0; z-index: 4; display: flex; flex-direction: column; align-items: flex-end; }
+.vault-pdf-page-notes-tab { display: inline-flex; align-items: center; gap: 5px; min-height: 36px; padding: 0 10px 0 11px; border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--line)); border-right: 0;
+  border-radius: 18px 0 0 18px; background: color-mix(in srgb, var(--accent) 16%, var(--panel-strong)); color: var(--ink); font: inherit; font-size: .82rem; font-weight: 600;
+  box-shadow: 0 2px 8px rgb(0 0 0 / .14); cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+.vault-pdf-page-notes-tab svg { width: 16px; height: 16px; color: var(--accent); }
+.vault-pdf-page-notes.is-open .vault-pdf-page-notes-tab { background: var(--accent); border-color: var(--accent); color: var(--bg); }
+.vault-pdf-page-notes.is-open .vault-pdf-page-notes-tab svg { color: inherit; }
+.vault-pdf-page-notes-list { display: flex; flex-direction: column; gap: 2px; margin: 6px 8px 0 0; padding: 4px; width: min(280px, 76vw); max-height: 260px; overflow-y: auto;
+  border: 1px solid var(--line); border-radius: 12px; background: var(--panel-strong); box-shadow: 0 10px 28px rgb(0 0 0 / .22); }
+.vault-pdf-page-notes-list button { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; min-height: 44px; padding: 8px 10px; border: 0; border-radius: 8px;
+  background: none; color: var(--ink); font: inherit; font-size: .9rem; text-align: left; cursor: pointer; }
+.vault-pdf-page-notes-list button:hover, .vault-pdf-page-notes-list button:active { background: var(--button-active-surface, var(--accent-soft)); }
+.vault-pdf-page-notes-name { font-weight: 600; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.vault-pdf-page-notes-quote { color: var(--muted); font-size: .78rem; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+@media (min-width: 901px) { .vault-pdf-page-notes { display: none; } }
+@media (max-width: 900px) { .vault-pdf-page-spot { display: none; } }

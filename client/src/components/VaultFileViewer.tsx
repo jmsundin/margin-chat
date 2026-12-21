@@ -777,9 +777,10 @@ function PdfView(props: VaultFileViewerProps & { blob: Blob }) {
         onClick={() => changeSidebar({ ...sidebar, open: true })}>
         <svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round"><rect x="1.75" y="2.25" width="12.5" height="11.5" rx="1.5" /><path d="M6 2.25v11.5M3.25 5h1.25M3.25 7.5h1.25M3.25 10h1.25" strokeLinecap="round" /></svg>
       </button>}
-      <ZoomBar label="PDF" className="vault-pdf-float-zoom" scale={shownScale} fit={fit} onScale={(scale) => { zoomJump.current = true; zoomFromToolbar({ scale }); }}>
+      {/* On a phone the contents panel covers the pages, so the page and zoom controls step aside rather than sit over its ×. */}
+      {sidebar.open && pdf && overlay ? null : <ZoomBar label="PDF" className="vault-pdf-float-zoom" scale={shownScale} fit={fit} onScale={(scale) => { zoomJump.current = true; zoomFromToolbar({ scale }); }}>
         <span className="vault-file-page-count">{pdf ? `${labels?.[currentPage - 1] && labels[currentPage - 1] !== String(currentPage) ? `${labels[currentPage - 1]} (${currentPage})` : currentPage} / ${pdf.numPages}` : "Opening…"}</span>
-      </ZoomBar>
+      </ZoomBar>}
     </div>
     <div className="vault-pdf-layout">
     {sidebar.open && pdf ? <PdfSidebar pdf={pdf} tab={sidebar.tab} onTab={(tab) => changeSidebar({ ...sidebar, tab })} sizes={sizes} labels={labels}
@@ -1050,8 +1051,57 @@ const PdfPage = memo(function PdfPage(props: PdfPageProps) {
     </div>
     <div className="textLayer" ref={layerRef} />
     {!visible || text === null ? <span className="vault-pdf-page-placeholder">Page {props.number}</span> : null}
+    <PdfPageNotesTab page={props.number} anchors={props.anchors} onOpen={props.onOpenBranch} />
   </div>;
 });
+
+/** A margin note's name in the page's list: its title, else its first words. */
+function pageNoteName(link: MessageAnchorLink) {
+  // A note nobody named is called after where it was made ("Page 12", or its passage): its own first words say more.
+  const title = link.title?.trim();
+  if (title && title !== link.anchor.quote?.trim() && !/^(new note|untitled|page \d+$)/iu.test(title)) return title;
+  const first = link.preview?.content.split("\n").map((line) => line.replace(/^[#>*\-\s]+/u, "").trim()).find(Boolean);
+  return first || title || "Untitled note";
+}
+
+/**
+ * Phones have no margin beside a PDF, so a page with notes on it carries a tab at its right edge with how many.
+ * A tap opens the list of that page's notes right there; a tap on one opens it. Computers show the notes in the margin instead (CSS hides the tab).
+ */
+function PdfPageNotesTab({ page, anchors, onOpen }: { page: number; anchors: MessageAnchorLink[]; onOpen: (id: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  const notes = useMemo(() => {
+    const seen = new Set<string>();
+    return anchors.filter((link) => link.kind !== "document-link" && !seen.has(link.branchConversationId) && seen.add(link.branchConversationId));
+  }, [anchors]);
+  useEffect(() => {
+    if (!open) return;
+    const outside = (event: PointerEvent) => { if (!ref.current?.contains(event.target as Node)) setOpen(false); };
+    const key = (event: KeyboardEvent) => { if (event.key === "Escape") setOpen(false); };
+    document.addEventListener("pointerdown", outside, true);
+    document.addEventListener("keydown", key);
+    return () => { document.removeEventListener("pointerdown", outside, true); document.removeEventListener("keydown", key); };
+  }, [open]);
+  if (!notes.length) return null;
+  const stop = (event: React.SyntheticEvent) => event.stopPropagation();
+  return <div ref={ref} className={`vault-pdf-page-notes${open ? " is-open" : ""}`} onClick={stop} onMouseUp={stop} onKeyUp={stop}>
+    <button type="button" className="vault-pdf-page-notes-tab" aria-expanded={open}
+      aria-label={`${notes.length === 1 ? "1 note" : `${notes.length} notes`} on page ${page}`}
+      onClick={() => setOpen((shown) => !shown)}>
+      <svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" strokeLinecap="round">
+        <path d="M3 2.75h7.5L13 5.25v8H3z" /><path d="M5.5 7h5M5.5 9.5h5M5.5 12h3" /></svg>
+      <span>{notes.length}</span>
+    </button>
+    {open ? <div className="vault-pdf-page-notes-list" role="menu" aria-label={`Notes on page ${page}`}>
+      {notes.map((link) => <button key={link.branchConversationId} type="button" role="menuitem"
+        onClick={() => { setOpen(false); onOpen(link.branchConversationId); }}>
+        <span className="vault-pdf-page-notes-name">{pageNoteName(link)}</span>
+        {link.anchor.quote && !/^Page \d+$/u.test(link.anchor.quote) ? <span className="vault-pdf-page-notes-quote">“{link.anchor.quote}”</span> : null}
+      </button>)}
+    </div> : null}
+  </div>;
+}
 
 /* ---------- Images ---------- */
 

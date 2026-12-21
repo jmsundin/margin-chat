@@ -1038,7 +1038,9 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
           openMobileKeyboard(target.contentDOM);
         } : undefined,
       } } : {}),
-      askAI() { const target = back(); if (target) invoke(target); },
+      // Like the writing bar's Ask AI: the answer goes after the caret's paragraph, so the caret a tap left mid-word
+      // doesn't split the sentence around the answer.
+      askAI() { const target = back(); if (target) editorCommand(target, "ask-ai"); },
       async paste() {
         // Read in the tap itself: iOS asks with its own small Paste bubble unless the text was copied here.
         if (!writable || !navigator.clipboard?.readText) return false;
