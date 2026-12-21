@@ -54,6 +54,11 @@ jobs:
       github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    # Draft releases are invisible to a read-only token, and the version and
+    # "already built" checks must see them (otherwise every run picked 0.1.0).
+    # This job only reads releases.
+    permissions:
+      contents: write
     outputs:
       version: ${{ steps.version.outputs.version }}
       previous: ${{ steps.version.outputs.previous }}

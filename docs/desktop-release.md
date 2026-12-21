@@ -86,9 +86,10 @@ One-time setup:
    **Contents: Read and write**.
 3. Save it in this repository as the Actions secret `HOMEBREW_TAP_TOKEN`.
    (A tap with another name goes in the Actions variable `HOMEBREW_TAP_REPO`.)
-4. After a desktop release is published, run **Actions → Homebrew tap** with
-   its version once (later releases update it on their own), then check on a
-   Mac: `brew install --cask jmsundin/tap/margin-chat`.
+4. Run **Actions → Homebrew tap** once (leave the version empty for the newest
+   published release; later releases update the tap on their own), then check
+   on a Mac: `brew install --cask jmsundin/tap/margin-chat`. A change to the
+   workflow or `scripts/homebrew-cask.mjs` on main also runs it.
 5. Set `DESKTOP_HOMEBREW_CASK=jmsundin/tap/margin-chat` in Vercel (Production)
    so marginchat.com/download shows the command. Without it the page shows
    only the .dmg.
