@@ -4,24 +4,33 @@ name: Homebrew tap
 # `brew install --cask jmsundin/tap/margin-chat` installs it.
 # Runs on its own when a desktop release is published from the Releases page,
 # and is called by Desktop publish and Desktop release (a release published
-# with the workflow token starts no other workflow). Needs the
-# HOMEBREW_TAP_TOKEN secret; without it the cask is printed in the summary.
+# with the workflow token starts no other workflow). It also runs when this
+# file or the cask script changes on main, so a fix reaches the tap without a
+# manual run. With no version it uses the newest published desktop release.
+# Needs the HOMEBREW_TAP_TOKEN secret; without it the cask is printed in the
+# summary.
 on:
   release:
     types: [published]
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/homebrew-tap.yml
+      - scripts/homebrew-cask.mjs
   workflow_call:
     inputs:
       version:
-        required: true
+        required: false
         type: string
+        default: ""
     secrets:
       HOMEBREW_TAP_TOKEN:
         required: false
   workflow_dispatch:
     inputs:
       version:
-        description: Published desktop version, for example 0.2.0
-        required: true
+        description: Published desktop version, for example 0.2.0 (leave empty for the newest)
+        required: false
         type: string
 
 concurrency:
@@ -46,6 +55,12 @@ jobs:
           GH_REPO: ${{ github.repository }}
           VERSION: ${{ inputs.version || github.event.release.tag_name }}
         run: |
+          if [ -z "$VERSION" ]; then
+            gh release list --limit 200 --exclude-drafts --json tagName --jq '.[].tagName' > published.txt
+            VERSION=$(node scripts/desktop-next-version.mjs --highest < published.txt)
+            if [ -z "$VERSION" ]; then echo "No published desktop release yet."; exit 1; fi
+            echo "Newest published desktop release: $VERSION"
+          fi
           VERSION="${VERSION#desktop-v}"; VERSION="${VERSION#v}"
           TAG="desktop-v$VERSION"
           IS_DRAFT=$(gh release view "$TAG" --json isDraft --jq .isDraft) || { echo "No release $TAG."; exit 1; }
