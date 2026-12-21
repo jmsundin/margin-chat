@@ -89,13 +89,15 @@ try {
   vault.downloadProgress = { done: 3, total: 10 };
   await render();
   assert(text().includes("Syncing documents… 3 of 10"));
-  assert.equal(busy.at(-1), true, "The screen did not stay up while copying.");
+  // The workspace takes over while the folder is copied in (it hides this screen once connecting starts).
+  assert.equal(busy.at(-1), false, "The screen held the workspace while the folder was copied in.");
   vault.fetchStatus = null; vault.downloadProgress = null;
   connecting.resolve(); connecting = null;
   await settle();
   assert.equal(busy.at(-1), false, "The screen stayed up after the folder was connected.");
+  assert(busy.includes(true), "The screen let the workspace show while the folder was still being looked at.");
   calls.splice(0);
-  checks.push("a picked folder is counted, then connected with progress shown");
+  checks.push("a picked folder is counted, then connected behind the workspace");
 
   // A very large folder asks first.
   picked = folder("Home", { "movie.mp4": 3 * 1024 ** 3, "todo.md": 10 });
@@ -193,6 +195,21 @@ try {
   assert.deepEqual(calls.splice(0), ["check", "switch old"]);
   await act(async () => { remount.unmount(); });
   checks.push("a missing folder offers to choose it again, try again or use another, and writes nothing");
+
+  // Opening a folder runs behind the workspace; when it fails the screen shows again and says why.
+  const again = createRoot(container as unknown as Element);
+  vault.vaultFolderPrompt = "choose"; vault.localDirectories = [];
+  vault.folderConnectError = "Connect to cloud sync to download the rest of your vault first.";
+  vault.clearFolderConnectError = () => { calls.push("clear error"); vault.folderConnectError = null; };
+  await act(async () => { again.render(createElement(VaultFolderGate, { vault })); });
+  assert.equal(container.querySelector('[role="alert"]')?.textContent, "Connect to cloud sync to download the rest of your vault first.");
+  picked = null;
+  await click("Open a folder…");
+  await settle();
+  assert.equal(container.querySelector('[role="alert"]'), null);
+  assert.deepEqual(calls.splice(0), ["clear error", "pick"]);
+  await act(async () => { again.unmount(); });
+  checks.push("a folder that failed to open in the background is explained when the screen shows again");
 
   console.log(JSON.stringify({ checks }));
 } finally {

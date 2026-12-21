@@ -7,7 +7,8 @@ import "./VaultFolderGate.css";
 
 export type VaultFolderGateVault = Pick<ReturnType<typeof useMarkdownVault>,
   "vaultFolderPrompt" | "localDirectoryStatus" | "localDirectories" | "fetchStatus" | "downloadProgress" | "pickFolder" | "connectFolder"
-  | "createVault" | "switchDirectory" | "allowDirectoryAccess" | "snoozeVaultFolderPrompt" | "checkFolder">;
+  | "createVault" | "switchDirectory" | "allowDirectoryAccess" | "snoozeVaultFolderPrompt" | "checkFolder">
+  & Partial<Pick<ReturnType<typeof useMarkdownVault>, "folderConnectError" | "clearFolderConnectError">>;
 
 type Phase =
   | { kind: "start" }
@@ -27,23 +28,26 @@ const isCancel = (error: unknown) => error instanceof Error && error.name === "A
 export default function VaultFolderGate({ vault, onBusyChange }: { vault: VaultFolderGateVault; onBusyChange?: (busy: boolean) => void }) {
   const [phase, setPhase] = useState<Phase>({ kind: "start" });
   const [name, setName] = useState("Margin Chat");
-  const [error, setError] = useState<string | null>(null);
+  // Opening a folder goes on behind the workspace; if it failed, this screen shows again and says why.
+  const [error, setError] = useState<string | null>(vault.folderConnectError ?? null);
   const [existing, setExisting] = useState<ConnectedFolder | null>(null);
   const [stillClosed, setStillClosed] = useState(false);
   const [working, setWorking] = useState(false);
   const [allowing, setAllowing] = useState(false);
   const busy = working || phase.kind === "looking" || phase.kind === "connecting";
+  // Once a folder is being opened the workspace shows, with the progress in its corner: no one waits on this screen.
+  const holdsScreen = working || phase.kind === "looking";
   const folderName = vault.localDirectoryStatus.directoryName ?? "your vault folder";
   const others = (vault.localDirectories ?? []).filter((directory) => !directory.current);
   // The desktop app opens with no account; signing in is only for Cloud sync and hosted AI.
   const desktopMode = useDesktopMode();
 
-  useEffect(() => { onBusyChange?.(busy); }, [busy]);
+  useEffect(() => { onBusyChange?.(holdsScreen); }, [holdsScreen]);
   useEffect(() => () => onBusyChange?.(false), []);
 
   /** Runs one choice; a picker closed without choosing is not an error. */
   async function run(action: () => Promise<void>, afterError: Phase = { kind: "start" }) {
-    setError(null); setExisting(null);
+    setError(null); setExisting(null); vault.clearFolderConnectError?.();
     try { await action(); }
     catch (cause) {
       if (isCancel(cause)) return;

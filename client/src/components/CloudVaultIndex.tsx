@@ -11,12 +11,21 @@ function formatDate(value?: string) {
   return new Date(value).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
 }
 
-/** A quiet note that documents are arriving; the documents themselves show the progress. */
-export function VaultFetchIndicator({ status, compact = false }: { status: VaultFetchStatus | null; compact?: boolean }) {
+/**
+ * A quiet note that documents are arriving; the documents themselves show the progress. `corner` is the computer's
+ * small pill in the top right corner, with how many files are done when that is known.
+ */
+export function VaultFetchIndicator({ status, compact = false, corner = false }: { status: VaultFetchStatus | null; compact?: boolean; corner?: boolean }) {
   if (!status) return null;
-  return <div className={`vault-fetch-indicator${compact ? " is-compact" : ""}`} role="status" aria-live="polite">
+  const counted = status.total ? Math.min(status.done ?? 0, status.total) : null;
+  const count = counted !== null && status.total ? `${counted.toLocaleString("en-US")} of ${status.total.toLocaleString("en-US")}` : null;
+  return <div className={`vault-fetch-indicator${compact ? " is-compact" : ""}${corner ? " is-corner" : ""}`} role="status" aria-live="polite"
+    title={count ? `${status.label} ${count}` : status.label}>
     <span className="vault-fetch-spinner" aria-hidden="true" />
     <span className="vault-fetch-label">{status.label}</span>
+    {count ? <span className="vault-fetch-count">{count}</span> : null}
+    {corner && counted !== null && status.total
+      ? <span className="vault-fetch-bar" aria-hidden="true"><span style={{ width: `${Math.round(counted / status.total * 100)}%` }} /></span> : null}
   </div>;
 }
 

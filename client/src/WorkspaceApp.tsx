@@ -1013,6 +1013,10 @@ function WorkspaceAppContent({
   });
   const [leftSidebarOpen, setLeftSidebarOpen] =
     useState(INITIAL_LEFT_SIDEBAR_OPEN);
+  // Opening a vault folder shows the sidebar, so its documents can be seen arriving while the app is in use.
+  useEffect(() => {
+    if (vault.connectingFolder && !getIsMobileViewport()) setLeftSidebarOpen(true);
+  }, [vault.connectingFolder]);
   const [graphExplorerContainer, setGraphExplorerContainer] = useState<HTMLDivElement | null>(null);
   const [mapSidebarSection, setMapSidebarSection] = useState<"chats" | "explore">("chats");
   const [isMobileViewport, setIsMobileViewport] = useState(() =>
@@ -8719,7 +8723,8 @@ function WorkspaceAppContent({
     </section></div>;
   }
 
-  if (vault.vaultFolderPrompt || vaultFolderGateBusy) return <VaultFolderGate vault={vault} onBusyChange={setVaultFolderGateBusy} />;
+  // A folder being opened doesn't hold up the workspace: it shows at once, with the progress in the top right corner.
+  if ((vault.vaultFolderPrompt && !vault.connectingFolder) || vaultFolderGateBusy) return <VaultFolderGate vault={vault} onBusyChange={setVaultFolderGateBusy} />;
 
   /** Ask is open, for this document or the whole vault; on a computer it docks beside the page instead of covering it. */
   const askDocked = !isMobileViewport && Boolean((noteChatFor && state.conversations[noteChatFor]) || vaultAnswer);
@@ -8744,9 +8749,11 @@ function WorkspaceAppContent({
     <div className={`app-shell${quietPage ? " is-quiet-page" : ""}${maximizedDocument ? " is-document-maximized" : ""}${vault.ready ? "" : " is-vault-opening"}`}
       aria-busy={!vault.ready || undefined} inert={!vault.ready || undefined}>
       <div className="app-chrome">
+        {/* On a computer, what the vault is loading or syncing shows small in the top right corner, never in the way. */}
+        {!isMobileViewport ? <VaultFetchIndicator status={vault.fetchStatus ?? null} corner /> : null}
         <div className="workspace-notifications">
-          {/* With the sidebar open its own line at the top of the list says what is syncing. */}
-          {!leftSidebarOpen ? <VaultFetchIndicator status={vault.fetchStatus ?? null} compact /> : null}
+          {/* On a phone with the sidebar open its own line at the top of the list says what is syncing. */}
+          {isMobileViewport && !leftSidebarOpen ? <VaultFetchIndicator status={vault.fetchStatus ?? null} compact /> : null}
           <NotificationToast message={documentLinkNotice?.message ?? null} kind="success"
             onDismiss={() => setDocumentLinkNotice(null)}
             action={documentLinkNotice?.conversationId ? { label: "Open link", onClick: () => handleNavigateDocumentConnector({
@@ -8768,6 +8775,9 @@ function WorkspaceAppContent({
             action={{ label: "Vault settings", onClick: () => { setProfileInitialTab("storage"); setProfileModalOpen(true); } }}
           />
           <NotificationToast message={vault.recoveryNotice} onDismiss={vault.dismissRecoveryNotice} duration={120000} />
+          {/* Opening a folder failed after the folder screen closed; when it can't show again, the reason shows here. */}
+          <NotificationToast message={vault.folderConnectError && !vault.vaultFolderPrompt ? vault.folderConnectError : null} kind="error"
+            duration={20000} onDismiss={vault.clearFolderConnectError} />
           <NotificationToast message={revealNotice} kind="error" onDismiss={() => setRevealNotice(null)} />
           <NotificationToast message={vaultAddedNotice} kind="success" duration={3500} onDismiss={() => setVaultAddedNotice(null)} />
           <NotificationToast message={overlapNotice} kind="error" duration={6000} onDismiss={() => setOverlapNotice(null)} />
@@ -8905,7 +8915,7 @@ function WorkspaceAppContent({
               streamingThreadIds={streamingThreadIds}
               theme={theme}
               threads={documentSummaries}
-              fetchIndicator={<VaultFetchIndicator status={vault.fetchStatus ?? null} />}
+              fetchIndicator={isMobileViewport ? <VaultFetchIndicator status={vault.fetchStatus ?? null} /> : null}
               pullSyncHint={isMobileViewport && cloudSyncEnabled && vault.ready && !vault.fetchStatus && showPullSyncHint}
               arrivingThreadIds={vault.arrivingIds}
               cloudIndex={<CloudVaultIndex documents={vault.cloudDocuments ?? []} openingPath={vault.openingPath ?? null}

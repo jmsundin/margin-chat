@@ -64,6 +64,9 @@ const HISTORY_WORK_EVERY_MS = 60_000;
 
 export interface VaultFetchStatus {
   label: string;
+  /** Known only for some work, such as reading a folder: how many of how many files are done. */
+  done?: number;
+  total?: number;
 }
 
 export function useMarkdownVault(args: {
@@ -128,6 +131,15 @@ export function useMarkdownVault(args: {
   const [manualSyncs, setManualSyncs] = useState(0);
   /** The vault folder being read in the background just after the workspace opened. */
   const [readingFolder, setReadingFolder] = useState<string | null>(null);
+  /** A folder being opened as the vault (copied into, or read for the first time) while the workspace is in use. */
+  const [connectingFolder, setConnectingFolder] = useState<string | null>(null);
+  /** Why opening the last folder failed, for the folder screen to say once it shows again. */
+  const [folderConnectError, setFolderConnectError] = useState<string | null>(null);
+  /** How far the folder read that is being shown has got; only reads someone is waiting on report it. */
+  const [folderScan, setFolderScan] = useState<{ done: number; total: number; changed: number; stage: "reading" | "adding" | "writing" } | null>(null);
+  const reportFolderScan = useRef(false);
+  /** New files in the folder left for later scans, so a folder full of large files is taken in a batch at a time. */
+  const [folderFilesLeft, setFolderFilesLeft] = useState(0);
   /** Counts syncs that uploaded changes, so search can index them soon. */
   const [uploads, setUploads] = useState(0);
   /** The desktop app's own sync of the vault folder, once the page handed it over; the page then only reads and writes the folder. */
@@ -484,6 +496,17 @@ export function useMarkdownVault(args: {
     return { ...status, directoryId: status.directoryId };
   }
 
+  /** Reports a folder read's progress a few times a second, rather than once for every file. */
+  function showFolderScan() {
+    let shownAt = 0;
+    return ({ done, total, changed }: { done: number; total: number; changed: number }) => {
+      const now = Date.now();
+      if (done < total && done > 0 && now - shownAt < 150) return;
+      shownAt = now;
+      if (mounted.current) setFolderScan({ done, total, changed, stage: "reading" });
+    };
+  }
+
   async function readFolder() {
     const status = await checkFolderAccess();
     if (!status) return;
@@ -496,7 +519,8 @@ export function useMarkdownVault(args: {
       folderId.current = status.directoryId;
     }
     // Files still the size and date they were read at keep the text read then; the rest are read now.
-    const incoming = await readLocalDirectoryWorkspace(storageUserId, folder.current?.manifest, folder.current?.files, status.directoryId, folderStats.current);
+    const incoming = await readLocalDirectoryWorkspace(storageUserId, folder.current?.manifest, folder.current?.files, status.directoryId, folderStats.current,
+      reportFolderScan.current ? showFolderScan() : undefined);
     if (!incoming) return;
     // The desktop app's folder also lists the files Margin Chat leaves alone, for Vault settings.
     const unsynced = desktopVaultBridge() ? [] as string[] : undefined;
@@ -509,8 +533,11 @@ export function useMarkdownVault(args: {
     if (!read) return;
     localFiles.current = listing;
     folderDeferred.current = new Set(read.deferred ?? []);
+    if (mounted.current) setFolderFilesLeft(read.deferred?.length ?? 0);
     // A folder with more new files than one scan takes in is read again once this refresh is done.
     if (read.deferred?.length) window.setTimeout(() => { if (mounted.current) scheduleAutomaticRefresh(true); }, 0);
+    // Taking a large folder in can take a while after it is read: say so, rather than showing a finished count.
+    if (reportFolderScan.current && mounted.current) setFolderScan((current) => current && { ...current, stage: "adding" });
     const reading = await takeInFolderScan(engine, { id: status.directoryId, name: status.directoryName ?? "your vault folder" },
       { workspace: folder.current, companions: folderCompanions.current, stats: folderStats.current },
       { markdown: incoming, listing, companions: read }, {
@@ -785,6 +812,8 @@ export function useMarkdownVault(args: {
       if (sync && !enabledRef.current) await cacheAttachments();
       // Capture typing that occurred while a network request or directory read was pending.
       const snapshot = await persistAndPublish();
+      // The documents are in the workspace now; what is left is bringing the folder up to date.
+      if (reportFolderScan.current && mounted.current) setFolderScan((current) => current && { ...current, stage: "writing" });
       await writeFolder(snapshot);
       // The folder matches the cloud now: the desktop app, when it can, takes over keeping them in step.
       if (sync && cloudInPage() && folderId.current && desktopSyncBridge() && !pendingVaultChanges(snapshot).length) {
@@ -889,6 +918,7 @@ export function useMarkdownVault(args: {
         // What changed in the folder while the app was closed shows as soon as it is read, before cloud sync.
         if (launchFolder) {
           if (mounted.current) setReadingFolder(launchFolder.directoryName ?? "your vault folder");
+          reportFolderScan.current = true;
           try {
             await saveAppState();
             await readFolder();
@@ -896,7 +926,8 @@ export function useMarkdownVault(args: {
           } catch (error) {
             report(error);
           } finally {
-            if (mounted.current) setReadingFolder(null);
+            reportFolderScan.current = false;
+            if (mounted.current) { setReadingFolder(null); setFolderScan(null); }
           }
         }
         const stream = !exists && !args.legacyHasState && cloudInPage() ? await prepareFreshDevice() : null;
@@ -1068,26 +1099,54 @@ export function useMarkdownVault(args: {
   const cloudDocuments = useMemo(() => !vaultIndex || !deferredPaths.size ? []
     : recentVaultEntries(vaultIndex.entries.filter((entry) => deferredPaths.has(entry.path))), [vaultIndex, deferredPaths]);
   const openingTitle = openingPath ? vaultIndex?.entries.find((entry) => entry.path === openingPath)?.title : null;
-  const fetchStatus: VaultFetchStatus | null = preparing ? { label: "Finding your recent documents…" }
+  const folderName = localDirectoryStatus.directoryName ?? "your vault folder";
+  /** Reading a folder: how many of its notes are read, then that they are being added, then that the folder is updated. */
+  const folderStatus = (name: string, label: string): VaultFetchStatus => !folderScan ? { label }
+    : folderScan.stage === "reading" && folderScan.total > 0 ? { label: `Reading “${name}”…`, done: folderScan.done, total: folderScan.total }
+    : folderScan.stage === "adding" && folderScan.changed > 0
+      ? { label: `Adding ${folderScan.changed.toLocaleString("en-US")} ${folderScan.changed === 1 ? "note" : "notes"} from “${name}”…` }
+    : folderScan.stage === "writing" ? { label: `Updating “${name}”…` }
+    : { label };
+  const fetchStatus: VaultFetchStatus | null = !ready && !message ? { label: "Opening your vault…" }
+    : connectingFolder ? (downloadProgress?.total
+      ? { label: `Downloading your vault for “${connectingFolder}”…`, done: downloadProgress.done, total: downloadProgress.total }
+      : folderStatus(connectingFolder, `Opening “${connectingFolder}”…`))
+    : preparing ? { label: "Finding your recent documents…" }
     : streamingPaths.size ? { label: "Bringing in your recent documents…" }
     : openingPath ? { label: `Opening “${openingTitle ?? "document"}”…` }
-    : readingFolder ? { label: `Reading “${readingFolder}”…` }
+    : readingFolder ? folderStatus(readingFolder, `Reading “${readingFolder}”…`)
+    : folderFilesLeft > 0 ? { label: `Adding files from “${folderName}”… ${folderFilesLeft.toLocaleString("en-US")} left` }
     : uploadProgress ? { label: `Uploading “${uploadProgress.path.split("/").pop()}” to the cloud… ${uploadProgress.percent}%` }
     : downloadProgress || manualSyncs ? { label: "Syncing documents…" }
     : null;
 
+  /**
+   * The workspace stays in use while a folder is opened: what is typed meanwhile is saved on this device as usual
+   * and goes into the folder with the rest, as with any sync. The progress shows in the corner.
+   */
   async function connectDirectory(handle: ConnectedFolder) {
-    await enqueue(async () => {
-      // Another folder: the page syncs it with the cloud first, then hands it over again.
-      stopDesktopSync();
-      await hydrateEverything();
-      const status = await connectLocalDirectory(storageUserId, handle);
-      showFolderUnavailable(false);
-      await showDirectoryStatus(status);
-      forgetFolder();
-      forgetHeldFolderDeletion();
-      if (status.permission === "granted") await saveAndRefresh(false);
-    });
+    if (mounted.current) { setConnectingFolder(handle.name); setFolderConnectError(null); }
+    try {
+      await enqueue(async () => {
+        // Another folder: the page syncs it with the cloud first, then hands it over again.
+        stopDesktopSync();
+        await hydrateEverything();
+        const status = await connectLocalDirectory(storageUserId, handle);
+        showFolderUnavailable(false);
+        await showDirectoryStatus(status);
+        forgetFolder();
+        forgetHeldFolderDeletion();
+        if (status.permission !== "granted") return;
+        reportFolderScan.current = true;
+        try { await saveAndRefresh(false); }
+        finally { reportFolderScan.current = false; }
+      });
+    } catch (error) {
+      if (mounted.current) setFolderConnectError(error instanceof Error ? error.message : "Margin Chat couldn’t open that folder.");
+      throw error;
+    } finally {
+      if (mounted.current) { setConnectingFolder(null); setFolderScan(null); }
+    }
   }
 
   // The vault folder screen is for opening the app. Once the workspace shows, a folder that goes missing
@@ -1207,6 +1266,10 @@ export function useMarkdownVault(args: {
       // The desktop app holds the same files back from the cloud until it hears the answer too.
       if (desktopSyncFolder.current) await controlDesktopSync(choice);
     }, fetchStatus, openingPath, streamingPaths, arrivingIds,
+    /** The folder being opened as the vault right now; the workspace stays usable meanwhile. */
+    connectingFolder,
+    /** Why opening the last folder failed; cleared when another is opened. */
+    folderConnectError, clearFolderConnectError: () => setFolderConnectError(null),
     /** Search the whole cloud vault: matching titles first, then passages as the server finds them. */
     // Free accounts have no cloud vault: the server answers 403, so search stays local.
     searchCloud: enabled && engine.transport.search

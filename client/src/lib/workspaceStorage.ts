@@ -386,12 +386,13 @@ export async function readLocalDirectoryWorkspace(
   previousFiles?: Record<string, string>,
   directoryId?: string,
   stats?: DirectoryStats,
+  onProgress?: FolderScanProgress,
 ): Promise<LocalDirectoryWorkspace | null> {
   const handle = await getStoredDirectoryHandle(userId, directoryId);
   if (!handle || (await queryDirectoryPermission(handle)) !== "granted") return null;
   const snapshot = await scanWhileFolderSettles(handle.name, () => readDirectoryWorkspace(handle, userId,
     fallbackManifest ?? observedDirectoryWorkspaces.get(userId)?.manifest, previousFiles ?? observedDirectoryWorkspaces.get(userId)?.files,
-    previousFiles ? stats : undefined));
+    previousFiles ? stats : undefined, onProgress));
   observedDirectoryWorkspaces.set(userId, snapshot.workspace);
   return snapshot;
 }
@@ -485,6 +486,7 @@ export async function readDirectoryWorkspace(
   fallbackManifest?: MarkdownWorkspaceManifest,
   previousFiles?: Record<string, string>,
   knownStats?: DirectoryStats,
+  onProgress?: FolderScanProgress,
 ): Promise<LocalDirectoryWorkspace> {
   const handle = toVaultFs(folder);
   const manifestRaw = await readDirectoryFileOrNull(handle, getLocalWorkspaceFileName(userId));
@@ -505,7 +507,7 @@ export async function readDirectoryWorkspace(
     if (!parsedManifest) throw new Error("The connected folder settings are invalid. Its files were preserved.");
     manifest = parsedManifest;
   }
-  const scanned = await scanMarkdownDirectory(handle, previousFiles && knownStats ? { files: previousFiles, stats: knownStats } : undefined);
+  const scanned = await scanMarkdownDirectory(handle, previousFiles && knownStats ? { files: previousFiles, stats: knownStats } : undefined, onProgress);
   if (legacy && !Object.keys(scanned.files).length) {
     return { workspace: createMarkdownWorkspace(legacy.state, legacy.savedAt), savedAt: legacy.savedAt, stats: {} };
   }
@@ -944,49 +946,72 @@ async function readDirectoryFileOrNull(fs: VaultFs, path: string) {
  * Reads the folder's Markdown files. A file still the size and date `known.stats` holds for it keeps its text from
  * `known.files`, so an unchanged folder costs its listing and file sizes and dates, not its files' text.
  */
-async function scanMarkdownDirectory(fs: VaultFs, known?: { files: Record<string, string>; stats: DirectoryStats }, prefix = "") {
+/**
+ * How far a read of the folder's Markdown has got: files looked at so far, of all the Markdown files listed, and how
+ * many of those were new or changed and so read in full.
+ */
+export type FolderScanProgress = (progress: { done: number; total: number; changed: number }) => void;
+
+/** Markdown files read at once: a desktop folder answers each over IPC, so one at a time left it mostly waiting. */
+const MARKDOWN_READS_AT_ONCE = 8;
+
+async function scanMarkdownDirectory(fs: VaultFs, known?: { files: Record<string, string>; stats: DirectoryStats }, onProgress?: FolderScanProgress) {
+  // The whole folder is listed first, so how many files are left is known while they are read.
+  const paths: string[] = [];
+  const evicted: string[] = [];
+  async function walk(prefix: string) {
+    for await (const { name, kind } of fs.list(prefix)) {
+      if (name.startsWith(".")) {
+        const original = kind === "file" ? evictedFileName(name) : null;
+        if (original) evicted.push(joinVaultFsPath(prefix, original));
+        continue;
+      }
+      const path = joinVaultFsPath(prefix, name);
+      if (/^(?:attachments|_conflicts|\.margin-chat)(?:\/|$)/i.test(path)) continue;
+      if (kind === "directory") await walk(path);
+      else if (isSafeMarkdownPath(path)) paths.push(path);
+    }
+  }
+  await walk("");
+  type Read = { text: string; stat?: DirectoryFileStat; lastModified: number };
+  const reads: Read[] = new Array(paths.length);
+  let next = 0;
+  let done = 0;
+  let changed = 0;
+  onProgress?.({ done, total: paths.length, changed });
+  async function readOne(path: string): Promise<Read> {
+    const saved = known && Object.hasOwn(known.files, path) ? known.files[path] : undefined;
+    const stat = known && Object.hasOwn(known.stats, path) ? known.stats[path] : undefined;
+    const current = saved !== undefined && stat ? await fs.stat(path) : null;
+    if (saved !== undefined && stat && !current) throw missingFile(path);
+    if (current && unchangedSince(current, stat)) return { text: saved!, stat: stat!, lastModified: current.modifiedMs };
+    const readStartedAt = Date.now();
+    const read = await fs.read(path);
+    if (!read) throw missingFile(path);
+    changed += 1;
+    return { text: decodeVaultFsText(read.bytes), stat: statWhenRead(read.stat, readStartedAt) ?? undefined, lastModified: read.stat.modifiedMs };
+  }
+  async function worker() {
+    while (next < paths.length) {
+      const index = next++;
+      reads[index] = await readOne(paths[index]);
+      done += 1;
+      onProgress?.({ done, total: paths.length, changed });
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(MARKDOWN_READS_AT_ONCE, paths.length) }, worker));
+  // Results keep the folder's listing order, as when the files were read one at a time.
   const files: Record<string, string> = {};
   const modifiedAt: Record<string, string> = {};
   const stats: DirectoryStats = {};
   let latestModified = 0;
-  const evicted: string[] = [];
-  for await (const { name, kind } of fs.list(prefix)) {
-    if (name.startsWith(".")) {
-      const original = kind === "file" ? evictedFileName(name) : null;
-      if (original) evicted.push(joinVaultFsPath(prefix, original));
-      continue;
-    }
-    const path = joinVaultFsPath(prefix, name);
-    if (/^(?:attachments|_conflicts|\.margin-chat)(?:\/|$)/i.test(path)) continue;
-    if (kind === "directory") {
-      const child = await scanMarkdownDirectory(fs, known, path);
-      Object.assign(files, child.files);
-      Object.assign(modifiedAt, child.modifiedAt);
-      Object.assign(stats, child.stats);
-      latestModified = Math.max(latestModified, child.latestModified);
-    } else if (isSafeMarkdownPath(path)) {
-      const saved = known && Object.hasOwn(known.files, path) ? known.files[path] : undefined;
-      const stat = known && Object.hasOwn(known.stats, path) ? known.stats[path] : undefined;
-      const current = saved !== undefined && stat ? await fs.stat(path) : null;
-      if (saved !== undefined && stat && !current) throw missingFile(path);
-      let lastModified: number;
-      if (current && unchangedSince(current, stat)) {
-        files[path] = saved!;
-        stats[path] = stat!;
-        lastModified = current.modifiedMs;
-      } else {
-        const readStartedAt = Date.now();
-        const read = await fs.read(path);
-        if (!read) throw missingFile(path);
-        files[path] = decodeVaultFsText(read.bytes);
-        const readStat = statWhenRead(read.stat, readStartedAt);
-        if (readStat) stats[path] = readStat;
-        lastModified = read.stat.modifiedMs;
-      }
-      if (lastModified > 0) modifiedAt[path] = new Date(lastModified).toISOString();
-      latestModified = Math.max(latestModified, lastModified);
-    }
-  }
+  paths.forEach((path, index) => {
+    const read = reads[index];
+    files[path] = read.text;
+    if (read.stat) stats[path] = read.stat;
+    if (read.lastModified > 0) modifiedAt[path] = new Date(read.lastModified).toISOString();
+    latestModified = Math.max(latestModified, read.lastModified);
+  });
   // A note iCloud keeps only in the cloud is still there: it keeps the text it was last read with. One never
   // read here is asked for, and is taken in once it arrives.
   for (const path of evicted) {
