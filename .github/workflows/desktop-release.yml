@@ -3,15 +3,20 @@ name: Desktop release
 # Builds the Electron app for macOS, Windows and Linux from the commit
 # production runs and saves the installers as a GitHub release.
 #
-# Web changes don't need this: installed apps download each Production release's
-# client by themselves (desktop/clientBundles.mjs). Run it when desktop/
-# changes (main process, Electron version, packaging, icons).
+# Runs by itself after every successful Production release on main, the same
+# way production follows main: it builds the commit production now runs, raises
+# the patch number and publishes straight away (no draft), so installed apps
+# (desktop/shellUpdater.mjs) and marginchat.com/download get it. A commit that
+# already has a desktop release is skipped.
 #
-# By default the release is a draft: nobody gets it until "Desktop publish"
-# runs (or it's published on the Releases page). Installed apps
-# (desktop/shellUpdater.mjs) and marginchat.com/download only see published
-# releases. See docs/desktop-release.md.
+# Run it by hand to choose the bump or to save a draft first: a draft reaches
+# nobody until "Desktop publish" runs (or it's published on the Releases page).
+# See docs/desktop-release.md.
 on:
+  workflow_run:
+    workflows: [Production release]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
     inputs:
       bump:
@@ -43,12 +48,19 @@ permissions:
 
 jobs:
   prepare:
+    # Automatic runs only after a Production release that succeeded.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
       version: ${{ steps.version.outputs.version }}
       previous: ${{ steps.version.outputs.previous }}
       commit: ${{ steps.commit.outputs.commit }}
+      build: ${{ steps.commit.outputs.build }}
+      # Automatic runs publish straight away, like production.
+      draft: ${{ github.event_name == 'workflow_dispatch' && inputs.draft || false }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -57,6 +69,7 @@ jobs:
       - name: Pick the commit
         id: commit
         env:
+          GH_TOKEN: ${{ github.token }}
           COMMIT: ${{ inputs.commit }}
         run: |
           if [ -z "$COMMIT" ]; then
@@ -68,12 +81,27 @@ jobs:
           if ! [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]]; then echo "Use a full 40-character commit SHA."; exit 1; fi
           if ! git merge-base --is-ancestor "$COMMIT" origin/main; then echo "$COMMIT is not on main."; exit 1; fi
           echo "commit=$COMMIT" >> "$GITHUB_OUTPUT"
+          BUILD=true
+          if [ "$GITHUB_EVENT_NAME" = "workflow_run" ]; then
+            # A Production release that skipped an old commit, or a re-run,
+            # leaves production on a commit that may already have a desktop
+            # release (drafts count). Don't make a second one.
+            EXISTING=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+              --jq "[.[] | select((.tag_name | startswith(\"desktop-v\")) and .target_commitish == \"$COMMIT\") | .tag_name][0] // empty")
+            if [ -n "$EXISTING" ]; then
+              BUILD=false
+              echo "::notice::Skipped: $EXISTING was already built from $COMMIT."
+              echo "Skipped: $EXISTING was already built from $COMMIT." >> "$GITHUB_STEP_SUMMARY"
+            fi
+          fi
+          echo "build=$BUILD" >> "$GITHUB_OUTPUT"
       - name: Pick the version number
         id: version
+        if: steps.commit.outputs.build == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          BUMP: ${{ inputs.bump }}
+          BUMP: ${{ inputs.bump || 'patch' }}
           OVERRIDE: ${{ inputs.version }}
         run: |
           # Drafts count too, so two runs never pick the same number.
@@ -90,6 +118,7 @@ jobs:
 
   client:
     needs: prepare
+    if: needs.prepare.outputs.build == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -243,7 +272,7 @@ jobs:
           VERSION: ${{ needs.prepare.outputs.version }}
           PREVIOUS: ${{ needs.prepare.outputs.previous }}
           COMMIT: ${{ needs.prepare.outputs.commit }}
-          DRAFT: ${{ inputs.draft }}
+          DRAFT: ${{ needs.prepare.outputs.draft }}
         run: |
           ls -la assets
           NOTES="Desktop app built from $COMMIT. Download it from https://www.marginchat.com/download."
@@ -265,7 +294,7 @@ jobs:
   homebrew:
     # A release saved straight away (draft off) is published, so the cask follows it.
     needs: [prepare, publish]
-    if: ${{ !inputs.draft }}
+    if: needs.prepare.outputs.draft != 'true'
     uses: ./.github/workflows/homebrew-tap.yml
     with:
       version: ${{ needs.prepare.outputs.version }}
