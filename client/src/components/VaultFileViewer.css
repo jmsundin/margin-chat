@@ -20,6 +20,7 @@
 .vault-pdf-page-placeholder { position: absolute; inset: 0; display: grid; place-items: center; color: #8a8a8a; font-size: .8rem; }
 .vault-file-highlights { position: absolute; inset: 0; pointer-events: none; z-index: 1; }
 /* Drawn like a passage in a document: an accent tint with an underline. Pages stay white in dark mode, so it multiplies. */
+.vault-pdf-page-spot { position: absolute; right: 0; width: 5px; height: 22px; margin-top: -11px; border-radius: 3px 0 0 3px; background: color-mix(in srgb, var(--accent) 62%, transparent); pointer-events: auto; cursor: pointer; }
 .vault-file-highlight { position: absolute; background: color-mix(in srgb, var(--accent) 16%, transparent); border-bottom: 1.5px solid color-mix(in srgb, var(--accent) 62%, transparent); border-radius: 2px; mix-blend-mode: multiply; }
 
 /* pdf.js text layer: transparent text over the drawn page, so passages can be selected. */

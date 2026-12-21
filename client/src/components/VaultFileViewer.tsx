@@ -1,6 +1,6 @@
 import NotebookView from "./NotebookView";
 import { createPortal } from "react-dom";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import type { PDFDocumentProxy, PDFPageProxy, RenderTask } from "pdfjs-dist";
 import type { Conversation, MessageAnchorLink, SelectionDraft, VaultFileReference } from "../types";
 import { useVaultMedia } from "../lib/vaultMedia";
@@ -21,7 +21,7 @@ import { registerHtmlScreen } from "../lib/htmlScreens";
 import { getPlayContent, hasPlayContent, subscribePlayContent } from "../lib/playContent";
 import { decodeHtmlPageData, encodeHtmlPageData, htmlPageDataPath, loadHtmlStorage, newerHtmlPageData, saveHtmlStorage, sameHtmlPageData, type HtmlPageData } from "../lib/htmlPageData";
 import {
-  imageAreaFromSourceId, imageAreaQuote, imageAreaSourceId, isTextVaultFile, pdfPageFromSourceId, pdfPageSourceId, pdfPageText, vaultFileContentType, vaultFileTitle,
+  imageAreaFromSourceId, imageAreaQuote, imageAreaSourceId, isTextVaultFile, pdfPageFromSourceId, pdfPageSourceId, pdfPageSpotFromSourceId, pdfPageText, vaultFileContentType, vaultFileTitle,
   type ImageArea,
 } from "../lib/vaultFileDocuments";
 import "./VaultFileViewer.css";
@@ -399,7 +399,8 @@ function PdfView(props: VaultFileViewerProps & { blob: Blob }) {
     if (!pdf) return;
     // A few pages shown inside another document leave the PDF's own navigation alone.
     if (props.pages) return;
-    return publishPdfNavigation(conversationId, { outline, labels, currentPage, pageCount: pdf.numPages, jump: (page, top) => jumpRef.current(page, top, { fromPanel: false }) });
+    return publishPdfNavigation(conversationId, { outline, labels, currentPage, pageCount: pdf.numPages, jump: (page, top) => jumpRef.current(page, top, { fromPanel: false }),
+      spot: () => readingSpotRef.current() ?? { page: currentPage, down: 0 } });
   }, [conversationId, pdf, outline, labels, currentPage]);
 
   const fitScale = width && sizes[0] ? clampScale((width - 2) / sizes[0].width) : null;
@@ -479,6 +480,8 @@ function PdfView(props: VaultFileViewerProps & { blob: Blob }) {
   // under them.
   const shownScaleRef = useRef(shownScale);
   shownScaleRef.current = shownScale;
+  /** The place last read, kept from the last scroll, so it can be put back when the pages change size. */
+  const heldSpot = useRef<{ page: number; down: number } | null>(null);
   const pinchAnchor = useRef<{ page: number; x: number; y: number; clientX: number; clientY: number } | null>(null);
   /**
    * Remembers the page point now at (`x`, `y`), as a share of its page, so that once the pages are
@@ -616,7 +619,22 @@ function PdfView(props: VaultFileViewerProps & { blob: Blob }) {
     pinchAnchor.current = null;
     const element = anchor && frame?.querySelector<HTMLElement>(`[data-pdf-page="${anchor.page}"]`);
     const scroller = frame?.closest<HTMLElement>(".document-body");
-    if (!anchor || !frame || !element || !scroller) return;
+    if (!anchor) {
+      // The pages changed size on their own (the margin or the contents opened, the window was resized):
+      // the place being read stays where it was, rather than sliding pages away under the reader.
+      const held = heldSpot.current;
+      const page = held && frame?.querySelector<HTMLElement>(`[data-pdf-page="${held.page}"]`);
+      const line = readingLine();
+      if (!held || !page || !scroller || line === null) return;
+      const rect = page.getBoundingClientRect();
+      const shift = rect.top + held.down * rect.height - line;
+      if (Math.abs(shift) < 2) return;
+      markZoomScroll(scroller);
+      zoomJump.current = true;
+      scroller.scrollTop += shift;
+      return;
+    }
+    if (!frame || !element || !scroller) return;
     // The jump is the zoom's, not the reader scrolling down, so the phone header and the page controls stay put.
     markZoomScroll(scroller);
     zoomJump.current = true;
@@ -625,25 +643,44 @@ function PdfView(props: VaultFileViewerProps & { blob: Blob }) {
     frame.scrollLeft += rect.left + anchor.x * rect.width - anchor.clientX;
   }, [shownScale]);
 
-  function reportPage() {
+  /** The page that crosses a third of the way down the visible part of the document, and how far down it that line is. */
+  function readingLine() {
     const frame = frameRef.current;
-    if (!frame) return;
-    // The page that crosses a third of the way down the visible part of the document.
+    if (!frame) return null;
     const scroller = frame.closest<HTMLElement>(".document-body");
     const view = scroller?.getBoundingClientRect() ?? { top: 0, height: window.innerHeight };
-    const middle = Math.max(view.top, frame.getBoundingClientRect().top) + Math.min(view.height, window.innerHeight) / 3;
-    let page = 1;
-    for (const element of frame.querySelectorAll<HTMLElement>("[data-pdf-page]")) {
-      if (element.getBoundingClientRect().top <= middle) page = Number(element.dataset.pdfPage);
-    }
-    setCurrentPage(page);
+    return Math.max(view.top, frame.getBoundingClientRect().top) + Math.min(view.height, window.innerHeight) / 3;
   }
+  function readingSpot(): { page: number; down: number } | null {
+    const frame = frameRef.current;
+    const middle = readingLine();
+    if (!frame || middle === null) return null;
+    // Pages are stacked in order, so the last one starting above the line is found by halving, not by measuring every page.
+    const pages = frame.children;
+    let low = 0, high = pages.length - 1, found: Element | null = null;
+    while (low <= high) {
+      const mid = (low + high) >> 1;
+      const element = pages[mid];
+      if (!(element instanceof HTMLElement) || element.dataset.pdfPage === undefined) return null;
+      if (element.getBoundingClientRect().top <= middle) { found = element; low = mid + 1; } else high = mid - 1;
+    }
+    if (!(found instanceof HTMLElement)) return pages.length ? { page: 1, down: 0 } : null;
+    const rect = found.getBoundingClientRect();
+    return { page: Number(found.dataset.pdfPage), down: rect.height ? Math.min(1, Math.max(0, (middle - rect.top) / rect.height)) : 0 };
+  }
+  const readingSpotRef = useRef(readingSpot);
+  readingSpotRef.current = readingSpot;
   useEffect(() => {
     const scroller = frameRef.current?.closest(".document-body");
     if (!scroller) return;
-    const listener = () => reportPage();
+    // Once a frame: a fast scroll sends many events between two paints.
+    let frame = 0;
+    const listener = () => {
+      if (frame) return;
+      frame = requestAnimationFrame(() => { frame = 0; const spot = readingSpotRef.current(); if (spot) { heldSpot.current = spot; setCurrentPage(spot.page); } });
+    };
     scroller.addEventListener("scroll", listener, { passive: true });
-    return () => scroller.removeEventListener("scroll", listener);
+    return () => { cancelAnimationFrame(frame); scroller.removeEventListener("scroll", listener); };
   }, [pdf]);
   useEffect(() => {
     // Like a browser's address bar: reading down puts the page controls away, any scroll up brings them back.
@@ -663,10 +700,11 @@ function PdfView(props: VaultFileViewerProps & { blob: Blob }) {
     return () => scroller.removeEventListener("scroll", onScroll);
   }, [pdf]);
 
-  function measured(page: number, size: PageSize) {
+  // Stable, so a page is redrawn only when something of its own changes, not on every scroll past a page.
+  const measured = useCallback((page: number, size: PageSize) => {
     setSizes((current) => current[page - 1] && (current[page - 1].width !== size.width || current[page - 1].height !== size.height)
       ? current.map((item, index) => index === page - 1 ? size : item) : current);
-  }
+  }, []);
 
   // A span of pages tells the page around it which ones it shows, once the PDF's labels are known.
   const spanFirst = props.pages?.first;
@@ -679,6 +717,11 @@ function PdfView(props: VaultFileViewerProps & { blob: Blob }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pdf, labels, spanFirst, spanLast]);
 
+  const handlers = useRef(props);
+  handlers.current = props;
+  const onSelection = useCallback((selection: SelectionDraft) => handlers.current.onSelection(selection), []);
+  const onClearSelection = useCallback(() => handlers.current.onClearSelection?.(), []);
+  const onOpenBranch = useCallback((id: string) => handlers.current.onOpenBranch(id), []);
   const anchorsByPage = useMemo(() => {
     const byPage = new Map<number, MessageAnchorLink[]>();
     for (const anchor of props.anchors) {
@@ -693,8 +736,8 @@ function PdfView(props: VaultFileViewerProps & { blob: Blob }) {
   if (shown) return <section className="vault-file-viewer vault-file-pdf is-page-span" ref={viewerRef} aria-label={`Pages of ${props.file.path}`}>
     <div className="vault-file-frame" ref={frameRef}>
       {shownScale ? sizes.slice(shown.first - 1, shown.last).map((size, index) => <PdfPage key={shown.first + index} pdf={pdf!} number={shown.first + index} size={size} scale={shownScale}
-        conversationId={props.conversation.id} anchors={anchorsByPage.get(shown.first + index) ?? []} onMeasured={measured}
-        onSelection={props.onSelection} onClearSelection={props.onClearSelection} onOpenBranch={props.onOpenBranch} />)
+        conversationId={props.conversation.id} anchors={anchorsByPage.get(shown.first + index) ?? NO_ANCHORS} onMeasured={measured}
+        onSelection={onSelection} onClearSelection={onClearSelection} onOpenBranch={onOpenBranch} />)
         : <div className="vault-file-status" role="status">Opening {vaultFileTitle(props.file.path)}…</div>}
     </div>
   </section>;
@@ -720,8 +763,8 @@ function PdfView(props: VaultFileViewerProps & { blob: Blob }) {
       printedContents={printedContents} onFindContents={() => void findContentsNow()} /> : null}
     <div className="vault-file-frame" ref={frameRef}>
       {pdf && shownScale ? sizes.map((size, index) => <PdfPage key={index} pdf={pdf} number={index + 1} size={size} scale={shownScale}
-        conversationId={props.conversation.id} anchors={anchorsByPage.get(index + 1) ?? []} onMeasured={measured}
-        onSelection={props.onSelection} onClearSelection={props.onClearSelection} onOpenBranch={props.onOpenBranch} />)
+        conversationId={props.conversation.id} anchors={anchorsByPage.get(index + 1) ?? NO_ANCHORS} onMeasured={measured}
+        onSelection={onSelection} onClearSelection={onClearSelection} onOpenBranch={onOpenBranch} />)
         : <div className="vault-file-status" role="status">Opening {vaultFileTitle(props.file.path)}…</div>}
     </div>
     </div>
@@ -779,7 +822,11 @@ function pageOffset(layer: HTMLElement, container: Node, offset: number): number
   return next ? next.start : pieces.at(-1) ? pieces.at(-1)!.start + pieces.at(-1)!.length : 0;
 }
 
-function PdfPage(props: PdfPageProps) {
+const NO_ANCHORS: MessageAnchorLink[] = [];
+/** How far past the screen a page stays drawn. Further away, its picture is let go so a long PDF doesn't fill memory. */
+const PAGE_KEEP_MARGIN = 2400;
+
+const PdfPage = memo(function PdfPage(props: PdfPageProps) {
   const pageRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const layerRef = useRef<HTMLDivElement>(null);
@@ -792,13 +839,21 @@ function PdfPage(props: PdfPageProps) {
 
   useEffect(() => {
     const element = pageRef.current;
-    if (!element || visible || typeof IntersectionObserver === "undefined") { if (!visible) setVisible(true); return; }
-    const observer = new IntersectionObserver((entries) => {
+    if (!element || typeof IntersectionObserver === "undefined") { setVisible(true); return; }
+    // Measured against the document's own scrolling area: against the window, that area clips the page
+    // and the head start is lost, so pages were only drawn once already on screen.
+    const root = element.closest(".document-body");
+    // Drawn a little before it scrolls in; let go only once it is well away, so reading back and forth doesn't redraw.
+    const near = new IntersectionObserver((entries) => {
       if (entries.some((entry) => entry.isIntersecting)) setVisible(true);
-    }, { rootMargin: "800px 0px" });
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [visible]);
+    }, { root, rootMargin: "800px 0px" });
+    const far = new IntersectionObserver((entries) => {
+      if (entries.every((entry) => !entry.isIntersecting)) setVisible(false);
+    }, { root, rootMargin: `${PAGE_KEEP_MARGIN}px 0px` });
+    near.observe(element);
+    far.observe(element);
+    return () => { near.disconnect(); far.disconnect(); };
+  }, []);
 
   useEffect(() => {
     if (!visible) return;
@@ -822,21 +877,44 @@ function PdfPage(props: PdfPageProps) {
       canvas.style.width = `${Math.floor(viewport.width)}px`;
       canvas.style.height = `${Math.floor(viewport.height)}px`;
       task = page.render({ canvas, canvasContext: canvas.getContext("2d")!, viewport, transform: ratio !== 1 ? [ratio, 0, 0, ratio, 0, 0] : undefined });
+      // A drawing stopped because the page scrolled away is not an error.
+      task.promise.catch(() => undefined);
       const content = await page.getTextContent();
       if (cancelled) return;
-      layer.replaceChildren();
-      const textLayer = new pdfjs.TextLayer({ textContentSource: content, container: layer, viewport });
+      // The text is laid out off the page and put in at once. pdf.js measures each piece of text as it adds
+      // it, and on the page every one of those made the browser restyle the whole document: most of a
+      // second per page of a long PDF, which is what made scrolling stutter.
+      const built = document.createElement("div");
+      const textLayer = new pdfjs.TextLayer({ textContentSource: content, container: built, viewport });
       await textLayer.render();
       if (cancelled) return;
+      layer.style.cssText = built.style.cssText;
+      layer.replaceChildren(...built.childNodes);
       layer.style.width = `${Math.floor(viewport.width)}px`;
       layer.style.height = `${Math.floor(viewport.height)}px`;
       setText(pdfPageText(content.items as Array<{ str?: string; hasEOL?: boolean }>));
       setRendered((count) => count + 1);
       await task.promise.catch(() => undefined);
     })().catch(() => undefined);
-    return () => { cancelled = true; task?.cancel(); };
+    return () => {
+      cancelled = true;
+      task?.cancel();
+      page?.cleanup();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible, props.pdf, props.number, props.scale]);
+
+  // A page let go gives back its picture and its selectable text (thousands of elements over a long
+  // book). Marks on its passages stay as drawn, and the text is kept while a selection runs through it.
+  // Only on letting go: a page redrawn at a new size keeps both until the new ones are ready.
+  useEffect(() => {
+    if (visible) return;
+    const canvas = canvasRef.current;
+    if (canvas) { canvas.width = 0; canvas.height = 0; }
+    const layer = layerRef.current;
+    const selection = window.getSelection();
+    if (layer && !(selection && !selection.isCollapsed && selection.containsNode(layer, true))) layer.replaceChildren();
+  }, [visible]);
 
   // Saved passages on this page, drawn under the selectable text.
   useLayoutEffect(() => {
@@ -847,6 +925,7 @@ function PdfPage(props: PdfPageProps) {
     const origin = page.getBoundingClientRect();
     const rects: HighlightRect[] = [];
     for (const link of props.anchors) {
+      if (pdfPageSpotFromSourceId(link.anchor.sourceMessageId) !== null) continue;
       let { startOffset: start, endOffset: end } = link.anchor;
       if (link.anchor.quote && text.slice(start, end) !== link.anchor.quote) {
         const found = text.indexOf(link.anchor.quote);
@@ -914,6 +993,11 @@ function PdfPage(props: PdfPageProps) {
     return () => { window.clearTimeout(timer); document.removeEventListener("selectionchange", changed); };
   }, []);
 
+  const spots = useMemo(() => props.anchors.flatMap((link) => {
+    const down = pdfPageSpotFromSourceId(link.anchor.sourceMessageId);
+    return down === null ? [] : [{ id: link.branchConversationId, down }];
+  }), [props.anchors]);
+
   function click(event: React.MouseEvent) {
     if (!window.getSelection()?.isCollapsed) return;
     const page = pageRef.current;
@@ -934,11 +1018,15 @@ function PdfPage(props: PdfPageProps) {
       {highlights.map((rect, index) => <span key={`${rect.id}-${index}`} className="vault-file-highlight"
         style={{ left: rect.left, top: rect.top, width: rect.width, height: rect.height }}
         {...(rect.first ? { "data-annotation-branches": JSON.stringify([rect.id]) } : {})} />)}
+      {/* Notes made on the page itself, not on words: a mark at the page's edge, there before the page is drawn. */}
+      {spots.map((spot) => <span key={spot.id} className="vault-pdf-page-spot" style={{ top: Math.round(spot.down * height) }}
+        onClick={(event) => { event.stopPropagation(); props.onOpenBranch(spot.id); }}
+        data-annotation-branches={JSON.stringify([spot.id])} />)}
     </div>
     <div className="textLayer" ref={layerRef} />
     {!visible || text === null ? <span className="vault-pdf-page-placeholder">Page {props.number}</span> : null}
   </div>;
-}
+});
 
 /* ---------- Images ---------- */
 

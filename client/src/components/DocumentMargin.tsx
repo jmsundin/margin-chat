@@ -735,15 +735,29 @@ export default function DocumentMargin({ bodyRef, documentId, label, items, widt
     const inMargin = Date.now() - pointerInside.current < 500 || (asideRef.current?.contains(document.activeElement) ?? false);
     scrollTarget.current = activeId && !inMargin ? activeId : null;
   }, [activeId]);
+  const placementsRef = useRef(placements);
+  placementsRef.current = placements;
   useEffect(() => {
     const id = scrollTarget.current, body = bodyRef.current, placement = id ? placements[id] : undefined;
     if (!id || !body || !placement) return;
-    scrollTarget.current = null;
-    const top = Math.min(placement.top, placement.anchorTop ?? placement.top);
-    const bottom = placement.top + (itemRefs.current[id]?.offsetHeight ?? 0);
-    const scroller = asideRef.current && scrollsItself(asideRef.current) ? asideRef.current : body;
-    if (top < scroller.scrollTop || bottom > scroller.scrollTop + scroller.clientHeight) scroller.scrollTop = Math.max(0, top - 24);
-    syncScroll();
+    const reveal = () => {
+      const placed = placementsRef.current[id];
+      if (scrollTarget.current !== id || !placed) return;
+      scrollTarget.current = null;
+      const top = Math.min(placed.top, placed.anchorTop ?? placed.top);
+      const bottom = placed.top + (itemRefs.current[id]?.offsetHeight ?? 0);
+      const scroller = asideRef.current && scrollsItself(asideRef.current) ? asideRef.current : body;
+      if (top < scroller.scrollTop || bottom > scroller.scrollTop + scroller.clientHeight) scroller.scrollTop = Math.max(0, top - 24);
+      syncScroll();
+    };
+    // A note on a passage whose mark isn't drawn yet (a PDF marks its passages a moment after the note is
+    // made) would be taken for a note on the whole document, and the page thrown back to its start. It
+    // waits for the mark; only a note whose passage really is gone is shown at the top.
+    if (placement.anchorTop === null && items.some((item) => item.id === id && item.anchored)) {
+      const timer = window.setTimeout(reveal, 700);
+      return () => window.clearTimeout(timer);
+    }
+    reveal();
   }, [activeId, placements]);
 
   /** The highest shown note: every note under it gets the faint rule that separates it from the one above. */
