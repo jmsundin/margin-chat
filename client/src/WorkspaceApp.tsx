@@ -7,7 +7,7 @@ import { useAppUpdateGuard } from "./lib/appUpdateSafety";
 import { MobileKeyboardProvider, MobileComposerViewport, useMobileKeyboard } from "./components/MobileKeyboard";
 import MobileAIComposer from "./components/MobileAIComposer";
 import { MobileSelectionActions } from "./components/MobileSelectionActions";
-import { pdfPageFromSourceId } from "./lib/vaultFileDocuments";
+import { pdfPageFromSourceId, pdfPageSpotSourceId } from "./lib/vaultFileDocuments";
 import { SelectionFormatRow, SelectionToolbarRow } from "./components/SelectionToolbar";
 import { CaretActions } from "./components/CaretActions";
 import { MobileCreateMenu, type MobileCreateTarget } from "./components/MobileCreateMenu";
@@ -5681,13 +5681,48 @@ function WorkspaceAppContent({
     return paragraph ? "paragraph" : "document";
   }
   function prepareCreateMenu(): MobileCreateTarget { return prepareNewTarget(activeConversation.id); }
+  /**
+   * With nothing selected in an open PDF, a new note or side document belongs to the place being read:
+   * the page a third of the way down the view, and how far down that page. Without it they would
+   * join the PDF's header, far from the page they are about.
+   */
+  function pdfReadingPlace(conversationId: string) {
+    const conversation = currentStateRef.current.conversations[conversationId];
+    const spot = conversation?.vaultFile?.kind === "pdf" ? pdfNavigationFor(conversationId)?.spot() : null;
+    if (!spot) return null;
+    const startOffset = Math.round(Math.min(1, Math.max(0, spot.down)) * 1000);
+    const label = pdfNavigationFor(conversationId)?.labels?.[spot.page - 1];
+    return { sourceMessageId: pdfPageSpotSourceId(spot.page, spot.down), startOffset, endOffset: startOffset + 1,
+      quote: `Page ${label || spot.page}` };
+  }
   function handleCreateMenuSideDocument(conversationId: string = activeConversation.id) {
-    if (createMenuPassage.current) handleCreateSelectionSideDocument(createMenuPassage.current);
-    else handleAddSideChat(conversationId);
+    if (createMenuPassage.current) { handleCreateSelectionSideDocument(createMenuPassage.current); return; }
+    const place = pdfReadingPlace(conversationId);
+    const source = currentStateRef.current.conversations[conversationId];
+    if (!place || !source) { handleAddSideChat(conversationId); return; }
+    const now = new Date().toISOString();
+    const id = createId("conversation");
+    const sideDocument: Conversation = { ...createSideConversation({ createdAt: now, id, sourceConversation: source }),
+      branchAnchor: { id: createId("anchor"), sourceConversationId: source.id, ...place, prompt: "Side document", createdAt: now } };
+    setSelectionDraft(null);
+    setMainViewMode("chat");
+    setState((current) => {
+      if (!current.conversations[source.id]) return current;
+      const next = addChildConversation(current, sideDocument, { activate: true, groupSourceId: source.id });
+      currentStateRef.current = next;
+      return next;
+    });
+    setDocumentFocusSequence((sequence) => sequence + 1);
+    focusNewDocumentEditor(id);
   }
   function handleCreateMenuNote(conversationId: string = activeConversation.id) {
     if (createMenuPassage.current) { handleCreateSelectionNote(createMenuPassage.current); return; }
-    focusNewDocumentEditor(handleCreateNote({ conversationId, content: "", sourceMessageId: null }));
+    const place = pdfReadingPlace(conversationId);
+    const noteId = handleCreateNote(place ? { conversationId, content: "", title: place.quote, ...place }
+      : { conversationId, content: "", sourceMessageId: null });
+    // "Page 12" only stands in for a name: once the note has a sentence or two, the AI names it.
+    if (place) provisionalDocumentTitles.current.set(noteId, place.quote);
+    focusNewDocumentEditor(noteId);
   }
   /** New margin note on the selection, the caret's paragraph, or the document (header Note button, ⋮, ⌘⇧M). */
   function handleNewMarginNote(conversationId: string) {

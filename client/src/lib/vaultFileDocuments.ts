@@ -205,9 +205,9 @@ export function addVaultFileDocuments(state: AppState, listings: Iterable<VaultF
 
 /* Passages and areas of a file are anchored like passages of a message, with
  * a source ID that names where they are: `file:page:3` for text on page 3 of a
- * PDF, `file:area:120,300,250,180` for an area of an image (in thousandths). */
+ * PDF (`file:page:3@250` for a spot on it), `file:area:120,300,250,180` for an area of an image (in thousandths). */
 
-const PAGE_SOURCE = /^file:page:(\d+)$/u;
+const PAGE_SOURCE = /^file:page:(\d+)(?:@(\d+))?$/u;
 const AREA_SOURCE = /^file:area:(\d+),(\d+),(\d+),(\d+)$/u;
 
 export function pdfPageSourceId(page: number) {
@@ -217,6 +217,20 @@ export function pdfPageSourceId(page: number) {
 export function pdfPageFromSourceId(sourceId: string | null | undefined): number | null {
   const match = sourceId ? PAGE_SOURCE.exec(sourceId) : null;
   return match ? Number(match[1]) : null;
+}
+
+/**
+ * A spot on a page rather than words on it: `file:page:3@250` is a quarter of the way down page 3.
+ * A note made with nothing selected sits there, beside the part of the page that was being read.
+ */
+export function pdfPageSpotSourceId(page: number, down: number) {
+  return `file:page:${page}@${permille(down)}`;
+}
+
+/** How far down its page a spot is, as a fraction; null for a passage of text. */
+export function pdfPageSpotFromSourceId(sourceId: string | null | undefined): number | null {
+  const match = sourceId ? PAGE_SOURCE.exec(sourceId) : null;
+  return match?.[2] !== undefined ? Math.min(1, Number(match[2]) / 1000) : null;
 }
 
 /** An area of an image, as fractions of its width and height. */

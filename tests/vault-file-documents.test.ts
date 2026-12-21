@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { createEmptyState } from "../client/src/initialState";
 import {
   addVaultFileDocuments, isTextVaultFile, vaultFileContentType, vaultFileDocumentPaths, vaultFileKind, imageAreaFromSourceId, imageAreaQuote, imageAreaSourceId, isSyncableVaultFileSize, isVaultFileDocumentPath,
-  pdfPageFromSourceId, pdfPageSourceId, pdfPageText, pdfTextForAI, vaultFileDocumentId, withoutUntouchedVaultFileDocuments,
+  pdfPageFromSourceId, pdfPageSourceId, pdfPageSpotFromSourceId, pdfPageSpotSourceId, pdfPageText, pdfTextForAI, vaultFileDocumentId, withoutUntouchedVaultFileDocuments,
 } from "../client/src/lib/vaultFileDocuments";
 import { stateToVaultFiles, vaultFileListings, vaultToState } from "../client/src/lib/vaultWorkspace";
 import { nearestVaultFile } from "../client/src/lib/vaultFileContext";
@@ -108,6 +108,27 @@ describe("PDFs and images open as documents", () => {
     const areaNote = createMarginDocument(image, { id: "note-2", content: "This box", kind: "comment", sourceMessageId: imageAreaSourceId(area),
       startOffset: 0, endOffset: quote.length, quote, createdAt: "2026-10-11T12:00:00.000Z", updatedAt: "2026-10-11T12:00:00.000Z" });
     expect(imageAreaFromSourceId(areaNote.branchAnchor?.sourceMessageId)).toEqual(area);
+  });
+
+  test("a note made with nothing selected is anchored to the place being read, and stays there when saved", () => {
+    const files = { "Papers/Attention.pdf": PDF };
+    const opened = openVault(files);
+    const id = vaultFileDocumentId("Papers/Attention.pdf");
+    const source = pdfPageSpotSourceId(181, 0.3333);
+    expect(source).toBe("file:page:181@333");
+    expect(pdfPageFromSourceId(source)).toBe(181);
+    expect(pdfPageSpotFromSourceId(source)).toBeCloseTo(0.333);
+    // A passage of text is not a spot.
+    expect(pdfPageSpotFromSourceId(pdfPageSourceId(181))).toBeNull();
+    const now = "2026-12-21T12:00:00.000Z";
+    const note = createMarginDocument(opened.conversations[id], { id: "note-spot", content: "About this chapter", kind: "comment",
+      sourceMessageId: source, startOffset: 333, endOffset: 334, quote: "Page 181", createdAt: now, updatedAt: now });
+    expect(note.branchAnchor?.sourceMessageId).toBe(source);
+    const state: AppState = { ...opened, conversations: { ...opened.conversations,
+      [id]: { ...opened.conversations[id], childIds: ["note-spot"] }, "note-spot": note } };
+    const reopened = openVault(stateToVaultFiles(state, files));
+    expect(reopened.conversations["note-spot"].branchAnchor?.sourceMessageId).toBe(source);
+    expect(nearestVaultFile(reopened.conversations, reopened.conversations["note-spot"])?.page).toBe(181);
   });
 
   test("page text matches the text layer and labels pages for AI", () => {

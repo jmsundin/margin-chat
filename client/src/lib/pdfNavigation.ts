@@ -8,6 +8,8 @@ export interface PdfNavigation {
   currentPage: number;
   pageCount: number;
   jump: (page: number, top?: number | null) => void;
+  /** The page being read and how far down it the reader is (0 to 1), measured when asked. */
+  spot: () => { page: number; down: number };
 }
 
 const open = new Map<string, PdfNavigation>();
