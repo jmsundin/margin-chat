@@ -75,3 +75,15 @@
   line-height: 1.35;
   white-space: normal;
 }
+
+/* A hold on a link: its address heads the menu, so it's plain where Open goes before tapping it. */
+.caret-actions-link-address {
+  margin: 0;
+  padding: 4px 10px 2px;
+  overflow: hidden;
+  color: var(--muted, var(--ink));
+  font-size: 12px;
+  line-height: 1.35;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}

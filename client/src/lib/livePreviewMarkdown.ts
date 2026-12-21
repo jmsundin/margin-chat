@@ -324,14 +324,55 @@ function wikiLinkAt(target: EventTarget | null): string | null {
   return target instanceof Element ? target.closest<HTMLElement>(".cm-lp-wikilink[data-note-target], .cm-lp-embed[data-note-target]")?.dataset.noteTarget || null : null;
 }
 
+/** A link in the text under a finger or pointer: a web address, or a `[[link]]` to a document in the vault. */
+export type TextLink = {
+  kind: "web" | "wiki";
+  /** The web address, or the `[[link]]`'s target. */
+  address: string;
+  /** The words the link shows, and where they are in the document. */
+  label: string;
+  from: number;
+  to: number;
+};
+
+/** The link drawn at `target` in this editor, if there is one there. */
+export function textLinkAt(view: EditorView, target: EventTarget | null): TextLink | null {
+  if (!(target instanceof Element) || !view.contentDOM.contains(target)) return null;
+  const wiki = target.closest<HTMLElement>(".cm-lp-wikilink[data-note-target]");
+  const web = wiki ? null : target.closest<HTMLElement>(".cm-lp-link[data-href]");
+  const element = wiki ?? web;
+  const address = wiki ? wiki.dataset.noteTarget : openableHref(web?.dataset.href);
+  if (!element || !address) return null;
+  let from: number;
+  try { from = view.posAtDOM(element, 0); } catch { return null; }
+  const label = element.textContent ?? "";
+  return { kind: wiki ? "wiki" : "web", address, label, from, to: Math.min(view.state.doc.length, from + label.length) };
+}
+
+/**
+ * Whether the link at `position` is being written: the caret is on its line in Live Preview, so its
+ * Markdown shows and a tap on it places the caret like anywhere else in the text.
+ */
+export function textLinkIsBeingEdited(state: EditorState, focused: boolean, position: number, mode: LivePreviewMode) {
+  if (mode === "reading") return false;
+  if (mode === "source") return true;
+  return focused && activeLineStarts(state).has(state.doc.lineAt(Math.min(position, state.doc.length)).from);
+}
+
 /**
  * Live Preview styling for the visible lines. `mode` reads the current mode from the editor state.
  * `openWikiLink` opens the document a `[[link]]` names and says whether it could.
+ *
+ * Links: on a touch screen one tap opens a link, unless its line is being edited (its Markdown
+ * shows), where a tap places the caret. With a mouse, Cmd or Ctrl and click opens it while editing,
+ * and a plain click does in Reading mode.
  */
 export function livePreviewInline(mode: (state: EditorState) => LivePreviewMode, openWikiLink?: (target: string) => boolean) {
   return ViewPlugin.fromClass(class {
     decorations: DecorationSet;
     pointerType = "mouse";
+    /** The link a touch came down on, read before the caret moves (which would show its Markdown). */
+    touchedLink: TextLink | null = null;
     constructor(view: EditorView) { this.decorations = safeDecorations(view, mode(view.state)); }
     update(update: ViewUpdate) {
       if (update.docChanged || update.selectionSet || update.viewportChanged || update.focusChanged
@@ -342,8 +383,18 @@ export function livePreviewInline(mode: (state: EditorState) => LivePreviewMode,
   }, {
     decorations: (plugin) => plugin.decorations,
     eventHandlers: {
-      pointerdown(event) { this.pointerType = event.pointerType || "mouse"; return false; },
+      pointerdown(event, view) {
+        this.pointerType = event.pointerType || "mouse";
+        this.touchedLink = null;
+        if (this.pointerType === "mouse" || event.button !== 0 || !view.state.selection.main.empty) return false;
+        const link = textLinkAt(view, event.target);
+        const current = mode(view.state);
+        if (link && current !== "reading" && !textLinkIsBeingEdited(view.state, view.hasFocus, link.from, current)) this.touchedLink = link;
+        return false;
+      },
       mousedown(event) {
+        // A tap on a link opens it on click; the caret stays where it was (no keyboard, no Markdown showing).
+        if (this.touchedLink && this.pointerType !== "mouse") { event.preventDefault(); return true; }
         // Cmd or Ctrl and click opens a link, as in Obsidian, before the caret moves into it.
         if (!(event.metaKey || event.ctrlKey) || event.button !== 0) return false;
         const wikiTarget = wikiLinkAt(event.target);
@@ -355,14 +406,22 @@ export function livePreviewInline(mode: (state: EditorState) => LivePreviewMode,
         return true;
       },
       click(event, view) {
-        // A tap on a touch screen, or a click in Reading mode, opens the link. Cmd or Ctrl and click opened on mousedown.
+        const touched = this.touchedLink;
+        this.touchedLink = null;
+        if (touched && this.pointerType !== "mouse" && event.button === 0) {
+          event.preventDefault();
+          if (touched.kind === "web") openLinkInNewTab(touched.address);
+          else openWikiLink?.(touched.address);
+          return true;
+        }
+        // A click in Reading mode opens the link. Cmd or Ctrl and click opened on mousedown.
         if (event.metaKey || event.ctrlKey) return false;
-        // In Reading mode a click or tap opens a [[link]]; while editing, a tap shows the link's pop-up instead.
+        // In Reading mode a click or tap opens a [[link]]; while editing, a click shows the link's pop-up instead.
         const wikiTarget = view.state.readOnly && event.button === 0 && view.state.selection.main.empty ? wikiLinkAt(event.target) : null;
         if (wikiTarget && openWikiLink?.(wikiTarget)) { event.preventDefault(); return true; }
         const href = linkAt(event.target);
         if (!href || !shouldOpenLink({ button: event.button, metaKey: false, ctrlKey: false, shiftKey: event.shiftKey, altKey: event.altKey,
-          pointerType: this.pointerType, readOnly: view.state.readOnly, selecting: !view.state.selection.main.empty })) return false;
+          pointerType: "mouse", readOnly: view.state.readOnly, selecting: !view.state.selection.main.empty })) return false;
         event.preventDefault();
         openLinkInNewTab(href);
         return true;
