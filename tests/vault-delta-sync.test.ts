@@ -361,3 +361,49 @@ describe("files this device already holds", () => {
     expect(remote.downloaded).toEqual([]);
   });
 });
+
+describe("cloud files a vault folder already holds", () => {
+  test("a new device takes matching files from its folder and leaves the rest to download", async () => {
+    const remote = cloud();
+    const laptop = remote.device();
+    const pdf = { content: Buffer.from("%PDF-1.7 pretend pages").toString("base64"), encoding: "base64" as const, contentType: "application/pdf" };
+    await laptop.edit({ "a.md": markdown("A"), "b.md": markdown("B, as the laptop left it"), "c.md": markdown("C"), "Book.pdf": pdf }, {});
+    await laptop.sync();
+
+    // A device with no sync record lists the whole cloud vault without downloading it.
+    const desktop = remote.device();
+    expect(await desktop.deferFresh(await remote.transport.manifest(), new Set())).toBe(true);
+    // Its folder has a.md and the PDF as the cloud does, an older b.md, and no c.md.
+    const folder: Record<string, Uint8Array> = {
+      "a.md": new TextEncoder().encode("A"), "b.md": new TextEncoder().encode("B, older"), "Book.pdf": Buffer.from(pdf.content, "base64"),
+    };
+    remote.downloaded.length = 0;
+    expect(await desktop.adoptHeld(async (path) => folder[path] ?? null)).toBe(2);
+    expect(remote.downloaded).toEqual([]);
+    const taken = await desktop.read();
+    expect(taken.files["a.md"]).toEqual(markdown("A"));
+    expect(taken.files["Book.pdf"]).toEqual(pdf);
+    expect(Object.keys(taken.deferred ?? {}).sort()).toEqual(["b.md", "c.md"]);
+    expect(pendingVaultChanges(taken)).toEqual([]);
+
+    // The rest arrive from the cloud when asked for; nothing is uploaded.
+    await desktop.hydrate(["b.md", "c.md"]);
+    remote.requests.length = 0;
+    const synced = await desktop.sync();
+    expect(remote.downloaded.sort()).toEqual(["b.md", "c.md"]);
+    expect(remote.requests).not.toContain("commit");
+    expect(synced.files["b.md"].content).toBe("B, as the laptop left it");
+    expect(synced.deferred).toBeUndefined();
+  });
+
+  test("a folder that can't be read takes nothing", async () => {
+    const remote = cloud();
+    const laptop = remote.device();
+    await write(laptop, "a.md", "A");
+    await laptop.sync();
+    const desktop = remote.device();
+    await desktop.deferFresh(await remote.transport.manifest(), new Set());
+    expect(await desktop.adoptHeld(async () => { throw new Error("unplugged"); })).toBe(0);
+    expect(Object.keys((await desktop.read()).deferred ?? {})).toEqual(["a.md"]);
+  });
+});

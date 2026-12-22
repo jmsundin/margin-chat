@@ -7,7 +7,7 @@ import type { HistoryImportReceipt } from "./chatHistoryImport";
 import { parseMarkdownWorkspace, preserveMarkdownFileLocation } from "./workspaceMarkdown";
 import { mergeVaultFile } from "./vaultMerge";
 import { recoverVaultAlternatives } from "./vaultRecovery";
-import { defaultVaultContentType, vaultFileBytes, vaultFileRevision } from "./vaultLocal";
+import { bytesToBase64, defaultVaultContentType, vaultFileBytes, vaultFileRevision } from "./vaultLocal";
 import { remapVaultMergeAnchors } from "./vaultMergeAnchors";
 import { keepEditSnapshots, latestSnapshotTimes } from "./vaultSnapshots";
 import { hasExpiredTrash, moveDeletionsToTrash, purgeExpiredTrash, restoreFromTrash } from "./vaultTrash";
@@ -426,6 +426,49 @@ export class VaultSync {
       if (snapshot.deferred && !Object.keys(snapshot.deferred).length) delete snapshot.deferred;
       await this.write(snapshot);
       return snapshot;
+    });
+  }
+
+  /**
+   * Take cloud files this device has never downloaded from a copy it already has (its vault folder) wherever
+   * that copy's bytes are exactly the cloud revision's, as if each had been downloaded. `read` gives a path's
+   * bytes there, or null. Files that differ or are missing stay in the cloud for a sync to fetch. Returns how
+   * many were taken.
+   */
+  async adoptHeld(read: (path: string) => Promise<Uint8Array | null>): Promise<number> {
+    const waiting = (snapshot: VaultSnapshot, path: string, entry: VaultEntry) => !entry.deleted && !snapshot.files[path] && !snapshot.base[path]
+      && snapshot.deferred?.[path]?.revision === entry.revision;
+    const started = await this.read();
+    const wanted = Object.entries(started.deferred ?? {}).filter(([path, entry]) => waiting(started, path, entry));
+    const held: Array<[string, VaultEntry, VaultFile]> = [];
+    let next = 0;
+    await Promise.all(Array.from({ length: Math.min(8, wanted.length) }, async () => {
+      while (next < wanted.length) {
+        const [path, entry] = wanted[next++];
+        try {
+          const bytes = await read(path);
+          const binary = entry.encoding === "base64";
+          if (!bytes || await vaultFileRevision(bytes, binary ? "base64" : undefined, entry.contentType ?? defaultVaultContentType(path)) !== entry.revision) continue;
+          held.push([path, entry, { content: binary ? bytesToBase64(bytes) : new TextDecoder("utf-8", { fatal: true }).decode(bytes),
+            ...(binary ? { encoding: "base64" as const } : {}), ...(entry.contentType ? { contentType: entry.contentType } : {}) }]);
+        } catch { /* Unreadable there: it is downloaded like any other file. */ }
+      }
+    }));
+    if (!held.length) return 0;
+    return this.store.lock(async () => {
+      const snapshot = (await this.store.read()) ?? emptyVault();
+      let taken = 0;
+      for (const [path, entry, file] of held) {
+        if (!waiting(snapshot, path, entry)) continue;
+        snapshot.files[path] = file;
+        snapshot.base[path] = { revision: entry.revision, file };
+        delete snapshot.deferred![path];
+        taken += 1;
+      }
+      if (!taken) return 0;
+      if (snapshot.deferred && !Object.keys(snapshot.deferred).length) delete snapshot.deferred;
+      await this.write(snapshot);
+      return taken;
     });
   }
 

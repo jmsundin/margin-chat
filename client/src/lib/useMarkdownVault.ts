@@ -39,7 +39,7 @@ import {
 import { isDesktopApp } from "./platform";
 import { createVaultFolder, isVaultFolderPromptSnoozed, saveVaultFolderPromptSnooze, VaultFolderExistsError, vaultFolderName, vaultFolderPrompt } from "./desktopVault";
 import { DesktopVaultError, desktopSyncBridge, desktopVaultBridge, desktopVaultFs, unwrap, type DesktopSyncAction, type DesktopSyncStatus } from "./vaultFsDesktop";
-import { isVaultFs } from "./vaultFsAccess";
+import { isVaultFs, toVaultFs } from "./vaultFsAccess";
 import type { MarkdownWorkspace } from "./workspaceMarkdown";
 import { historyVaultFiles, type HistoryChat, type HistoryImportReceipt } from "./chatHistoryImport";
 import { listDocumentVersions } from "./versionHistory";
@@ -1174,6 +1174,11 @@ export function useMarkdownVault(args: {
       await enqueue(async () => {
         // Another folder: the page syncs it with the cloud first, then hands it over again.
         stopDesktopSync();
+        // Files the folder already holds exactly as the cloud has them are taken from the folder; only the rest download.
+        if (enabledRef.current) {
+          const files = toVaultFs(handle);
+          await engine.adoptHeld(async (path) => (await files.read(path))?.bytes ?? null).catch(() => 0);
+        }
         await hydrateEverything();
         const status = await connectLocalDirectory(storageUserId, handle);
         showFolderUnavailable(false);
