@@ -242,7 +242,7 @@ export const requestHuggingFaceResponseStream = (args) => otherProviderReply(arg
 // Claude's Opus, Sonnet and Fable models can decline a request through safety
 // classifiers; the default server-side fallback retries on Anthropic's
 // recommended model for that refusal category instead of failing the turn.
-const ANTHROPIC_FALLBACK_MODELS = new Set(["claude-fable-5-2", "claude-fable-5-1", "claude-opus-5-5", "claude-sonnet-5-5"]);
+const ANTHROPIC_FALLBACK_MODELS = new Set(["claude-fable-5-2", "claude-fable-5-1", "claude-opus-5-6", "claude-sonnet-5-6", "claude-opus-5-5", "claude-sonnet-5-5"]);
 const ANTHROPIC_FALLBACK_BETA = "server-side-fallback-2026-07-01";
 // Personal-key requests have no hosted output cap; Claude requires max_tokens.
 const ANTHROPIC_DEFAULT_MAX_TOKENS = 32_000;

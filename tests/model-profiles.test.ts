@@ -33,8 +33,8 @@ describe("current automatic model profiles", () => {
     const routes = planRoutes(request(), services, {});
     expect(routes.map(({ serviceId, model }: any) => [serviceId, model])).toEqual([
       ["openai-api", "gpt-6.3-astra"],
-      ["gemini-api", "gemini-3.8-flash"],
-      ["huggingface-api", "deepseek-ai/DeepSeek-V4.1-Flash-1017"],
+      ["gemini-api", "gemini-helium"],
+      ["huggingface-api", "deepseek-ai/DeepSeek-V4.1-Flash-1214"],
       ["xai-api", "grok-4.7"],
     ]);
   });
@@ -50,10 +50,10 @@ describe("current automatic model profiles", () => {
     for (const mode of ["balanced", "thorough"]) {
       expect(selectProfileModel("huggingface-api", { mode, task: "coding" }, {})).toBe("zai-org/GLM-5.3");
       expect(selectProfileModel("huggingface-api", { mode, task: "reasoning" }, {})).toBe("deepseek-ai/DeepSeek-V4-Pro-0813");
-      expect(selectProfileModel("gemini-api", { mode, task: "reasoning" }, {})).toBe("gemini-3.1-pro-preview");
+      expect(selectProfileModel("gemini-api", { mode, task: "reasoning" }, {})).toBe("gemini-4-neon");
     }
-    expect(selectProfileModel("gemini-api", { mode: "thorough", task: "research" }, {})).toBe("gemini-3.1-pro-preview");
-    expect(selectProfileModel("gemini-api", { mode: "balanced", task: "summary" }, {})).toBe("gemini-3.8-flash");
+    expect(selectProfileModel("gemini-api", { mode: "thorough", task: "research" }, {})).toBe("gemini-4-neon");
+    expect(selectProfileModel("gemini-api", { mode: "balanced", task: "summary" }, {})).toBe("gemini-helium");
   });
 
   test("retains supported runtime defaults for ordinary requests and repairs stale defaults", () => {

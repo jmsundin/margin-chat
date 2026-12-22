@@ -1,3 +1,14 @@
+# Model catalog review — December 22, 2026
+
+Refresh from each provider's own pages (see [model-refresh.md](model-refresh.md) for the weekly checklist):
+
+- Anthropic: Claude Opus 5.6 (`claude-opus-5-6`) is the new default and Claude Sonnet 5.6 (`claude-sonnet-5-6`) replaces Sonnet 5.5; both keep the 5.5 prices ($4/$20 and $2/$10). Opus 5.5 and Sonnet 5.5 move to the hidden legacy list.
+- Google: Gemini Helium (`gemini-helium`, $1.50/$7.50) is the default, Gemini 4 Neon (`gemini-4-neon`, $3/$15) and Gemini 4 Carbon (`gemini-4-carbon`, $4/$20) are added; Auto uses Neon for reasoning and thorough requests. Gemini 3.8 Flash (now "previous generation", and $1.50/$7.50 from January 1, 2027) and Gemini 3.1 Pro Preview move to legacy.
+- OpenAI: GPT-6.1 Terra (`gpt-6.1-terra`, $1/$5) added for visual reasoning and computer use. GPT-6.3 Astra stays the default.
+- Hugging Face: DeepSeek V4.1 Flash 1214 replaces the 1017 snapshot as default.
+- xAI (Grok 4.7) and Meta (Muse Wonder 1.0) unchanged. Meta also lists Muse Spark 1.3 and Muse Ember 1.1, not added.
+- The database no longer lists model IDs (migration 0043): saves of chats on models added after October failed on those checks.
+
 # Model catalog review — October 9, 2026
 
 The picker contains a curated set of current models for the app's OpenAI, Anthropic Claude, Gemini, xAI, and Hugging Face integrations. The October 9 review added Anthropic Claude, replaced GPT-6 Sol with GPT-6.1 Sol in the picker, and added GLM 5.3 Flash; the other entries were rechecked and remain current. The roles below are selection guidance based on official model documentation, model cards, and serving availability. They are not an independent benchmark ranking or a claim that one model wins every task.

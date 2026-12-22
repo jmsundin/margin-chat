@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import prices from "../docs/config/hosted-prices-2026-12-12.json";
+import prices from "../docs/config/hosted-prices-2026-12-22.json";
 import { BACKEND_SERVICE_OPTIONS } from "../client/src/lib/services";
 import { requestAnthropicResponse, requestAnthropicResponseStream } from "../server/chat/providers.mjs";
 import { calculateUsageMicros, getHostedModelPrice, normalizeProviderUsage } from "../server/billing/usage.mjs";
@@ -109,7 +109,7 @@ describe("Anthropic Claude provider", () => {
   });
 });
 
-describe("October 2026 hosted price map", () => {
+describe("December 2026 hosted price map", () => {
   const env = { HOSTED_MODEL_PRICES_JSON: JSON.stringify(prices) };
   const priced = { "openai-api": "openai", "anthropic-api": "anthropic", "xai-api": "xai" } as const;
 
@@ -121,8 +121,8 @@ describe("October 2026 hosted price map", () => {
     expect(() => getHostedModelPrice(env, "openai", "text-embedding-3-small")).not.toThrow();
   });
 
-  test("Claude Opus 5.5 prices match Anthropic's published rates", () => {
-    const price = getHostedModelPrice(env, "anthropic", "claude-opus-5-5");
+  test("Claude Opus 5.6 prices match Anthropic's published rates", () => {
+    const price = getHostedModelPrice(env, "anthropic", "claude-opus-5-6");
     // 1M uncached input at $4 plus 1M output at $20.
     expect(calculateUsageMicros({ inputTokens: 1_000_000, outputTokens: 1_000_000, cachedInputTokens: 0, cacheWriteInputTokens: 0 }, price)).toBe(24_000_000);
   });

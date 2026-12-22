@@ -33,18 +33,18 @@ function mockReplies(calls: any[]) {
 describe("GPT-6 Luna (low reasoning) chat orchestration", () => {
   test("runs once per enabled reply and never during billing preflight or title generation", async () => {
     const calls: any[] = []; mockReplies(calls); const analyses: any[] = [];
-    const chat = service({ async analyzeChat(input: any) { analyses.push(input); return { task: "summary", routeKey: "gemini-api:gemini-3.8-flash" }; } });
+    const chat = service({ async analyzeChat(input: any) { analyses.push(input); return { task: "summary", routeKey: "gemini-api:gemini-helium" }; } });
     expect(chat.getPlannedCredentialSource(payload())).toBe("hosted");
     await chat.generateTitle({ prompt: "A short title", serviceId: "backend-services", modelId: "smart-routing", ai: { jevEnabled: true } });
     expect(analyses).toHaveLength(0);
     const result = await chat.requestReply(payload());
     expect(analyses).toHaveLength(1);
     expect(analyses[0].routes).toEqual(expect.arrayContaining([
-      expect.objectContaining({ key: "gemini-api:gemini-3.8-flash", tasks: ["summary"] }),
+      expect.objectContaining({ key: "gemini-api:gemini-helium", tasks: ["summary"] }),
       expect.objectContaining({ key: "huggingface-api:zai-org/GLM-5.3", tasks: ["coding"] }),
     ]));
-    expect(result.metadata.execution).toMatchObject({ task: "summary", provider: "gemini-api", model: "gemini-3.8-flash",
-      routing: { method: "luna", selectedModel: "gemini-3.8-flash" } });
+    expect(result.metadata.execution).toMatchObject({ task: "summary", provider: "gemini-api", model: "gemini-helium",
+      routing: { method: "luna", selectedModel: "gemini-helium" } });
     expect(result.metadata.execution.reason).toContain("GPT-6 Luna (low reasoning) selected");
     expect(result.metadata.execution.reason).toContain("balanced profile assigns this model to summary tasks");
     expect(calls).toHaveLength(2);
@@ -54,7 +54,7 @@ describe("GPT-6 Luna (low reasoning) chat orchestration", () => {
     const calls: any[] = []; mockReplies(calls);
     const chat = service({ async analyzeChat({ routes }: any) {
       expect(routes).toEqual([]);
-      return { task: "research", routeKey: "gemini-api:gemini-3.8-flash" };
+      return { task: "research", routeKey: "gemini-api:gemini-helium" };
     } });
     const result = await chat.requestReply(payload({ serviceId: "openai-api", modelId: "gpt-5.6-terra" }));
     expect(calls[0].body.model).toBe("gpt-5.6-terra");
@@ -139,7 +139,7 @@ describe("GPT-6 Luna (low reasoning) chat orchestration", () => {
       const body = JSON.parse(String(init?.body));
       return Response.json({ model: body.model, output_text: "OK" });
     }) as typeof fetch;
-    const chat = service({ async analyzeChat() { analyses++; return { task: "summary", routeKey: "gemini-api:gemini-3.8-flash" }; } });
+    const chat = service({ async analyzeChat() { analyses++; return { task: "summary", routeKey: "gemini-api:gemini-helium" }; } });
     const result = await chat.requestReply(payload());
     expect(analyses).toBe(1);
     expect(urls).toHaveLength(2);
@@ -147,10 +147,10 @@ describe("GPT-6 Luna (low reasoning) chat orchestration", () => {
     expect(urls[1]).toContain("openai");
     expect(result.metadata.execution).toMatchObject({ provider: "openai-api", model: "gpt-6.2-sol",
       routing: { method: "luna-task", selectedModel: "gpt-6.2-sol" } });
-    expect(result.metadata.execution.reason).toContain("Gemini (gemini-3.8-flash) request failed");
+    expect(result.metadata.execution.reason).toContain("Gemini (gemini-helium) request failed");
     expect(result.metadata.execution.reason).toContain("Routing rules selected OpenAI");
     expect(result.metadata.execution.reason).not.toContain("GPT-6 Luna (low reasoning) selected");
-    expect(result.metadata.execution.fallbacks).toEqual([expect.objectContaining({ provider: "gemini-api", model: "gemini-3.8-flash" })]);
+    expect(result.metadata.execution.fallbacks).toEqual([expect.objectContaining({ provider: "gemini-api", model: "gemini-helium" })]);
   });
 
   test("a task-only judgment explains that rules chose the model", async () => {
@@ -158,7 +158,7 @@ describe("GPT-6 Luna (low reasoning) chat orchestration", () => {
     const chat = service({ async analyzeChat() { return { task: "summary" }; } });
     const result = await chat.requestReply(payload());
     expect(result.metadata.execution).toMatchObject({ provider: "gemini-api", task: "summary",
-      routing: { method: "luna-task", selectedModel: "gemini-3.8-flash" } });
+      routing: { method: "luna-task", selectedModel: "gemini-helium" } });
     expect(result.metadata.execution.reason).toContain("GPT-6 Luna (low reasoning) classified this request as summary. Routing rules selected Gemini");
     expect(result.metadata.execution.reason).not.toContain("GPT-6 Luna (low reasoning) selected");
   });
@@ -215,12 +215,12 @@ describe("GPT-6 Luna (low reasoning) chat orchestration", () => {
         { type: "response.completed", response: { model: "gpt-5.6-resolved", output: [] } },
       ].map((event) => `data: ${JSON.stringify(event)}\n\n`).join(""), { headers: { "Content-Type": "text/event-stream" } });
     }) as typeof fetch;
-    const chat = service({ async analyzeChat() { analyses++; return { routeKey: "gemini-api:gemini-3.8-flash" }; } });
+    const chat = service({ async analyzeChat() { analyses++; return { routeKey: "gemini-api:gemini-helium" }; } });
     const result = await chat.requestReplyStream(payload(), {}, { onReady: (metadata: any) => ready.push(metadata) });
     expect(ready).toHaveLength(1);
     for (const receipt of [ready[0].execution, result.metadata.execution]) {
       expect(receipt).toMatchObject({ provider: "openai-api", task: "general", routing: { method: "rules", selectedModel: "gpt-5.6" } });
-      expect(receipt.reason).toContain("Gemini (gemini-3.8-flash) request failed");
+      expect(receipt.reason).toContain("Gemini (gemini-helium) request failed");
       expect(receipt.reason).toContain("Routing rules selected OpenAI");
       expect(receipt.reason).not.toContain("GPT-6 Luna (low reasoning) selected");
     }
