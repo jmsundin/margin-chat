@@ -5,6 +5,7 @@
  * On the device, with no AI: word weights (TF-IDF) over the person's own words in notes not edited
  * for three weeks or more, compared with the passage being written.
  */
+import { SAVED_TABS_ID_PREFIX } from "@margin-chat/capture-contracts";
 import { isCompactDocument, type AppState, type Conversation } from "@margin-chat/workspace-contracts";
 import { plainText, ownPassages, describeAge, MIN_UNSEEN_DAYS, type RediscoverLog } from "./rediscover";
 
@@ -65,7 +66,7 @@ export function buildRelatedIndex(state: Pick<AppState, "conversations">, now: n
   const docs: { id: string; title: string; seenAt: number; counts: Map<string, number>; display: Map<string, string>; folder: string }[] = [];
   const df = new Map<string, number>();
   for (const conversation of conversations) {
-    if (conversation.noteChat || isCompactDocument(conversation)) continue;
+    if (conversation.noteChat || isCompactDocument(conversation) || conversation.id.startsWith(SAVED_TABS_ID_PREFIX)) continue;
     const seenAt = Date.parse(conversation.updatedAt) || 0;
     const counts = new Map<string, number>();
     const display = new Map<string, string>();

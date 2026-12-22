@@ -3,6 +3,7 @@ import {
   CONNECTION_API_PATH,
   EXTENSION_SESSION_API_PATH,
   EXTENSION_WORKSPACE_SESSION_API_PATH,
+  SAVED_TABS_API_PATH,
 } from "@margin-chat/capture-contracts";
 
 // Both the local server and the deployed catch-all dispatch this same registry.
@@ -14,6 +15,7 @@ export const API_ROUTES = Object.freeze([
   { id: "extensionWorkspaceSession", methods: ["POST"], path: EXTENSION_WORKSPACE_SESSION_API_PATH },
   { id: "captureCreate", methods: ["POST"], path: CAPTURE_API_PATH },
   { id: "captureConnection", methods: ["GET"], path: CONNECTION_API_PATH },
+  { id: "savedTabs", methods: ["POST"], path: SAVED_TABS_API_PATH },
   { id: "desktopRelease", methods: ["GET"], path: "/api/downloads/desktop" },
   { id: "desktopDownload", methods: ["GET"], path: "/api/downloads/desktop/:target", parameters: { target: "mac|windows|linux|linux-deb" } },
   { id: "trialTopics", methods: ["GET"], path: "/api/trial/topics" },

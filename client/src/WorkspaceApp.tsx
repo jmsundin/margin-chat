@@ -207,6 +207,7 @@ import { loadOnboarding, saveOnboarding, type OnboardingRecord } from "./lib/onb
 import { addExampleVault } from "./lib/exampleVault";
 import { addTrialTopics, loadTrialTopics } from "./lib/trialTopics";
 import CaptureInbox from "./components/CaptureInbox";
+import { finishSavedTab, isSavedTabsDocument, readDocumentLink } from "./lib/savedTabs";
 import { createCaptureAIRequest, openCaptureAsNote, readCaptureHandoff } from "./lib/captures";
 import SearchModal from "./components/SearchModal";
 import VaultSearchPalette, { type VaultSearchOpenMode } from "./components/VaultSearchPalette";
@@ -6426,6 +6427,28 @@ function WorkspaceAppContent({
     }).catch(() => undefined);
   }
 
+  // Pages saved from Chrome come back from their document, so a device that hasn't downloaded it yet does.
+  const savedTabsInCloud = inExtension ? undefined : vault.cloudDocuments?.find((entry) => isSavedTabsDocument(entry.id))?.id;
+  useEffect(() => {
+    if (savedTabsInCloud) void vault.loadCloudDocuments?.([savedTabsInCloud]).catch(() => undefined);
+  }, [savedTabsInCloud]);
+  // ?document=<id>, from the extension's Open Saved tabs: downloaded if it is only in the cloud, then shown once it is here.
+  const [linkedDocument, setLinkedDocument] = useState(() => readDocumentLink(window.location.search));
+  const linkedInCloud = !!linkedDocument && !!vault.cloudDocuments?.some((entry) => entry.id === linkedDocument);
+  const linkedHere = !!linkedDocument && !!state.conversations[linkedDocument];
+  useEffect(() => {
+    if (!linkedDocument || !vault.ready) return;
+    if (!linkedHere) {
+      if (linkedInCloud) void vault.loadCloudDocuments?.([linkedDocument]).catch(() => undefined);
+      return;
+    }
+    setLinkedDocument(null);
+    const url = new URL(window.location.href);
+    url.searchParams.delete("document");
+    window.history.replaceState(window.history.state, "", url);
+    handleSelectConversation(linkedDocument, { nextViewMode: "chat" });
+  }, [linkedDocument, vault.ready, linkedInCloud, linkedHere]);
+
   function handleOpenSearchSource(source: SearchEvidenceRef, mode?: VaultSearchOpenMode) {
     if (source.sourceKind === "annotation" && source.noteId) {
       const migrated = Object.values(state.conversations).find((item) => item.parentId === source.conversationId && item.document?.marginNote?.legacyNoteId === source.noteId);
@@ -8914,7 +8937,12 @@ function WorkspaceAppContent({
         </div>
         {!inExtension && !activeIsLinkGuest ? <RediscoverCard ready={vault.ready} state={state} activeId={activeConversation.id}
           onOpen={(conversationId, blockId) => handleNavigateDocumentConnector({ conversationId, blockId })}
-          onConnectPair={(pair) => connectionAsk.current.pair(pair)} /> : null}
+          onConnectPair={(pair) => connectionAsk.current.pair(pair)}
+          onFinishTab={(conversationId, url) => setState((current) => {
+            const conversation = current.conversations[conversationId];
+            const finished = conversation && finishSavedTab(conversation, url);
+            return !finished || finished === conversation ? current : { ...current, conversations: { ...current.conversations, [conversationId]: finished } };
+          })} /> : null}
         {!inExtension && !activeIsLinkGuest && vault.ready ? <RelatedBeside state={state} active={activeConversation}
           onOpenBeside={(conversationId) => openLinkedDocumentBeside(activeConversation.id, conversationId)}
           onConnect={(conversationId, blockId, otherId) => connectionAsk.current.ask(conversationId, blockId, otherId)} /> : null}

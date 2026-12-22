@@ -23,17 +23,38 @@ import { captureRequest, errorText } from "./network";
 import { assertThreadCapacity, pageNotes, normalizeThread, upsertThread } from "./page-ai";
 import { normalizeAnchor, record, textValue } from "./validate";
 import { isTheme, THEME_MIRROR_KEY } from "./theme";
+import { keepForgotten, TABS_ALARM, TABS_PAGE } from "./saved-tabs";
 
 void trustedStorage();
 chrome.runtime.onInstalled.addListener(() => {
-  void chrome.contextMenus.removeAll().then(() =>
+  void chrome.contextMenus.removeAll().then(() => {
     chrome.contextMenus.create({
       id: "save-selection",
       title: "Annotate in Margin Chat",
       contexts: ["selection"],
       documentUrlPatterns: ["http://*/*", "https://*/*"],
-    }),
-  );
+    });
+    // On the toolbar button's own right-click menu.
+    chrome.contextMenus.create({ id: "save-all-tabs", title: "Save all tabs", contexts: ["action"] });
+    chrome.contextMenus.create({ id: "tabs-and-history", title: "Tabs and history", contexts: ["action"] });
+  });
+});
+
+/** One Tabs and history page at a time: a second would be one more tab to save. */
+async function openTabsPage(saveAll = false) {
+  const url = chrome.runtime.getURL(TABS_PAGE);
+  const [open] = await chrome.runtime.getContexts({ contextTypes: ["TAB" as chrome.runtime.ContextType], documentUrls: [url] });
+  if (open && open.tabId >= 0) {
+    await chrome.tabs.update(open.tabId, { active: true, ...(saveAll ? { url: `${url}?save=1` } : {}) });
+    await chrome.windows.update(open.windowId, { focused: true });
+  } else await chrome.tabs.create({ url: saveAll ? `${url}?save=1` : url });
+}
+// Looking every few hours is enough for tabs measured in days. Creating an alarm again resets it, so only once.
+void chrome.alarms?.get(TABS_ALARM).then(async (alarm) => {
+  if (!alarm) await chrome.alarms.create(TABS_ALARM, { delayInMinutes: 5, periodInMinutes: 180 });
+});
+chrome.alarms?.onAlarm.addListener((alarm) => {
+  if (alarm.name === TABS_ALARM) void keepForgotten().catch(() => undefined);
 });
 
 function pageUrl(value: unknown): string {
@@ -100,6 +121,10 @@ chrome.action.onClicked.addListener((tab) => {
   void layoutLoaded.then(() => layoutPreference === "split" ? openSidePanel(tabId).then(reconnect) : showOverlay(tab)).catch(() => showOverlay(tab));
 });
 chrome.contextMenus.onClicked.addListener((info, tab) => {
+  if (info.menuItemId === "save-all-tabs" || info.menuItemId === "tabs-and-history") {
+    void openTabsPage(info.menuItemId === "save-all-tabs");
+    return;
+  }
   if (info.menuItemId !== "save-selection" || !tab) return;
   const selection: SelectionDraft = {
     text: info.selectionText ?? "",
@@ -234,6 +259,10 @@ async function overlayMessage(message: Record<string, unknown>, sourceUrl: strin
   await trustedStorage();
   if (message.type === "overlay:settings") {
     await chrome.runtime.openOptionsPage();
+    return { ok: true };
+  }
+  if (message.type === "overlay:tabs") {
+    await openTabsPage();
     return { ok: true };
   }
   if (message.type === "overlay:preferences") {

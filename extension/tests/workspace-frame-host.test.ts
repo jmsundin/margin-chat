@@ -118,7 +118,7 @@ describe("protected workspace frame host", () => {
       h.click(".more");
       expect(h.element(".menu").hidden).toBe(false); expect(h.element(".more").getAttribute("aria-expanded")).toBe("true");
       const entries = [...h.root.querySelectorAll(".menu button")].map((item) => [item.textContent, item.getAttribute("role"), item.getAttribute("aria-checked")]);
-      expect(entries).toEqual([["Docked", "menuitemradio", "true"], ["Side by side", "menuitem", null], ["Floating", "menuitemradio", "false"], ["Expanded", "menuitemradio", "false"], ["Peek at page", "menuitem", null]]);
+      expect(entries).toEqual([["Docked", "menuitemradio", "true"], ["Side by side", "menuitem", null], ["Floating", "menuitemradio", "false"], ["Expanded", "menuitemradio", "false"], ["Tabs and history", "menuitem", null], ["Peek at page", "menuitem", null]]);
       h.click(".menu button[data-layout=expanded]");
       expect(h.element(".panel").dataset.layout).toBe("expanded");
       expect(h.element(".menu").hidden).toBe(true); expect(h.element(".more").getAttribute("aria-expanded")).toBe("false");

@@ -11,6 +11,7 @@
  * notes on it, how much the person wrote, when it was last opened or edited), so no AI is used.
  * Answers and the on/off switch are saved to the account, so every device agrees.
  */
+import { SAVED_TABS_ID_PREFIX } from "@margin-chat/capture-contracts";
 import { isCompactDocument, type AppState, type Conversation } from "@margin-chat/workspace-contracts";
 import { onSyncedSettingChange, writeSyncedSetting } from "./interfaceSettings";
 import { getStandaloneNote } from "./standaloneNotes";
@@ -91,17 +92,21 @@ export function serializeRediscoverLog(log: RediscoverLog): string {
   return JSON.stringify({ s: log.shown, i: log.ignored, n: Object.fromEntries(entries.map(([id, e]) => [id, [e.due, e.gap]])) });
 }
 
+/** Days until something comes back after each answer; "glad" is the first gap, which then grows. */
+export interface AnswerGaps { glad: number; notNow: number; ignored: number }
+const NOTE_GAPS: AnswerGaps = { glad: FIRST_GLAD_GAP, notNow: NOT_NOW_DAYS, ignored: IGNORED_DAYS };
+
 /** The log after an answer to the card about `id`, given on `today`. */
-export function applyRediscoverAnswer(log: RediscoverLog, id: string, answer: RediscoverAnswer, today: number): RediscoverLog {
+export function applyRediscoverAnswer(log: RediscoverLog, id: string, answer: RediscoverAnswer, today: number, gaps = NOTE_GAPS): RediscoverLog {
   const previous = log.notes[id];
   const lastGap = previous && previous.gap > 0 ? previous.gap : 0;
   let entry: RediscoverEntry;
   if (answer === "stop") entry = { due: Number.MAX_SAFE_INTEGER, gap: -1 };
   else if (answer === "glad" || answer === "open") {
-    const gap = lastGap ? Math.min(MAX_GAP, Math.round(lastGap * 2.5)) : FIRST_GLAD_GAP;
+    const gap = lastGap ? Math.min(MAX_GAP, Math.round(lastGap * 2.5)) : gaps.glad;
     entry = { due: today + gap, gap };
-  } else if (answer === "notNow") entry = { due: today + NOT_NOW_DAYS, gap: lastGap };
-  else entry = { due: today + IGNORED_DAYS, gap: lastGap };
+  } else if (answer === "notNow") entry = { due: today + gaps.notNow, gap: lastGap };
+  else entry = { due: today + gaps.ignored, gap: lastGap };
   return {
     shown: log.shown,
     ignored: answer === "ignored" ? log.ignored + 1 : 0,
@@ -219,6 +224,8 @@ export function pickRediscoverNote({ state, opened = new Map(), log, now, skipId
   let best: { score: number; pick: RediscoverPick } | null = null;
   for (const conversation of conversations) {
     if (skipIds.includes(conversation.id) || conversation.noteChat || isNoteOn(conversation)) continue;
+    // Its pages come back one by one (lib/savedTabs.ts), not the list as a whole.
+    if (conversation.id.startsWith(SAVED_TABS_ID_PREFIX)) continue;
     const entry = log.notes[conversation.id];
     if (entry && (entry.gap < 0 || entry.due > today)) continue;
     const titleText = conversation.title.trim().toLowerCase();
