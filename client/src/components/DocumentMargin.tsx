@@ -2,8 +2,8 @@ import OpenBesideIcon from "./OpenBesideIcon";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import "./DocumentMargin.css";
-import { MobileKeyboardDirect } from "./MobileKeyboard";
-import PhoneNotesColumn, { PAGE_NOTES_SWIPE_EVENT, pageSwipeDirection, scrollsSidewaysFirst } from "./PhoneNotesColumn";
+import { MobileKeyboardDirect, useMobileKeyboard } from "./MobileKeyboard";
+import PhoneNotePills, { PAGE_NOTES_SWIPE_EVENT, PhoneNotesButton, pageSwipeDirection, scrollsSidewaysFirst } from "./PhoneNotePills";
 import { DEFAULT_NOTEBOOK_PREFS, readNotebookPrefs, subscribeNotebookPrefs } from "../lib/notebookPrefs";
 
 export interface DocumentMarginItem {
@@ -586,11 +586,10 @@ export default function DocumentMargin({ bodyRef, documentId, label, items, widt
     setOpenId(id);
   };
 
-  // Phones: a swipe left anywhere on the page brings its margin notes in from the right (a swipe on the title goes to
+  // Phones: a swipe left anywhere on the page brings its margin notes in as pills over its right edge (a swipe on the title goes to
   // side documents instead). Something on the page that scrolls sideways (a zoomed-in PDF, a wide table) scrolls first.
   const [notesOut, setNotesOut] = useState(false);
   useEffect(() => { setNotesOut(false); }, [documentId, sheet]);
-  useEffect(() => { if (openId) setNotesOut(false); }, [openId]);
   useEffect(() => {
     const body = bodyRef.current;
     if (!sheet || !marks || !body) return;
@@ -624,15 +623,18 @@ export default function DocumentMargin({ bodyRef, documentId, label, items, widt
       body.removeEventListener("touchcancel", up);
     };
   }, [bodyRef, sheet, marks]);
-  const [columnLit, setColumnLit] = useState<string | null>(null);
   const closeNotes = useCallback(() => setNotesOut(false), []);
-  // The notes are a pane beside the page, not a layer over it: the page gives up the pane's width while they're out.
-  useLayoutEffect(() => {
-    const panel = notesOut && sheet ? bodyRef.current?.closest<HTMLElement>(".document-panel") : null;
-    if (!panel) return;
-    panel.classList.add("has-phone-notes-pane");
-    return () => panel.classList.remove("has-phone-notes-pane");
-  }, [notesOut, sheet, bodyRef]);
+  const { overlayOpen } = useMobileKeyboard();
+  // Several documents sit side by side in the phone's row: only the one on screen shows its Notes button and pills.
+  const [onScreen, setOnScreen] = useState(true);
+  useEffect(() => {
+    const panel = sheet && marks ? bodyRef.current?.closest<HTMLElement>(".document-panel") : null;
+    if (!panel || typeof IntersectionObserver === "undefined") return;
+    const watch = new IntersectionObserver(([entry]) => setOnScreen(entry.intersectionRatio > 0.5), { threshold: [0, 0.5, 1] });
+    watch.observe(panel);
+    return () => watch.disconnect();
+  }, [sheet, marks, bodyRef]);
+  useEffect(() => { if (!onScreen) setNotesOut(false); }, [onScreen]);
 
   // A bubble's note opens in the margin, out to the right over the bubble, never over the page.
   // When the room right of the margin is too narrow for it, the margin itself widens (the page
@@ -766,7 +768,7 @@ export default function DocumentMargin({ bodyRef, documentId, label, items, widt
 
   // The passage of the note being read or pointed at stays lit in the text. The editor owns
   // its DOM and would undo a class added to the passage, so a scoped style rule lights it.
-  const linkedId = columnLit ?? hoverId ?? passageHoverId ?? (marks && !beside ? openId : null) ?? (activeId && items.some((item) => item.id === activeId) ? activeId : null);
+  const linkedId = hoverId ?? passageHoverId ?? (marks && !beside ? openId : null) ?? (activeId && items.some((item) => item.id === activeId) ? activeId : null);
   const escape = (value: string) => typeof CSS !== "undefined" && CSS.escape ? CSS.escape(value) : value.replace(/["\\]/g, "\\$&");
   const pendingRule = items.filter((item) => item.pending).map((item) =>
     `.document-panel-content:has(> .document-margin[data-margin-notes-for="${escape(documentId)}"]) > .document-body .message-anchor[data-annotation-branches*='"${escape(item.id)}"']`).join(",");
@@ -822,11 +824,14 @@ export default function DocumentMargin({ bodyRef, documentId, label, items, widt
       body.scrollTop += event.deltaY;
     }}>
     {linkedRule ? <style>{linkedRule}</style> : null}
-    {notesOut && sheet ? createPortal(<PhoneNotesColumn bodyRef={bodyRef} label={label} onClose={closeNotes} onLight={setColumnLit}
-      entries={items.map((item) => ({ id: item.id, name: bubbleText(item), ai: item.ai, pending: item.pending, document: item.kind === "document" }))}
-      onFullScreen={(id) => { setNotesOut(false); setOpenId(id); setSheetMode("full"); }}
-      renderNote={(id) => <MobileKeyboardDirect>{items.find((item) => item.id === id)?.node}</MobileKeyboardDirect>} />,
-      asideRef.current?.closest(".app-shell") ?? document.body) : null}
+    {sheet && onScreen && items.length ? createPortal(<>
+      {notesOut && !sheetFull ? <PhoneNotePills bodyRef={bodyRef} label={label} openId={openId} onOpen={setOpenId} onClose={closeNotes}
+        entries={items.map((item) => ({ id: item.id, name: bubbleText(item), ai: item.ai, pending: item.pending, document: item.kind === "document" }))} /> : null}
+      {!openId && !overlayOpen ? <PhoneNotesButton count={items.length} out={notesOut} onToggle={() => {
+        setNotesOut((out) => !out);
+        if (!notesOut) window.dispatchEvent(new Event(PAGE_NOTES_SWIPE_EVENT));
+      }} /> : null}
+    </>, asideRef.current?.closest(".app-shell") ?? document.body) : null}
     {/* With the titles out, a tap anywhere else (even inside an HTML page, whose taps never reach
         this document) lands here and tucks them back into the margin. */}
     {tabsOut ? <div className="document-margin-tabs-backdrop" aria-hidden="true" onPointerDown={() => setTabsOut(false)} /> : null}

@@ -11,4 +11,4 @@
 @media (prefers-reduced-motion: reduce) { .phone-swipe-tip, .phone-swipe-tip-arrow { animation: none; } }
 @media (min-width: 901px) { .phone-swipe-tip { display: none; } }
 /* Out of the way while a panel, the notes or a note cover the page. */
-body:has(.vault-pdf-sidebar, .phone-notes-column, .note-sheet, .document-header-details) .phone-swipe-tip { display: none; }
+body:has(.vault-pdf-sidebar, .note-sheet, .document-header-details) .phone-swipe-tip { display: none; }
