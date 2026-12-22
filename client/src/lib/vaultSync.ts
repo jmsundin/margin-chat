@@ -322,6 +322,21 @@ export function cloudFilesLeftForLater(snapshot: VaultSnapshot, entries: Array<[
   return later;
 }
 
+/** One file in the sync that is running, for the sync indicator to name. */
+export interface VaultSyncItem {
+  path: string;
+  /** "down" comes from the cloud; "up" goes to it. */
+  direction: "down" | "up";
+  state: "waiting" | "syncing" | "done" | "failed";
+  /** The file is being deleted, not written. */
+  removed?: boolean;
+}
+
+/** Files people never open themselves (version history, trash, conflict copies, workspace layout) aren't named. */
+export function isBackgroundSyncPath(path: string) {
+  return path === "workspace.json" || /^(?:_conflicts|\.margin-chat)\//iu.test(path);
+}
+
 const notFound = (error: unknown) => !!error && typeof error === "object" && "statusCode" in error && error.statusCode === 404;
 
 export class VaultSync {
@@ -329,6 +344,25 @@ export class VaultSync {
   onDownload?: (progress: VaultDownloadProgress) => void;
   /** Called after the cloud saved a batch of this device's changes. */
   onUpload?: () => void;
+  /**
+   * Which files the running sync is taking down from or up to the cloud, and how far each has got; `running` is
+   * false once the sync has finished. Files in the background (see isBackgroundSyncPath) are left out.
+   */
+  onActivity?: (items: VaultSyncItem[], running: boolean) => void;
+  private activity = new Map<string, VaultSyncItem>();
+
+  private track(path: string, direction: VaultSyncItem["direction"], state: VaultSyncItem["state"], removed = false) {
+    if (isBackgroundSyncPath(path)) return false;
+    const current = this.activity.get(path);
+    // A file the sync already finished stays done when it is listed again as waiting in a later pass.
+    if (current && current.direction === direction && current.state === "done" && state === "waiting") return false;
+    this.activity.set(path, { path, direction, state, ...(removed ? { removed: true } : {}) });
+    return true;
+  }
+
+  private reportActivity(running = true) {
+    if (this.onActivity && (this.activity.size || !running)) this.onActivity([...this.activity.values()], running);
+  }
 
   constructor(readonly store: VaultStore, readonly transport: VaultTransport) {}
 
@@ -630,8 +664,12 @@ export class VaultSync {
     // A network request may take arbitrarily long. Only local read/modify/write
     // operations hold the shared device lock, so typing remains durably savable.
     if (!this.inFlight) {
+      this.activity = new Map();
       this.inFlight = this.synchronize().finally(() => {
         this.inFlight = null;
+        // A file still on its way when the sync stopped waits for the next one.
+        for (const item of this.activity.values()) if (item.state === "syncing") item.state = "waiting";
+        this.reportActivity(false);
         // Open files (a page, a PDF) look again for a copy changed elsewhere.
         try { if (typeof window !== "undefined" && typeof window.dispatchEvent === "function") window.dispatchEvent(new Event("margin-vault-synced")); } catch { /* nothing is listening */ }
       });
@@ -694,12 +732,17 @@ export class VaultSync {
       let downloaded = 0;
       const fetching = downloads.filter(([, entry]) => !entry.deleted).length;
       if (fetching) this.onDownload?.({ done: 0, total: fetching });
+      let listed = false;
+      for (const [path, entry] of downloads) listed = this.track(path, "down", "waiting", !!entry.deleted) || listed;
+      if (listed) this.reportActivity();
       try {
         await Promise.all(Array.from({ length: Math.min(8, downloads.length) }, async () => {
           while (downloadIndex < downloads.length) {
             const [path, entry] = downloads[downloadIndex++];
+            if (!entry.deleted && this.track(path, "down", "syncing")) this.reportActivity();
             incoming.set(path, entry.deleted ? null : await this.transport.read(path, entry));
             if (!entry.deleted) this.onDownload?.({ done: ++downloaded, total: fetching });
+            if (this.track(path, "down", "done", !!entry.deleted)) this.reportActivity();
           }
         }));
       } finally {
@@ -762,10 +805,14 @@ export class VaultSync {
         // Persist downloads/conflict copies before publishing further changes.
         await this.write(snapshot);
         const batch = nextVaultBatch(snapshot, new Set(failedUploads.keys()));
-        return { snapshot, batch };
+        const waiting = batch.length ? pendingVaultChanges(snapshot).filter((change) => !failedUploads.has(change.path)) : [];
+        return { snapshot, batch, waiting };
       });
       if (!prepared) { races += 1; continue; }
       if (!prepared.batch.length) return finish(prepared.snapshot);
+      for (const change of prepared.waiting) this.track(change.path, "up", "waiting", change.content === null);
+      for (const change of prepared.batch) this.track(change.path, "up", "syncing", change.content === null);
+      this.reportActivity();
 
       let committed;
       try {
@@ -775,6 +822,7 @@ export class VaultSync {
         // Recovery copies still go first: what they protect must not be published without them.
         if (error instanceof VaultFileUploadError && prepared.batch.length === 1 && !RECOVERY_PATH.test(error.path)) {
           failedUploads.set(error.path, error);
+          if (this.track(error.path, "up", "failed")) this.reportActivity();
           continue;
         }
         if (!(error && typeof error === "object" && "statusCode" in error && error.statusCode === 409)) throw error;
@@ -815,6 +863,8 @@ export class VaultSync {
         return snapshot;
       });
       this.onUpload?.();
+      for (const change of prepared.batch) this.track(change.path, "up", "done", change.content === null);
+      this.reportActivity();
       if (!pendingVaultChanges(acknowledged).some((change) => !failedUploads.has(change.path))) return finish(acknowledged);
       // Drain additional batches without charging successful writes against the
       // bounded conflict retry budget. Each pass reads newly saved local edits.

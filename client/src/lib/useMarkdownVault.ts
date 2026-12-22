@@ -16,7 +16,8 @@ import { LocalVaultUnavailableError, bytesToBase64, canRecoverWithFreshVaultCopy
 import { attachmentPath, MAX_VAULT_MEDIA_BYTES, MAX_VAULT_MEDIA_LABEL, mediaContentType, resolveVaultMediaPath, vaultEmbedMarkdown } from "./documentMedia";
 import type { VaultMedia } from "./vaultMedia";
 import type { RelatedCloudOptions } from "./relatedDocuments";
-import { VaultSync, pendingVaultChanges } from "./vaultSync";
+import { VaultSync, pendingVaultChanges, type VaultSyncItem } from "./vaultSync";
+import { summarizeSyncActivity, type SyncActivityRow } from "./syncActivity";
 import { sameVaultFile } from "./vaultTypes";
 import { VaultFileUploadError, VaultFileUploadsError, type DirectoryStats, type VaultDownloadProgress, type VaultEntry, type VaultFile, type VaultManifest, type VaultIndex, type VaultIndexEntry, type VaultSearchEvent, type VaultSnapshot, type VaultConflict } from "./vaultTypes";
 import { planVaultEviction, preserveDeferredWorkspaceReferences, recentVaultEntries, vaultHydrationClosure } from "./vaultHydration";
@@ -60,6 +61,11 @@ const QUIET_UNREACHABLE_FAILURES = 3;
 /** The quiet retries wait this long, then twice as long. */
 const QUICK_RETRY_MS = 2_500;
 
+/** A sync that only uploads shows its documents once it has run this long, so a quick save after typing stays quiet. */
+const SYNC_SHOW_AFTER_MS = 1_000;
+/** How long the finished sync's documents stay listed, so the last ones can be read. */
+const SYNC_LINGER_MS = 2_500;
+
 /** How often working in the open document moves it up Recently viewed again. */
 const HISTORY_WORK_EVERY_MS = 60_000;
 
@@ -68,6 +74,10 @@ export interface VaultFetchStatus {
   /** Known only for some work, such as reading a folder: how many of how many files are done. */
   done?: number;
   total?: number;
+  /** The documents a sync is moving, named, when the sync is what's shown. */
+  rows?: SyncActivityRow[];
+  /** The sync has finished; its documents stay listed a moment. */
+  finished?: boolean;
 }
 
 export function useMarkdownVault(args: {
@@ -130,6 +140,11 @@ export function useMarkdownVault(args: {
   const [openingPath, setOpeningPath] = useState<string | null>(null);
   /** A sync the person asked for (Sync now, or pulling down on a phone) is running. */
   const [manualSyncs, setManualSyncs] = useState(0);
+  const manualSyncsRef = useRef(0);
+  manualSyncsRef.current = manualSyncs;
+  /** Which documents the sync is moving; `shown` once the indicator names them. */
+  const [syncActivity, setSyncActivity] = useState<{ items: VaultSyncItem[]; running: boolean; shown: boolean } | null>(null);
+  const syncActivityTimers = useRef<{ show?: number; hide?: number }>({});
   /** The vault folder being read in the background just after the workspace opened. */
   const [readingFolder, setReadingFolder] = useState<string | null>(null);
   /** A folder being opened as the vault (copied into, or read for the first time) while the workspace is in use. */
@@ -167,6 +182,27 @@ export function useMarkdownVault(args: {
   engine.keepEditVersions = true;
   engine.onDownload = (progress) => {
     if (mounted.current) setDownloadProgress(progress.total ? progress : null);
+  };
+  engine.onActivity = (items, running) => {
+    if (!mounted.current) return;
+    const timers = syncActivityTimers.current;
+    window.clearTimeout(timers.hide);
+    if (running) {
+      // Downloads and syncs someone asked for show at once; a save of what was just typed only if it takes a while.
+      const now = manualSyncsRef.current > 0 || items.some((item) => item.direction === "down");
+      setSyncActivity((current) => ({ items, running, shown: now || !!current?.shown }));
+      if (!now && timers.show === undefined) {
+        timers.show = window.setTimeout(() => {
+          timers.show = undefined;
+          if (mounted.current) setSyncActivity((current) => current?.running ? { ...current, shown: true } : current);
+        }, SYNC_SHOW_AFTER_MS);
+      }
+      return;
+    }
+    window.clearTimeout(timers.show);
+    timers.show = undefined;
+    setSyncActivity((current) => current?.shown && items.length ? { items, running: false, shown: true } : null);
+    timers.hide = window.setTimeout(() => { if (mounted.current) setSyncActivity(null); }, SYNC_LINGER_MS);
   };
   engine.onUpload = () => {
     if (mounted.current) setUploads((count) => count + 1);
@@ -1108,6 +1144,12 @@ export function useMarkdownVault(args: {
       ? { label: `Adding ${folderScan.changed.toLocaleString("en-US")} ${folderScan.changed === 1 ? "note" : "notes"} from “${name}”…` }
     : folderScan.stage === "writing" ? { label: `Updating “${name}”…` }
     : { label };
+  /** The documents a sync is moving, by the titles people know them by. */
+  const syncSummary = syncActivity?.shown ? summarizeSyncActivity(syncActivity.items, syncActivity.running,
+    (path) => vaultIndex?.entries.find((entry) => entry.path === path)?.title) : null;
+  const syncStatus: VaultFetchStatus | null = syncSummary
+    ? { label: syncSummary.label, done: syncSummary.done, total: syncSummary.total, rows: syncSummary.rows, finished: syncSummary.finished }
+    : null;
   const fetchStatus: VaultFetchStatus | null = !ready && !message ? { label: "Opening your vault…" }
     : connectingFolder ? (downloadProgress?.total
       ? { label: `Downloading your vault for “${connectingFolder}”…`, done: downloadProgress.done, total: downloadProgress.total }
@@ -1117,9 +1159,10 @@ export function useMarkdownVault(args: {
     : openingPath ? { label: `Opening “${openingTitle ?? "document"}”…` }
     : readingFolder ? folderStatus(readingFolder, `Reading “${readingFolder}”…`)
     : folderFilesLeft > 0 ? { label: `Adding files from “${folderName}”… ${folderFilesLeft.toLocaleString("en-US")} left` }
-    : uploadProgress ? { label: `Uploading “${uploadProgress.path.split("/").pop()}” to the cloud… ${uploadProgress.percent}%` }
-    : downloadProgress || manualSyncs ? { label: "Syncing documents…" }
-    : null;
+    : uploadProgress ? { label: `Uploading “${uploadProgress.path.split("/").pop()}” to the cloud… ${uploadProgress.percent}%`, rows: syncSummary?.rows }
+    : syncStatus ?? (downloadProgress ? { label: "Syncing documents…" }
+      : manualSyncs ? { label: "Checking for changes…" }
+      : null);
 
   /**
    * The workspace stays in use while a folder is opened: what is typed meanwhile is saved on this device as usual

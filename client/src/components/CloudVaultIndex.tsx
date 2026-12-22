@@ -1,4 +1,5 @@
 import { useDeferredValue, useState } from "react";
+import type { SyncActivityRow } from "../lib/syncActivity";
 import type { VaultFetchStatus } from "../lib/useMarkdownVault";
 import { searchVaultIndex } from "../lib/vaultHydration";
 import type { VaultIndexEntry } from "../lib/vaultTypes";
@@ -11,20 +12,55 @@ function formatDate(value?: string) {
   return new Date(value).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
 }
 
+/** How many documents the sync list names before it says how many more there are. */
+const SYNC_ROWS_SHOWN = 6;
+
+function syncRowState(row: SyncActivityRow) {
+  if (row.state === "failed") return "Didn't upload";
+  if (row.state === "waiting") return "Waiting";
+  if (row.removed) return row.state === "done" ? "Removed" : "Removing";
+  if (row.direction === "down") return row.state === "done" ? "Downloaded" : "Downloading";
+  return row.state === "done" ? "Uploaded" : "Uploading";
+}
+
+/** The documents a sync is moving, each with which way it is going and how far it has got. */
+function SyncRows({ rows }: { rows: SyncActivityRow[] }) {
+  const shown = rows.slice(0, SYNC_ROWS_SHOWN);
+  const more = rows.length - shown.length;
+  return <ul className="vault-fetch-rows" aria-label="Documents syncing">
+    {shown.map((row) => <li key={row.path} className="vault-fetch-row" data-state={row.state} data-direction={row.direction} title={row.path}>
+      <span className="vault-fetch-row-icon" aria-hidden="true">
+        {row.state === "syncing" ? <span className="vault-fetch-spinner" />
+          : row.state === "done" ? "✓" : row.state === "failed" ? "!" : row.direction === "down" ? "↓" : "↑"}
+      </span>
+      <span className="vault-fetch-row-title">{row.title}</span>
+      <span className="vault-fetch-row-state">{syncRowState(row)}</span>
+    </li>)}
+    {more > 0 ? <li className="vault-fetch-row is-more">and {more.toLocaleString("en-US")} more</li> : null}
+  </ul>;
+}
+
 /**
  * A quiet note that documents are arriving; the documents themselves show the progress. `corner` is the computer's
- * small pill in the top right corner, with how many files are done when that is known.
+ * small pill in the top right corner, with how many files are done when that is known. When a sync is moving
+ * documents, the line names them, and the corner and the phone's sidebar list each one (the phone's small pill
+ * over a document has room only for the line).
  */
 export function VaultFetchIndicator({ status, compact = false, corner = false }: { status: VaultFetchStatus | null; compact?: boolean; corner?: boolean }) {
   if (!status) return null;
   const counted = status.total ? Math.min(status.done ?? 0, status.total) : null;
-  const count = counted !== null && status.total ? `${counted.toLocaleString("en-US")} of ${status.total.toLocaleString("en-US")}` : null;
-  return <div className={`vault-fetch-indicator${compact ? " is-compact" : ""}${corner ? " is-corner" : ""}`} role="status" aria-live="polite"
-    title={count ? `${status.label} ${count}` : status.label}>
-    <span className="vault-fetch-spinner" aria-hidden="true" />
-    <span className="vault-fetch-label">{status.label}</span>
-    {count ? <span className="vault-fetch-count">{count}</span> : null}
-    {corner && counted !== null && status.total
+  const count = counted !== null && status.total && !status.finished
+    ? `${counted.toLocaleString("en-US")} of ${status.total.toLocaleString("en-US")}` : null;
+  const rows = !compact && status.rows?.length ? status.rows : null;
+  return <div className={`vault-fetch-indicator${compact ? " is-compact" : ""}${corner ? " is-corner" : ""}${rows ? " has-rows" : ""}${status.finished ? " is-finished" : ""}`}
+    role="status" aria-live="polite" title={count ? `${status.label} ${count}` : status.label}>
+    <span className="vault-fetch-head">
+      {status.finished ? <span className="vault-fetch-done" aria-hidden="true">✓</span> : <span className="vault-fetch-spinner" aria-hidden="true" />}
+      <span className="vault-fetch-label">{status.label}</span>
+      {count ? <span className="vault-fetch-count">{count}</span> : null}
+    </span>
+    {rows ? <SyncRows rows={rows} /> : null}
+    {corner && counted !== null && status.total && !status.finished
       ? <span className="vault-fetch-bar" aria-hidden="true"><span style={{ width: `${Math.round(counted / status.total * 100)}%` }} /></span> : null}
   </div>;
 }

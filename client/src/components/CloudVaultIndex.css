@@ -148,6 +148,85 @@
   z-index: var(--z-toast);
 }
 
+/* The line itself: spinner (or a check once a sync is done), words, count. */
+.vault-fetch-head {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+}
+
+.vault-fetch-done {
+  color: var(--sage);
+  flex: none;
+  font-size: 0.8rem;
+  line-height: 1;
+  text-align: center;
+  width: 11px;
+}
+
+/* With the documents a sync is moving listed under the line, the pill becomes a small card. */
+.vault-fetch-indicator.has-rows {
+  align-items: stretch;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.vault-fetch-indicator.is-corner.has-rows {
+  border-radius: 12px;
+  padding: 8px 12px 9px;
+  width: min(300px, calc(100vw - 32px));
+}
+
+.vault-fetch-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.vault-fetch-row {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+}
+
+.vault-fetch-row-icon {
+  align-items: center;
+  color: var(--muted);
+  display: inline-flex;
+  flex: none;
+  justify-content: center;
+  width: 11px;
+}
+
+.vault-fetch-row[data-state="done"] .vault-fetch-row-icon { color: var(--sage); }
+.vault-fetch-row[data-state="failed"] .vault-fetch-row-icon,
+.vault-fetch-row[data-state="failed"] .vault-fetch-row-state { color: var(--danger, #b4483c); }
+
+.vault-fetch-row-title {
+  color: var(--ink);
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vault-fetch-row[data-state="done"] .vault-fetch-row-title { color: var(--muted); }
+
+.vault-fetch-row-state {
+  flex: none;
+  font-size: 0.7rem;
+}
+
+.vault-fetch-row.is-more {
+  padding-left: 19px;
+}
+
 .vault-fetch-count {
   color: var(--ink);
   flex: none;
@@ -210,4 +289,9 @@
 @media (prefers-reduced-motion: reduce) {
   .vault-fetch-spinner { animation-duration: 2.4s; }
   .thread-item.is-arriving { animation: none; }
+}
+
+/* Above the list the line has room to wrap rather than cut off the document it names. */
+.vault-fetch-indicator.has-rows .vault-fetch-label {
+  white-space: normal;
 }
