@@ -10,6 +10,8 @@ import { CONTEXT_CHARACTER_BUDGETS } from "./context.mjs";
 export const MAX_FILE_TEXT_CHARACTERS = 1_000_000;
 // About 2.2 MB of image bytes, so the request stays under hosting body limits.
 export const MAX_FILE_IMAGE_BASE64 = 3_000_000;
+/** Pages either side of the one being read that are sent with it. */
+const NEARBY_PAGES = 2;
 const IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
 
 export function validateVaultFileContext(input) {
@@ -66,7 +68,7 @@ function pages(text) {
 
 /**
  * The file's text for the model. A long PDF keeps the page the user selected
- * from, the pages that best match the request, then pages in order, until the
+ * from, the two pages either side of it, the pages that best match the request, then pages in order, until the
  * mode's budget is used; the model is told which pages it did not get.
  */
 export function vaultFileInstruction(file, { query = "", quote = "", mode = "balanced", maxCharacters } = {}) {
@@ -92,7 +94,9 @@ export function vaultFileInstruction(file, { query = "", quote = "", mode = "bal
     const terms = words(`${query}\n${quote}`);
     const scored = all.map((page, index) => {
       const lower = page.text.toLowerCase();
-      const score = (page.number && page.number === file.page ? 1_000 : 0)
+      // The page the user is on, then the couple of pages either side of it, come before pages that only share words.
+      const away = page.number && file.page ? Math.abs(page.number - file.page) : Infinity;
+      const score = (away === 0 ? 1_000 : away <= NEARBY_PAGES ? 700 - away : 0)
         + (quote && lower.includes(quote.toLowerCase().slice(0, 120)) ? 500 : 0)
         + terms.reduce((sum, term) => sum + (lower.includes(term) ? 1 : 0), 0);
       return { page, index, score };
@@ -112,7 +116,7 @@ export function vaultFileInstruction(file, { query = "", quote = "", mode = "bal
   const pageCount = all.filter((page) => page.number).length;
   return {
     instruction: [header,
-      file.page ? `The user selected text on page ${file.page}.` : "",
+      file.page ? `The user is asking from page ${file.page}.` : "",
       omitted.length ? `This PDF has ${pageCount} pages; only the pages shown fit. Pages left out: ${summarizePages(omitted)}. If the answer may be on those pages, say so.` : "",
       body].filter(Boolean).join("\n\n"),
     truncated: omitted.length > 0,

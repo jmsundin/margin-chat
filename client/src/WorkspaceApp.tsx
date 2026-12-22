@@ -135,6 +135,10 @@ import { collectExpiredEmptyDocuments, EMPTY_DOCUMENT_CLEANUP_CHECK_MS, noteDocu
 import { addDocumentLink, createDocumentLink, getDocumentLinkTarget, remapDocumentLinks, removeDocumentLink } from "./lib/documentLinks";
 import { transferDocumentBlock } from "./lib/documentBlockTransfer";
 import NotificationToast from "./components/NotificationToast";
+import UnansweredAsks from "./components/UnansweredAsks";
+import { isEmptyAskDocument, pendingAskOutcome, pendingAsksFromClosedPages, recordPendingAsk, settlePendingAsks, withoutStuckAsk, type PendingAsk } from "./lib/pendingAsks";
+import { createTabId } from "./lib/unsavedEdits";
+import { loadTextDraft, saveTextDraft } from "./lib/textDrafts";
 import { revealInFolderLabel } from "./lib/vaultFsDesktop";
 import FolderDeletionPrompt from "./components/FolderDeletionPrompt";
 import RediscoverCard from "./components/RediscoverCard";
@@ -370,6 +374,8 @@ const pastedLinkOf = (blocks: ReadonlyArray<{ kind?: string; content?: string }>
 const CLAIM_MARGIN_WIDTH = 220;
 // How long Log out waits for the latest edit to reach the vault before offering to sign out anyway.
 const LOGOUT_SAVE_TIMEOUT_MS = 8_000;
+/** How long after an answer ends its question is still kept aside: the workspace saves well inside this. */
+const ASK_SAVED_AFTER_MS = 5_000;
 
 function withTimeout<T>(work: Promise<T>, ms: number, message: string): Promise<T> {
   return new Promise<T>((resolve, reject) => {
@@ -1187,6 +1193,97 @@ function WorkspaceAppContent({
     const request = source && createCaptureAIRequest(source, prompt);
     if (request) handleDocumentSubmit(conversationId, request);
   });
+  /**
+   * Questions sent to AI are written to this device as they are sent, and forgotten once their answer has been
+   * saved. One whose page closed first (a phone out of memory, a crash) is shown at the next start to ask again.
+   */
+  const [askTabId] = useState(createTabId);
+  const [sentAsks, setSentAsks] = useState<PendingAsk[]>([]);
+  const [unansweredAsks, setUnansweredAsks] = useState<PendingAsk[]>([]);
+  function rememberAsk(ask: Omit<PendingAsk, "id" | "tab" | "sentAt">) {
+    const entry: PendingAsk = { ...ask, id: createId("ask"), tab: askTabId, sentAt: Date.now() };
+    recordPendingAsk(storageUserId, entry);
+    setSentAsks((current) => [...current, entry]);
+  }
+  useEffect(() => {
+    const done = sentAsks.filter((ask) => !pendingConversationIds[ask.targetId] && !chatExecutions.has(ask.targetId));
+    if (!done.length) return;
+    // The answer (or its error) is on screen; it is forgotten here once the workspace has had time to save it.
+    const timer = window.setTimeout(() => {
+      settlePendingAsks(storageUserId, done.map((ask) => ask.id));
+      setSentAsks((current) => current.filter((ask) => !done.includes(ask)));
+    }, ASK_SAVED_AFTER_MS);
+    return () => window.clearTimeout(timer);
+  }, [sentAsks, pendingConversationIds, storageUserId]);
+  useEffect(() => {
+    if (!vault.ready) return;
+    let cancelled = false;
+    void pendingAsksFromClosedPages(storageUserId, askTabId).then((asks) => {
+      if (cancelled || !asks.length) return;
+      const state = currentStateRef.current;
+      const answered = asks.filter((ask) => pendingAskOutcome(state, ask) === "answered");
+      settlePendingAsks(storageUserId, answered.map((ask) => ask.id));
+      setUnansweredAsks(asks.filter((ask) => !answered.includes(ask)));
+    });
+    return () => { cancelled = true; };
+  }, [vault.ready, storageUserId, askTabId]);
+  /** Words typed into Ask AI about a selected passage and not sent yet, kept per document so a reload doesn't lose them. */
+  const selectionPromptKey = (conversationId: string) => `${storageUserId}:ask-selection:${conversationId}`;
+  const documentPromptKey = (conversationId: string) => `${storageUserId}:ask-document:${conversationId}`;
+  function typeSelectionPrompt(prompt: string) {
+    if (selectionDraftRef.current) saveTextDraft(selectionPromptKey(selectionDraftRef.current.conversationId), prompt);
+    setSelectionDraft((current) => current ? { ...current, prompt } : current);
+  }
+  function forgetUnansweredAsk(ask: PendingAsk) {
+    settlePendingAsks(storageUserId, [ask.id]);
+    setUnansweredAsks((current) => current.filter((item) => item.id !== ask.id));
+  }
+  /** Sends a question again where it was first asked. False when that place no longer exists. */
+  function askAgain(ask: PendingAsk): boolean {
+    let state = currentStateRef.current;
+    if (!state.conversations[ask.documentId]) return false;
+    const outcome = pendingAskOutcome(state, ask);
+    if (outcome === "answered") { forgetUnansweredAsk(ask); return true; }
+    if (!ask.request && outcome === "stuck") {
+      // A chat that was saved with the question in it: only the answer is asked for again.
+      const chat = withoutStuckAsk(state, ask).conversations[ask.targetId];
+      const question = state.conversations[ask.targetId].messages.find((message) => message.id === ask.messageId);
+      if (!question || chatExecutions.has(ask.targetId)) return false;
+      const conversation = { ...chat, messages: [...chat.messages, question] };
+      const next = { ...state, conversations: { ...state.conversations, [conversation.id]: conversation } };
+      currentStateRef.current = next;
+      setState((current) => current.conversations[conversation.id] ? { ...current, conversations: { ...current.conversations, [conversation.id]: conversation } } : current);
+      rememberAsk({ documentId: ask.documentId, documentTitle: ask.documentTitle, targetId: ask.targetId, messageId: ask.messageId, prompt: ask.prompt, quote: ask.quote, branch: ask.branch });
+      startAssistantStream(conversation, conversation.messages);
+      handleSelectConversation(conversation.id);
+      forgetUnansweredAsk(ask);
+      return true;
+    }
+    if (outcome === "stuck") {
+      // The unanswered question comes back out of its document first, so asking again doesn't leave two of it.
+      if (isEmptyAskDocument(state, ask)) handleDeleteThread(ask.targetId, { quiet: true });
+      else {
+        state = withoutStuckAsk(state, ask);
+        currentStateRef.current = state;
+        setState((current) => withoutStuckAsk(current, ask));
+      }
+    }
+    let sent = false;
+    if (ask.request) {
+      sent = handleDocumentSubmit(ask.documentId, { ...ask.request, prompt: ask.prompt });
+      const last = getEditableDocument(state.conversations[ask.documentId]).blocks.at(-1);
+      // The line it was asked on has changed: the answer goes at the end of the document instead.
+      if (!sent && last && ask.request.destination === "inline" && !ask.request.replaceSelection) {
+        sent = handleDocumentSubmit(ask.documentId, { blockId: last.id, from: last.content.length, to: last.content.length, prompt: ask.prompt, destination: "inline", agent: ask.request.agent });
+      }
+      if (sent) setDocumentErrors((current) => ({ ...current, [ask.documentId]: "" }));
+    } else if (ask.branch) sent = handleCreateBranch(ask.prompt, ask.branch);
+    else if (!chatExecutions.has(ask.targetId) && state.conversations[ask.targetId]) { handleSubmit(ask.targetId, ask.prompt, { preserveDraft: true }); sent = true; }
+    if (!sent) return false;
+    if (ask.request?.destination === "inline" || ask.request?.destination === "margin") handleSelectConversation(ask.documentId);
+    forgetUnansweredAsk(ask);
+    return true;
+  }
   /** Send when…: questions held until a condition is met, then asked once. Kept on this device. */
   const [heldMessages, setHeldMessages] = useState<HeldMessage[]>(() => readHeldMessages(storageUserId));
   const updateHeldMessages = (next: HeldMessage[]) => { setHeldMessages(next); saveHeldMessages(storageUserId, next); };
@@ -3824,12 +3921,12 @@ function WorkspaceAppContent({
     setSelectionDraft((current) => current?.conversationId === sourceId && current.sourceBlockId === blockId ? null : current);
   }
 
-  function handleDocumentSubmit(conversationId: string, request: DocumentAIRequest) {
+  function handleDocumentSubmit(conversationId: string, request: DocumentAIRequest): boolean {
     const source = currentStateRef.current.conversations[conversationId];
-    if (!source || !request.prompt.trim() || chatExecutions.has(conversationId)) return;
+    if (!source || !request.prompt.trim() || chatExecutions.has(conversationId)) return false;
     if (isHiddenFromAI(source)) {
       setDocumentErrors((current) => ({ ...current, [conversationId]: HIDDEN_FROM_AI_MESSAGE }));
-      return;
+      return false;
     }
     const now = new Date().toISOString();
     const originalDocument = getEditableDocument(source);
@@ -3837,14 +3934,14 @@ function WorkspaceAppContent({
     const rerun = originalDocument.generations.find((generation) => generation.id === request.rerunGenerationId);
     if (!rerun && sourceBlock && request.sourceContent !== undefined && request.sourceContent !== sourceBlock.content) {
       const mapped=remapDocumentRange(request.sourceContent,sourceBlock.content,request.from,request.to);
-      if(!mapped){setDocumentErrors((current)=>({...current,[conversationId]:"The passage changed while the prompt was open. Select it again to choose the insertion point."}));return;}
+      if(!mapped){setDocumentErrors((current)=>({...current,[conversationId]:"The passage changed while the prompt was open. Select it again to choose the insertion point."}));return false;}
       request={...request,from:mapped.from,to:mapped.to};
     }
     // A side document about the whole page (Summarize into a side doc) needs no place in it: a PDF has no paragraphs to point at.
     const wholePage = request.destination === "side" && !request.quote?.trim() && !request.blockId;
     if (!rerun && !wholePage && (!sourceBlock || request.from < 0 || request.to < request.from || request.to > sourceBlock.content.length)) {
       setDocumentErrors((current) => ({ ...current, [conversationId]: "That insertion point changed. Place the cursor again and retry." }));
-      return;
+      return false;
     }
     const priorPrompt = rerun && originalDocument.prompts.find((prompt) => prompt.id === rerun.promptId);
     const selectedQuote = request.quote || priorPrompt?.selection?.quote;
@@ -3858,7 +3955,7 @@ function WorkspaceAppContent({
       // Question this: the reply becomes a margin note beside the passage, as if the user had added a note there.
       if (!sourceBlock || !selectedQuote?.trim() || request.to <= request.from) {
         setDocumentErrors((current) => ({ ...current, [conversationId]: "Select a passage in this document to question it." }));
-        return;
+        return false;
       }
       const noteId = createId("document");
       const note = createMarginDocument({ ...source, document: originalDocument }, { id: noteId, content: "", kind: "comment",
@@ -3895,6 +3992,12 @@ function WorkspaceAppContent({
       document: { ...getEditableDocument(target), prompts: [...getEditableDocument(target).prompts, promptRecord], generations: [...getEditableDocument(target).generations, generation] } };
     if (!rerun) prepared = insertDocumentBlock(prepared, { id: outputBlockId, kind: "markdown", content: "", authorship: "ai", createdAt: now, updatedAt: now, sourceMessageId: messageId, generationId }, insertion, now);
     const targetId = prepared.id;
+    // On the device before anything else happens with it: if the page is closed before the answer is saved, the next start still has the question.
+    if (!request.background) { saveTextDraft(selectionPromptKey(source.id), ""); saveTextDraft(documentPromptKey(source.id), ""); }
+    if (!request.background) rememberAsk({ documentId: source.id, documentTitle: source.title, targetId, messageId: userMessage.id, prompt: userMessage.content,
+      ...(selectedQuote ? { quote: selectedQuote } : {}),
+      request: { blockId: request.blockId, from: request.from, to: request.to, quote: request.quote, destination: request.destination,
+        replaceSelection: request.replaceSelection, title: request.title, agent: request.agent, visualize: request.visualize } });
     if (request.destination !== "margin" && !request.title && (prepared.title !== target.title || request.destination === "side")) provisionalDocumentTitles.current.set(targetId, prepared.title);
     setDocumentErrors((current) => ({...current,[conversationId]:"",[targetId]:""}));
     setState((current) => {
@@ -3992,6 +4095,7 @@ function WorkspaceAppContent({
         void onRefreshBilling();
       },
     });
+    return true;
   }
 
   /**
@@ -4570,6 +4674,7 @@ function WorkspaceAppContent({
     if (!options.preserveDraft) {
       setDrafts((current) => ({ ...current, [conversationId]: "" }));
     }
+    rememberAsk({ documentId: conversationId, documentTitle: conversation.title, targetId: conversationId, messageId: userMessage.id, prompt: trimmed });
 
     setState((current) => {
       const currentConversation = current.conversations[conversationId];
@@ -4911,7 +5016,7 @@ function WorkspaceAppContent({
       startOffset:
         codeMirrorSelection?.startOffset ?? startRange.toString().length,
       endOffset: codeMirrorSelection?.endOffset ?? endRange.toString().length,
-      prompt: "",
+      prompt: loadTextDraft(selectionPromptKey(conversationId)),
       rect: {
         left: rect.left,
         top: rect.top,
@@ -5032,32 +5137,33 @@ function WorkspaceAppContent({
     return { ...draft, joinBlockIds: undefined };
   }
 
-  function handleCreateBranch(promptOverride?: string) {
-    const draft = selectionDraft && joinSelectedLines(selectionDraft);
+  function handleCreateBranch(promptOverride?: string, passage?: PendingAsk["branch"]): boolean {
+    // A question brought back after a reload names its own passage; nothing is selected on screen then.
+    const draft = passage ? { ...passage, prompt: promptOverride ?? "", rect: { left: 0, top: 0, width: 0, height: 0 } } as SelectionDraft
+      : selectionDraft && joinSelectedLines(selectionDraft);
 
     if (!draft) {
-      return;
+      return false;
     }
 
     if (draft.sourceBlockId) {
       // A question about selected code is answered in the Ask panel, never written into the middle of the code;
       // only a change that replaces the selection (Replace selection) edits the code itself.
       const intoCode = draft.code && selectionResponseDestination === "inline" && !selectionReplaceText;
-      if (intoCode && (promptOverride ?? draft.prompt).trim() && askAboutSelectedCode(draft, promptOverride ?? draft.prompt)) return;
-      handleDocumentSubmit(draft.conversationId, {blockId:draft.sourceBlockId,from:draft.startOffset,to:draft.endOffset,quote:draft.quote,sourceContent:draft.sourceContent,
+      if (intoCode && (promptOverride ?? draft.prompt).trim() && askAboutSelectedCode(draft, promptOverride ?? draft.prompt)) return true;
+      return handleDocumentSubmit(draft.conversationId, {blockId:draft.sourceBlockId,from:draft.startOffset,to:draft.endOffset,quote:draft.quote,sourceContent:draft.sourceContent,
         prompt:promptOverride ?? draft.prompt,destination:selectionResponseDestination,replaceSelection:selectionReplaceText});
-      return;
     }
 
     if (hasOverlappingAnchor(state.conversations, draft)) {
       setOverlapNotice(OVERLAP_NOTICE);
-      return;
+      return false;
     }
 
     const parentConversation = currentStateRef.current.conversations[draft.conversationId];
 
     if (!parentConversation) {
-      return;
+      return false;
     }
 
     const now = new Date().toISOString();
@@ -5065,7 +5171,7 @@ function WorkspaceAppContent({
     const prompt = (promptOverride ?? draft.prompt).trim();
 
     if (!prompt) {
-      return;
+      return false;
     }
 
     const userMessage: Message = {
@@ -5098,6 +5204,10 @@ function WorkspaceAppContent({
       messages: [userMessage],
       notes: [],
     };
+    saveTextDraft(selectionPromptKey(draft.conversationId), "");
+    rememberAsk({ documentId: parentConversation.id, documentTitle: parentConversation.title, targetId: branchId, messageId: userMessage.id, prompt, quote: draft.quote,
+      branch: { conversationId: draft.conversationId, messageId: draft.messageId, quote: draft.quote, startOffset: draft.startOffset, endOffset: draft.endOffset,
+        sourceKind: draft.sourceKind, sourceNoteId: draft.sourceNoteId } });
     setState((current) => addChildConversation(current, branchConversation, {
       activate: true,
       sourceNoteId: draft.sourceNoteId,
@@ -5111,6 +5221,7 @@ function WorkspaceAppContent({
     window.getSelection()?.removeAllRanges();
 
     startAssistantStream(branchConversation, branchConversation.messages);
+    return true;
   }
 
   function handleExplainSelection() {
@@ -8252,7 +8363,7 @@ function WorkspaceAppContent({
     // Language and Board are their own screens: no path above, no Keep reading below. A board has no margin
     // either; Language keeps it, because "Ask in margin" from a word puts its note there.
     const ownScreen = mode === "language" || mode === "board" || mode === "code";
-    return <DocumentPanel key={embedded ? `roadmap-sheet:${conversation.id}` : conversation.id} conversation={conversation}
+    return <DocumentPanel key={embedded ? `roadmap-sheet:${conversation.id}` : conversation.id} conversation={conversation} promptDraftKey={documentPromptKey(conversation.id)}
       compact={isCompactDocument(conversation)} bareHeader={bareHeader}
       onMinimize={!embedded && view === "chat" && !dockHeader && !maximized && !bareHeader ? () => handleMinimizeDocument(conversation.id) : undefined}
       // Every open document has a × right of its ⋯ menu; a main or side document closes like its tab's ×.
@@ -8895,6 +9006,8 @@ function WorkspaceAppContent({
             action={{ label: "Vault settings", onClick: () => { setProfileInitialTab("storage"); setProfileModalOpen(true); } }}
           />
           <NotificationToast message={vault.recoveryNotice} onDismiss={vault.dismissRecoveryNotice} duration={120000} />
+          <UnansweredAsks asks={unansweredAsks} documentTitle={(ask) => state.conversations[ask.documentId]?.title ?? null}
+            onAskAgain={askAgain} onOpen={(ask) => handleSelectConversation(ask.documentId)} onDismiss={forgetUnansweredAsk} />
           {/* Opening a folder failed after the folder screen closed; when it can't show again, the reason shows here. */}
           <NotificationToast message={vault.folderConnectError && !vault.vaultFolderPrompt ? vault.folderConnectError : null} kind="error"
             duration={20000} onDismiss={vault.clearFolderConnectError} />
@@ -9446,7 +9559,7 @@ function WorkspaceAppContent({
                 textareaId="branch-prompt" promptLabel="Branch prompt" quote={selectionIsDiagram ? undefined : selectionDraft.quote} contextLabel={selectionIsDiagram ? "Diagram" : undefined}
                 placeholder={selectionIsDiagram ? DIAGRAM_PROMPT_PLACEHOLDER : undefined}
                 prompt={selectionDraft.prompt}
-                onPromptChange={(prompt) => setSelectionDraft((current) => current ? { ...current, prompt } : current)}
+                onPromptChange={typeSelectionPrompt}
                 onSubmit={() => handleCreateBranch()}
                 onClose={() => { setSelectionDraft(null); window.getSelection()?.removeAllRanges(); }}
                 disabled={Boolean(pendingConversationIds[selectionDraft.conversationId])}
@@ -9533,13 +9646,7 @@ function WorkspaceAppContent({
                         event.preventDefault(); void copySelection(selectionDraft.quote);
                       }
                     }}
-                    onChange={(event) =>
-                      setSelectionDraft((current) =>
-                        current
-                          ? { ...current, prompt: event.target.value }
-                          : current,
-                      )
-                    }
+                    onChange={(event) => typeSelectionPrompt(event.target.value)}
                     placeholder={selectionIsDiagram ? DIAGRAM_PROMPT_PLACEHOLDER : BRANCH_PROMPT_PLACEHOLDER}
                     type="text"
                     value={selectionDraft.prompt}

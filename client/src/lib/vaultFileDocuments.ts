@@ -271,6 +271,25 @@ export function pdfTextForAI(pages: string[]) {
     .filter((page) => !/^\[Page \d+\]\n?$/u.test(page)).join("\n\n");
 }
 
+/**
+ * A book too long to send whole keeps the pages nearest the one being read, in page order, so the page a
+ * question is about is never the part cut off.
+ */
+export function pdfTextForAIWithin(pages: string[], limit: number, page?: number | null) {
+  const whole = pdfTextForAI(pages);
+  if (whole.length <= limit) return whole;
+  const around = Math.min(Math.max(page ?? 1, 1), pages.length) - 1;
+  const sections = pages.map((text, index) => ({ index, text: pdfTextForAI([text]).replace(/^\[Page 1\]/u, `[Page ${index + 1}]`) })).filter((section) => section.text);
+  const kept: typeof sections = [];
+  let used = 0;
+  for (const section of [...sections].sort((left, right) => Math.abs(left.index - around) - Math.abs(right.index - around) || left.index - right.index)) {
+    if (used + section.text.length + 2 > limit) continue;
+    kept.push(section);
+    used += section.text.length + 2;
+  }
+  return kept.sort((left, right) => left.index - right.index).map((section) => section.text).join("\n\n");
+}
+
 /** What a file is called in lists and in what AI is told. */
 export function vaultFileKindLabel(kind: VaultFileKind) {
   return kind === "pdf" ? "PDF" : kind === "html" ? "HTML page" : kind === "file" ? "file" : "image";

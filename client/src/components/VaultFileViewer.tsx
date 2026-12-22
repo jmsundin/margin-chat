@@ -10,7 +10,7 @@ import { markZoomScroll } from "../lib/usePhoneHeaderTuck";
 import { htmlPageTheme, useAppTheme, useHtmlPageLayout, useHtmlPagePrefs, useSmallScreen } from "../lib/htmlPagePrefs";
 import HtmlPageMenu, { type HtmlPlayActions } from "./HtmlPageMenu";
 import { htmlAssetContentType, htmlAssetPath, htmlPageHasAssets, inlineHtmlAssets } from "../lib/htmlAssets";
-import { loadPdfjs, openPdf, readPdfPages } from "../lib/pdfDocuments";
+import { loadPdfjs, openPdf, readPdfPages, shareOpenPdf } from "../lib/pdfDocuments";
 import { readPdfOutline, type PdfOutlineEntry } from "../lib/pdfOutline";
 import { publishPdfNavigation, takePendingPdfPage } from "../lib/pdfNavigation";
 import type { PdfRoadmapSource } from "../lib/pdfRoadmap";
@@ -303,6 +303,7 @@ function PdfView(props: VaultFileViewerProps & { blob: Blob }) {
   useEffect(() => {
     let cancelled = false;
     let close: (() => void) | null = null;
+    let unshare: (() => void) | null = null;
     setPdf(null); setSizes([]); setError(null); setOutline(null); setLabels(null); setCurrentPage(1); setPrintedContents("none");
     openPdf(props.blob).then(async (opened) => {
       close = opened.close;
@@ -313,14 +314,16 @@ function PdfView(props: VaultFileViewerProps & { blob: Blob }) {
       if (cancelled) return;
       // Every page starts at the first page's size; the rest are measured as the reader scrolls.
       setSizes(Array.from({ length: document.numPages }, () => ({ width: viewport.width, height: viewport.height })));
+      // Ask AI and Find contents read the book's text from this copy, not from a second one.
+      unshare = shareOpenPdf(props.file.path, document);
       setPdf(document);
     }).catch((reason: unknown) => {
       if (!cancelled) setError(reason instanceof Error && reason.name === "PasswordException"
         ? "This PDF is protected by a password, so it can’t be shown here."
         : "This PDF couldn’t be read. It may be damaged.");
     });
-    return () => { cancelled = true; close?.(); };
-  }, [props.blob]);
+    return () => { cancelled = true; unshare?.(); close?.(); };
+  }, [props.blob, props.file.path]);
 
   useLayoutEffect(() => {
     const frame = frameRef.current;

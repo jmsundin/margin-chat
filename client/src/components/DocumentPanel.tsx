@@ -38,6 +38,7 @@ import AgentFollowUp, { type AgentProposalAction } from "./AgentFollowUp";
 import DocumentMargin, { type DocumentMarginItem } from "./DocumentMargin";
 import BackToTopButton from "./BackToTopButton";
 import PromptHistory from "./PromptHistory";
+import { loadTextDraft, saveTextDraft } from "../lib/textDrafts";
 import DocumentAuthorshipBar from "./DocumentAuthorshipBar";
 import { useAuthorshipMode, useDocumentAuthorship } from "../lib/documentAuthorship";
 import type { AgentProgress } from "../lib/useChatStreams";
@@ -52,6 +53,8 @@ type Block = DocumentValue["blocks"][number];
 
 export interface DocumentPanelProps {
   conversation: Conversation;
+  /** Where words typed into Ask AI and not sent yet are kept on this device, so a reload or a stray tap doesn't lose them. */
+  promptDraftKey?: string;
   minimizedSideDocuments?: Conversation[];
   moveTargets?: RichDocumentEditorProps["moveTargets"];
   onMoveBlock?: RichDocumentEditorProps["onMoveBlock"];
@@ -306,6 +309,11 @@ export default function DocumentPanel(props: DocumentPanelProps) {
   }, [editorMounted, props.isActive]);
   const [invocation, setInvocation] = useState<RichDocumentInvocation | null>(null);
   const [prompt, setPrompt] = useState("");
+  /** Typing in the Ask AI box. What is typed is also kept on the device until it is sent or cleared. */
+  function typePrompt(text: string) {
+    setPrompt(text);
+    if (props.promptDraftKey) saveTextDraft(props.promptDraftKey, text);
+  }
   const [destination, setDestination] = useState<"inline" | "side">("inline");
   const [replaceSelection, setReplaceSelection] = useState(false);
   const [modelOpen, setModelOpen] = useState(false);
@@ -324,6 +332,11 @@ export default function DocumentPanel(props: DocumentPanelProps) {
     setInvocation(null);
     setPrompt("");
   }, composerRef);
+  // Ask AI opens with the words that were typed here and never sent: closed by a tap outside, a reload or a crash.
+  const asking = Boolean(invocation);
+  useEffect(() => {
+    if (asking && props.promptDraftKey) setPrompt((current) => current || loadTextDraft(props.promptDraftKey!));
+  }, [asking, props.promptDraftKey]);
   useEffect(() => {
     if (!invocation || mobileKeyboard.mobile) return;
     promptRef.current?.focus();
@@ -704,7 +717,7 @@ export default function DocumentPanel(props: DocumentPanelProps) {
   function renderAIComposer() {
     if (!invocation) return null;
     if (mobileKeyboard.mobile) return <MobileAIComposer formRef={composerRef} textareaRef={promptRef}
-      prompt={prompt} onPromptChange={setPrompt} onSubmit={() => submit()} onClose={() => dismissAI()} quickActions={quickActionChips}
+      prompt={prompt} onPromptChange={typePrompt} onSubmit={() => submit()} onClose={() => dismissAI()} quickActions={quickActionChips}
       quote={invocation.selection?.quote} disabled={props.isSubmitting}
       options={<>
         <div className="document-ai-options"><div role="group" aria-label="Response destination">
@@ -723,7 +736,7 @@ export default function DocumentPanel(props: DocumentPanelProps) {
             <div className="document-ai-heading"><strong>✦ Ask AI</strong><button type="button" aria-label="Close AI prompt" onClick={()=>dismissAI()}>×</button></div>
             <div className="document-ai-fields">
             {invocation.selection?.quote ? <blockquote>{invocation.selection.quote}</blockquote> : null}
-            <textarea data-mobile-keyboard inputMode={mobileKeyboard.inputMode} aria-label="AI prompt" placeholder="What would you like to write or explore?" value={prompt} onChange={(event)=>setPrompt(event.target.value)} ref={promptRef} rows={2} onKeyDown={(event)=>{if(event.key==="Enter"&&!event.shiftKey&&!event.nativeEvent.isComposing){event.preventDefault();submit();}}}/>
+            <textarea data-mobile-keyboard inputMode={mobileKeyboard.inputMode} aria-label="AI prompt" placeholder="What would you like to write or explore?" value={prompt} onChange={(event)=>typePrompt(event.target.value)} ref={promptRef} rows={2} onKeyDown={(event)=>{if(event.key==="Enter"&&!event.shiftKey&&!event.nativeEvent.isComposing){event.preventDefault();submit();}}}/>
             {quickActionChips}
             <div className="document-ai-options"><div role="group" aria-label="Response destination"><button aria-pressed={destination==="inline"} onClick={()=>setDestination("inline")} type="button">In this document</button><button aria-pressed={destination==="side"} onClick={()=>setDestination("side")} type="button">Side document ↗</button></div>
               {invocation.selection && destination==="inline" ? <label><input type="checkbox" checked={replaceSelection} onChange={(event)=>setReplaceSelection(event.target.checked)}/>Replace selection</label> : null}</div>
