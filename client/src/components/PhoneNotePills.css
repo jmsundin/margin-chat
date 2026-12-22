@@ -17,3 +17,5 @@ body[data-phone-header="tucked"] .phone-notes-button:not(.is-out),
 body[data-phone-header="tucked"] .mobile-dock:not(:has(.mobile-keyboard-toggle)) { opacity: 0; transform: translateY(12px); pointer-events: none; }
 .mobile-dock { transition: opacity .18s ease, transform .18s ease; }
 @media (prefers-reduced-motion: reduce) { .phone-note-pill { animation: none; } .phone-notes-button, .mobile-dock { transition: none; } }
+/* The Notes button floats over the foot of the page: the page ends with room for it, so its last lines scroll clear. */
+body:not(.is-reading-aloud) .app-shell:has(> .phone-notes-button) .conversation-canvas .document-panel > .document-panel-content > .document-body { --document-bottom-padding: calc(96px + env(safe-area-inset-bottom, 0px)); }
