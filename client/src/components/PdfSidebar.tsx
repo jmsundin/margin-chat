@@ -2,7 +2,10 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { PDFDocumentProxy, RenderTask } from "pdfjs-dist";
 import { currentPdfOutlineEntry, type PdfOutlineEntry } from "../lib/pdfOutline";
 
-export type PdfSidebarTab = "thumbnails" | "contents";
+export type PdfSidebarTab = "thumbnails" | "contents" | "notes";
+
+/** A margin note in the Notes tab: which page it was made on, its name, the words it is about and its first lines. */
+export interface PdfNoteRow { id: string; page: number; name: string; quote?: string; preview?: string }
 
 interface PageSize { width: number; height: number }
 
@@ -22,6 +25,10 @@ export interface PdfSidebarProps {
   /** For a PDF without bookmarks: whether contents were found in the table of contents printed in it. */
   printedContents?: "none" | "busy" | "found" | "missing";
   onFindContents?: () => void;
+  /** Every margin note on the PDF, for the Notes tab; the tab shows only when this is given. */
+  notes?: PdfNoteRow[];
+  /** Opens a note from the Notes tab. */
+  onOpenNote?: (id: string) => void;
 }
 
 export interface PdfRoadmapButton {
@@ -37,9 +44,13 @@ export default function PdfSidebar(props: PdfSidebarProps) {
     <div className="vault-pdf-sidebar-tabs" role="tablist" aria-label="Show">
       <button type="button" role="tab" aria-selected={props.tab === "thumbnails"} onClick={() => props.onTab("thumbnails")}>Thumbnails</button>
       <button type="button" role="tab" aria-selected={props.tab === "contents"} onClick={() => props.onTab("contents")}>Contents</button>
+      {props.notes ? <button type="button" role="tab" aria-selected={props.tab === "notes"} onClick={() => props.onTab("notes")}>
+        Notes{props.notes.length ? <span className="vault-pdf-sidebar-count"> {props.notes.length}</span> : null}</button> : null}
       <button type="button" className="vault-pdf-sidebar-close" aria-label="Close pages and contents" title="Close" onClick={props.onClose}>×</button>
     </div>
-    {props.tab === "thumbnails"
+    {props.tab === "notes" && props.notes
+      ? <PdfNotes notes={props.notes} currentPage={props.currentPage} labels={props.labels} onJump={props.onJump} onOpen={props.onOpenNote} />
+      : props.tab === "thumbnails" || props.tab === "notes"
       ? <Thumbnails {...props} />
       : <PdfContents inTab outline={props.outline} currentPage={props.currentPage} labels={props.labels} onJump={props.onJump}
         printedContents={props.printedContents} onFindContents={props.onFindContents} />}
@@ -51,6 +62,56 @@ export default function PdfSidebar(props: PdfSidebarProps) {
       </button>
     </div> : null}
   </aside>;
+}
+
+/* ---------- Notes ---------- */
+
+/**
+ * Every margin note on the PDF, by the page it was made on, like the contents: the page being read is marked.
+ * Tapping a note opens it in the list, to read without leaving your page; "Go to page" then jumps there.
+ */
+export function PdfNotes(props: { notes: PdfNoteRow[]; currentPage: number; labels: string[] | null; onJump: (page: number) => void; onOpen?: (id: string) => void }) {
+  const [openId, setOpenId] = useState<string | null>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const groups = useMemo(() => {
+    const byPage = new Map<number, PdfNoteRow[]>();
+    for (const note of props.notes) byPage.set(note.page, [...byPage.get(note.page) ?? [], note]);
+    return [...byPage.entries()].sort((a, b) => a[0] - b[0]);
+  }, [props.notes]);
+  // The page being read, or the nearest page before it with notes, starts in view.
+  const nearPage = useMemo(() => groups.reduce((near, [page]) => page <= props.currentPage ? page : near, groups[0]?.[0] ?? 0), [groups, props.currentPage]);
+  useEffect(() => {
+    const list = listRef.current;
+    const group = list?.querySelector<HTMLElement>(`[data-notes-page="${nearPage}"]`);
+    if (!list || !group) return;
+    list.scrollTop = Math.max(0, group.offsetTop - 8);
+    // Only when the list opens or the reader reaches another page with notes, not while a note is open in it.
+  }, [nearPage]);
+  if (!props.notes.length) return <div className="vault-pdf-outline-empty" role="tabpanel" aria-label="Notes">
+    No notes on this PDF yet. Select some words, or tap + while reading a page, to start one.</div>;
+  const label = (page: number) => props.labels?.[page - 1] || String(page);
+  return <div className="vault-pdf-notes" ref={listRef} role="tabpanel" aria-label="Notes">
+    {groups.map(([page, notes]) => <section key={page} className={`vault-pdf-notes-page${page === props.currentPage ? " is-current" : ""}`} data-notes-page={page}>
+      <h3>Page {label(page)}{page === props.currentPage ? <span> · you are here</span> : null}</h3>
+      {notes.map((note) => {
+        const open = openId === note.id;
+        return <div key={note.id} className={`vault-pdf-note${open ? " is-open" : ""}`}>
+          <button type="button" className="vault-pdf-note-row" aria-expanded={open} onClick={() => setOpenId(open ? null : note.id)}>
+            <span className="vault-pdf-note-name">{note.name}</span>
+            {!open && (note.quote || note.preview) ? <span className="vault-pdf-note-quote">{note.quote ? `“${note.quote}”` : note.preview}</span> : null}
+          </button>
+          {open ? <div className="vault-pdf-note-body">
+            {note.quote ? <p className="vault-pdf-note-quote">“{note.quote}”</p> : null}
+            <p className="vault-pdf-note-text">{note.preview?.trim() || "Nothing written yet."}</p>
+            <div className="vault-pdf-note-actions">
+              <button type="button" onClick={() => props.onJump(page)}>Go to page {label(page)}</button>
+              {props.onOpen ? <button type="button" onClick={() => props.onOpen?.(note.id)}>Open note</button> : null}
+            </div>
+          </div> : null}
+        </div>;
+      })}
+    </section>)}
+  </div>;
 }
 
 /* ---------- Thumbnails ---------- */

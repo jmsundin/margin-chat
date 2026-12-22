@@ -1,4 +1,5 @@
 import { PageDots } from "./components/PageDots";
+import PhoneSwipeTips, { TITLE_SWIPE_EVENT } from "./components/PhoneSwipeTips";
 import { markSideDocPeekSeen, nearestPageIndex, sideDocPeekDirection, sideDocPeekSeen } from "./lib/pageDots";
 import { useVisualViewport } from "./lib/useVisualViewport";
 import { getGraphPinchZoomFactor } from "./lib/graphInteractions";
@@ -2908,6 +2909,69 @@ function WorkspaceAppContent({
     canvas.addEventListener("scroll", onScroll, { passive: true });
     return () => { canvas.removeEventListener("scroll", onScroll); cancelAnimationFrame(frame); window.clearTimeout(settle); };
   }, [mainViewMode, isMobileViewport, vault.ready, scrollingDocumentKey, canvasWidth]);
+
+  // Phone: a sideways swipe on the header (the title and its dots) moves between the documents of the row, following
+  // the finger, and settles on the next or previous one. A swipe on the page itself brings in its margin notes instead
+  // (DocumentMargin), so the page doesn't move the row (touch-action in document-workspace.css).
+  const phonePageRef = useRef(phonePage);
+  phonePageRef.current = phonePage;
+  useEffect(() => {
+    if (!isMobileViewport || mainViewMode !== "chat") return;
+    let drag: { x: number; y: number; at: number; scroll: number; index: number; sliding: boolean } | null = null;
+    const canvas = () => canvasRef.current;
+    const slots = () => Array.from(canvas()?.querySelectorAll<HTMLElement>(":scope > [data-document-id]") ?? []);
+    const inHeader = (target: EventTarget | null) => target instanceof Element
+      && Boolean(target.closest(".document-workspace > .document-workspace-header"))
+      && !target.closest("input, textarea, [contenteditable='true'], [role='menu'], [role='dialog'], .document-header-details");
+    const down = (event: TouchEvent) => {
+      const row = canvas();
+      drag = null;
+      if (!row || event.touches.length !== 1 || !inHeader(event.target) || phonePageRef.current.count < 2) return;
+      drag = { x: event.touches[0].clientX, y: event.touches[0].clientY, at: event.timeStamp, scroll: row.scrollLeft, index: phonePageRef.current.index, sliding: false };
+    };
+    const move = (event: TouchEvent) => {
+      const row = canvas();
+      if (!drag || !row) return;
+      const dx = event.touches[0].clientX - drag.x, dy = event.touches[0].clientY - drag.y;
+      if (!drag.sliding) {
+        if (Math.abs(dx) < 10) return;
+        if (Math.abs(dx) < Math.abs(dy) * 1.2) { drag = null; return; }
+        drag.sliding = true;
+        row.style.scrollBehavior = "auto";
+        row.style.scrollSnapType = "none";
+      }
+      row.scrollLeft = drag.scroll - dx;
+    };
+    const up = (event: TouchEvent) => {
+      const row = canvas();
+      const was = drag;
+      drag = null;
+      if (!was?.sliding || !row) return;
+      const dx = (event.changedTouches[0]?.clientX ?? was.x) - was.x;
+      const quick = event.timeStamp - was.at < 300 && Math.abs(dx) > 24;
+      const pages = slots();
+      const target = Math.min(pages.length - 1, Math.max(0, was.index + (dx < -60 || (quick && dx < 0) ? 1 : dx > 60 || (quick && dx > 0) ? -1 : 0)));
+      const slot = pages[target];
+      row.style.removeProperty("scroll-snap-type");
+      row.style.removeProperty("scroll-behavior");
+      if (slot) row.scrollTo({ left: row.scrollLeft + slot.getBoundingClientRect().left - row.getBoundingClientRect().left, behavior: "smooth" });
+      if (target !== was.index) window.dispatchEvent(new Event(TITLE_SWIPE_EVENT));
+      // The finger lifted off the title after a swipe: that isn't a tap on it.
+      const swallow = (click: MouseEvent) => { click.stopPropagation(); click.preventDefault(); };
+      window.addEventListener("click", swallow, { capture: true, once: true });
+      window.setTimeout(() => window.removeEventListener("click", swallow, { capture: true }), 400);
+    };
+    document.addEventListener("touchstart", down, { passive: true });
+    document.addEventListener("touchmove", move, { passive: true });
+    document.addEventListener("touchend", up, { passive: true });
+    document.addEventListener("touchcancel", up, { passive: true });
+    return () => {
+      document.removeEventListener("touchstart", down);
+      document.removeEventListener("touchmove", move);
+      document.removeEventListener("touchend", up);
+      document.removeEventListener("touchcancel", up);
+    };
+  }, [isMobileViewport, mainViewMode]);
 
   // The first time a phone shows a document with side documents, the next one peeks in from the edge once.
   useEffect(() => {
@@ -9596,6 +9660,9 @@ function WorkspaceAppContent({
             }}
           /> : null}
 
+          {vault.ready && isMobileViewport && mainViewMode === "chat" ? <PhoneSwipeTips
+            active={!showSpaceStart && scrollingDocuments.length > 0 && onboarding.tour !== "active" && onboarding.tour !== "paused" && !mobileHeaderOpen}
+            hasSideDocs={phonePage.count > 1} /> : null}
           {vault.ready && onboarding.tour === "active" ? <GuidedTour steps={tourSteps} step={onboarding.step}
             onStep={(step) => updateOnboarding({ step })}
             onPause={() => updateOnboarding({ tour: "paused" })}

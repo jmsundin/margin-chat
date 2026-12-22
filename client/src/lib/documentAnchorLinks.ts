@@ -3,6 +3,13 @@ import { getConversationAnnotationPreview, summarizeAnnotationText } from "./ann
 import { getDocumentLinkTarget } from "./documentLinks";
 import { getEditableDocumentText } from "./editableDocument";
 
+/** What a branch says, for lists of notes: a margin note written as a document has no messages, so its own text stands in. */
+function annotationPreview(conversation: Conversation): MessageAnchorLink["preview"] {
+  const preview = getConversationAnnotationPreview(conversation);
+  if (preview.content || preview.prompt || !conversation.document) return preview;
+  return { kind: "note", content: summarizeAnnotationText(getEditableDocumentText(conversation)) };
+}
+
 /** The highlighted passages of a document: branches anchored in it and its links to other documents, by source message. */
 export function getAnchorsByMessageId(
   conversations: Record<string, Conversation>,
@@ -25,7 +32,7 @@ export function getAnchorsByMessageId(
       branchConversationId: conversation.id,
       title: conversation.title,
       anchor: conversation.branchAnchor,
-      preview: getConversationAnnotationPreview(conversation),
+      preview: annotationPreview(conversation),
     });
 
     links[messageId] = bucket;

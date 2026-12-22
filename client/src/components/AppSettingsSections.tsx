@@ -6,6 +6,7 @@ import { saveRediscoverLevel, type RediscoverLevel } from "../lib/rediscover";
 import { useRediscoverLevel } from "./RediscoverCard";
 import { DEFAULT_NOTEBOOK_PREFS, readNotebookPrefs, saveNotebookPrefs, subscribeNotebookPrefs } from "../lib/notebookPrefs";
 import { JEV_DISCLOSURE, type JevStatus } from "../lib/jevAssistance";
+import { resetSwipeTips } from "./PhoneSwipeTips";
 import { VAULT_SEARCH_DISCLOSURE, type VaultPassageIndex } from "../lib/useVaultPassageIndex";
 
 function vaultIndexSummary(index: VaultPassageIndex) {
@@ -123,6 +124,14 @@ export function AppearanceSettings({ onSetTheme, theme }: {
         </div>
         <OptionGroup label="On a phone, notes open from" onChange={(phoneNotesFrom) => saveNotebookPrefs({ phoneNotesFrom })}
           options={[["bottom", "Bottom"], ["side", "Side"]]} value={notebook.phoneNotesFrom} />
+      </div>
+
+      <div className="app-settings-section">
+        <div className="app-settings-copy">
+          <span className="app-settings-label">Phone swipe tips</span>
+          <p className="app-settings-description">On a phone, swipe the title to go between side docs, and swipe the page to bring in its margin notes. The tips that teach this show the first times only.</p>
+        </div>
+        <button type="button" className="app-settings-option" onClick={resetSwipeTips}>Show tips again</button>
       </div>
 
     </div>
