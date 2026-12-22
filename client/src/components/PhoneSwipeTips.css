@@ -4,7 +4,7 @@
   box-shadow: 0 6px 18px rgb(0 0 0 / .2); transform: translateX(-50%); animation: phone-swipe-tip-in .25s ease-out both; pointer-events: auto; }
 .phone-swipe-tip.is-page { bottom: calc(env(safe-area-inset-bottom, 0px) + 96px); }
 .phone-swipe-tip-arrow { display: inline-block; animation: phone-swipe-tip-nudge 1.4s ease-in-out .3s 3; }
-.phone-swipe-tip button { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 14px; background: rgb(255 255 255 / .18);
+.phone-swipe-tip button { display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 18px; background: rgb(255 255 255 / .18);
   color: inherit; font: inherit; font-size: 1rem; line-height: 1; cursor: pointer; }
 @keyframes phone-swipe-tip-in { from { opacity: 0; transform: translate(-50%, 6px); } to { opacity: 1; transform: translateX(-50%); } }
 @keyframes phone-swipe-tip-nudge { 0%, 100% { transform: none; } 50% { transform: translateX(-6px); } }

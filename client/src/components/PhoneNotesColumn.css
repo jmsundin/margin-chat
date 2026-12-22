@@ -30,6 +30,9 @@
 /* A note opened in the pane is as wide as the pane, whatever width notes keep in a computer's margin. */
 .phone-note-body .margin-document-frame, .phone-note-body .margin-document-frame > .document-panel { width: 100% !important; min-width: 0; }
 .phone-note-body .margin-document-frame .document-body { --document-right-padding: 10px; }
-.phone-note-body .margin-document-resize { display: none; }
+/* As specific as MarginDocumentFrame.css's own rule, which loads later: the pane sets the width, so no resize grip. */
+.phone-note-body .margin-document-frame > .margin-document-resize { display: none; }
 /* The PDF's floating page and zoom bar doesn't fit the narrowed page; it comes back with the full page. */
 .document-panel.has-phone-notes-pane .vault-pdf-float { visibility: hidden; }
+/* A note's own buttons in the pane are touch-sized. */
+.phone-note-body .note-open-beside-button { min-width: 36px; min-height: 36px; }
