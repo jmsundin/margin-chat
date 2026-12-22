@@ -41,28 +41,61 @@ export async function openPdf(blob: Blob): Promise<OpenedPdf> {
 const textCache = new Map<string, Promise<string[]>>();
 const TEXT_CACHE_LIMIT = 8;
 
-/** Each page's text, as the viewer's text layer shows it. Kept for the last few files read. */
-export function readPdfPages(key: string, blob: Blob): Promise<string[]> {
-  const cacheKey = `${key}\0${blob.size}`;
+/** PDFs a viewer has open right now, by vault path. */
+const openDocuments = new Map<string, PDFDocumentProxy>();
+
+/**
+ * The viewer lends its open PDF, so its text is read from that one instead of loading the whole file a second
+ * time. A large book opened twice is more than a phone's browser will hold: the page is closed and reloaded.
+ * Returns what to call when the viewer lets the PDF go.
+ */
+export function shareOpenPdf(key: string, pdf: PDFDocumentProxy): () => void {
+  openDocuments.set(key, pdf);
+  return () => { if (openDocuments.get(key) === pdf) openDocuments.delete(key); };
+}
+
+async function pageTexts(pdf: PDFDocumentProxy): Promise<string[]> {
+  const texts: string[] = [];
+  for (let number = 1; number <= pdf.numPages; number += 1) {
+    const page = await pdf.getPage(number);
+    texts.push(pdfPageText((await page.getTextContent()).items as Array<{ str?: string; hasEOL?: boolean }>));
+    // The viewer cleans up the pages it draws itself; a page being drawn refuses, and is left to it.
+    try { page.cleanup(); } catch { /* still drawing */ }
+  }
+  return texts;
+}
+
+function cached(cacheKey: string, read: () => Promise<string[]>): Promise<string[]> {
   let pages = textCache.get(cacheKey);
   if (!pages) {
-    pages = (async () => {
-      const { pdf, close } = await openPdf(blob);
-      try {
-        const texts: string[] = [];
-        for (let number = 1; number <= pdf.numPages; number += 1) {
-          const page = await pdf.getPage(number);
-          texts.push(pdfPageText((await page.getTextContent()).items as Array<{ str?: string; hasEOL?: boolean }>));
-          page.cleanup();
-        }
-        return texts;
-      } finally {
-        close();
-      }
-    })();
+    pages = read();
     pages.catch(() => textCache.delete(cacheKey));
     textCache.set(cacheKey, pages);
     while (textCache.size > TEXT_CACHE_LIMIT) textCache.delete(textCache.keys().next().value!);
   }
   return pages;
+}
+
+/**
+ * Each page's text of a PDF that is open in a viewer, read from the viewer's own copy; null when it isn't open.
+ * Nothing is loaded from the vault for it.
+ */
+export function readOpenPdfPages(key: string): Promise<string[]> | null {
+  const pdf = openDocuments.get(key);
+  if (!pdf) return null;
+  return cached(`${key}\0open:${pdf.fingerprints[0] ?? ""}:${pdf.numPages}`, () => pageTexts(pdf));
+}
+
+/** Each page's text, as the viewer's text layer shows it. Kept for the last few files read. */
+export function readPdfPages(key: string, blob: Blob): Promise<string[]> {
+  const read = () => cached(`${key}\0${blob.size}`, async () => {
+    const { pdf, close } = await openPdf(blob);
+    try {
+      return await pageTexts(pdf);
+    } finally {
+      close();
+    }
+  });
+  // The viewer may close its copy part-way through; the file itself is read then.
+  return readOpenPdfPages(key)?.catch(read) ?? read();
 }

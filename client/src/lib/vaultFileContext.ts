@@ -2,7 +2,7 @@ import { isHiddenFromAI } from "@margin-chat/workspace-contracts";
 import type { Conversation, VaultFileReference } from "../types";
 import type { VaultMedia } from "./vaultMedia";
 import { getConversationPath } from "./tree";
-import { isTextVaultFile, pdfPageFromSourceId, pdfTextForAI, vaultFileTitle } from "./vaultFileDocuments";
+import { isTextVaultFile, pdfPageFromSourceId, pdfTextForAIWithin, vaultFileTitle } from "./vaultFileDocuments";
 import { notebookCellFromSourceId, type NotebookSelection } from "./codeRunner/notebookContext";
 
 /** What the server receives about the PDF, image, HTML page or other file a conversation is about. */
@@ -90,14 +90,22 @@ async function sendableImage(blob: Blob): Promise<VaultFileContext["image"] | nu
 export async function loadVaultFileContext(media: VaultMedia | null, found: { file: VaultFileReference; page?: number; notebookSelection?: NotebookSelection }): Promise<VaultFileContext> {
   const { file, page } = found;
   const base = { name: vaultFileTitle(file.path), kind: file.kind, ...(page ? { page } : {}) };
+  if (file.kind === "pdf") {
+    // A PDF that is open on screen is read from the viewer's copy. Loading the file again for its text held a
+    // large book in memory twice over, which closed the page on phones before the question was sent.
+    try {
+      const { readOpenPdfPages } = await import("./pdfDocuments");
+      const pages = await readOpenPdfPages(file.path);
+      if (pages) return { ...base, text: pdfTextForAIWithin(pages, MAX_TEXT, page) };
+    } catch { /* the viewer closed it; read the file below */ }
+  }
   let blob: Blob | null = null;
   try { blob = (await media?.read(file.path))?.blob ?? null; } catch { blob = null; }
   if (!blob) return { ...base, note: "The file isn't available on this device, so only its name was sent." };
   try {
     if (file.kind === "pdf") {
       const { readPdfPages } = await import("./pdfDocuments");
-      const text = pdfTextForAI(await readPdfPages(file.path, blob));
-      return { ...base, text: text.slice(0, MAX_TEXT) };
+      return { ...base, text: pdfTextForAIWithin(await readPdfPages(file.path, blob), MAX_TEXT, page) };
     }
     if (file.kind === "html") {
       const { htmlTextForAI } = await import("./htmlDocuments");
