@@ -3,6 +3,7 @@ import type { Conversation, VaultFileReference } from "../types";
 import type { VaultMedia } from "./vaultMedia";
 import { getConversationPath } from "./tree";
 import { isTextVaultFile, pdfPageFromSourceId, pdfTextForAI, vaultFileTitle } from "./vaultFileDocuments";
+import { notebookCellFromSourceId, type NotebookSelection } from "./codeRunner/notebookContext";
 
 /** What the server receives about the PDF, image, HTML page or other file a conversation is about. */
 export interface VaultFileContext {
@@ -33,8 +34,12 @@ export function nearestVaultFile(conversations: Record<string, Conversation>, co
     if (isHiddenFromAI(path[index])) return null;
     // A passage selected on a PDF page, by this conversation or the branch between.
     const anchored = path.slice(index + 1).find((item) => item.branchAnchor?.sourceConversationId === path[index].id);
-    const page = pdfPageFromSourceId(anchored?.branchAnchor?.sourceMessageId);
-    return { file, ...(page ? { page } : {}) };
+    const anchor = anchored?.branchAnchor;
+    const page = pdfPageFromSourceId(anchor?.sourceMessageId);
+    // Code selected in a notebook cell: the notebook is sent with the selection marked where it sits.
+    const cell = notebookCellFromSourceId(anchor?.sourceMessageId);
+    const notebookSelection: NotebookSelection | null = anchor && cell !== null ? { cell, from: anchor.startOffset, to: anchor.endOffset, quote: anchor.quote } : null;
+    return { file, ...(page ? { page } : {}), ...(notebookSelection ? { notebookSelection } : {}) };
   }
   return null;
 }
@@ -82,7 +87,7 @@ async function sendableImage(blob: Blob): Promise<VaultFileContext["image"] | nu
 }
 
 /** Reads the file for an AI request. Never throws: what could not be read is described instead. */
-export async function loadVaultFileContext(media: VaultMedia | null, found: { file: VaultFileReference; page?: number }): Promise<VaultFileContext> {
+export async function loadVaultFileContext(media: VaultMedia | null, found: { file: VaultFileReference; page?: number; notebookSelection?: NotebookSelection }): Promise<VaultFileContext> {
   const { file, page } = found;
   const base = { name: vaultFileTitle(file.path), kind: file.kind, ...(page ? { page } : {}) };
   let blob: Blob | null = null;
@@ -97,6 +102,16 @@ export async function loadVaultFileContext(media: VaultMedia | null, found: { fi
     if (file.kind === "html") {
       const { htmlTextForAI } = await import("./htmlDocuments");
       return { ...base, text: htmlTextForAI(await blob.text()).slice(0, MAX_TEXT) };
+    }
+    if (file.kind === "file" && /\.ipynb$/iu.test(file.path)) {
+      // A notebook is read as its cells and outputs, not its JSON; a file that isn't one is sent as it is.
+      const text = await blob.text();
+      try {
+        const [{ parseNotebook }, { notebookTextForAI }] = await Promise.all([import("./codeRunner/notebook"), import("./codeRunner/notebookContext")]);
+        return { ...base, text: notebookTextForAI(parseNotebook(text), found.notebookSelection).slice(0, MAX_TEXT) };
+      } catch {
+        return { ...base, text: text.slice(0, MAX_TEXT) };
+      }
     }
     if (file.kind === "file") {
       return isTextVaultFile(file.path, blob.type || undefined)

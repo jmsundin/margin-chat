@@ -9,6 +9,8 @@ import { newNotebookCell, NotebookFormatError, parseNotebook, serializeNotebook,
 import { renderMarkdownToHtml } from "../lib/markdown";
 import { useVaultMedia } from "../lib/vaultMedia";
 import { vaultFileTitle } from "../lib/vaultFileDocuments";
+import { notebookCellSourceId } from "../lib/codeRunner/notebookContext";
+import type { SelectionDraft } from "../types";
 import "./NotebookView.css";
 
 /**
@@ -34,7 +36,11 @@ function useAppDark() {
   return dark;
 }
 
-export default function NotebookView({ path, blob, conversationId }: { path: string; blob: Blob; conversationId: string }) {
+export default function NotebookView({ path, blob, conversationId, onSelection, onClearSelection }: { path: string; blob: Blob; conversationId: string;
+  /** Code selected in a cell, for the app's selection menu: Explain and Ask AI read the cells above it too. */
+  onSelection?: (selection: SelectionDraft) => void;
+  onClearSelection?: () => void;
+}) {
   const media = useVaultMedia();
   const dark = useAppDark();
   const name = vaultFileTitle(path);
@@ -280,6 +286,11 @@ export default function NotebookView({ path, blob, conversationId }: { path: str
           offset: codeIndex,
           documentId: conversationId,
           runner,
+          select: onSelection ? (_index, selection) => {
+            if (!selection) { onClearSelection?.(); return; }
+            onSelection({ conversationId, messageId: notebookCellSourceId(at), quote: selection.quote, startOffset: selection.from, endOffset: selection.to,
+              prompt: "", rect: selection.rect, sourceKind: "message", code: { language: language ?? notebook.languageName ?? "code" } });
+          } : undefined,
           save: (_index, previous, next) => {
             const now = notebookRef.current?.cells.find((item) => item.key === cell.key);
             if (!now || now.source.replace(/\n+$/u, "") !== previous.replace(/\n+$/u, "")) return false;

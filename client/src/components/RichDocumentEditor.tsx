@@ -60,6 +60,8 @@ export interface RichDocumentSelection {
    * join the lines before anything points at the passage.
    */
   joinBlockIds?: string[];
+  /** The passage is code selected in a code cell. */
+  code?: { language: string };
 }
 export interface RichDocumentInvocation {
   blockId: string;

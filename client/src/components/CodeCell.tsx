@@ -156,6 +156,23 @@ export default function CodeCell({ language, source, index, dark, label, plain =
             { key: "Enter", run: newlineKeepingIndent },
             ...closeBracketsKeymap, ...defaultKeymap, ...historyKeymap, indentWithTab,
           ]),
+          // Selected code goes to the app's selection menu (Explain, Ask AI), which reads the code above it too.
+          EditorView.updateListener.of((update) => {
+            if (!update.selectionSet && !update.focusChanged) return;
+            const select = latest.current.scope?.select;
+            if (!select) return;
+            const { from, to } = update.state.selection.main;
+            if (from === to) { if (update.view.hasFocus) select(latest.current.index, null); return; }
+            if (!update.view.hasFocus) return;
+            const start = update.view.coordsAtPos(from), end = update.view.coordsAtPos(to);
+            const box = update.view.contentDOM.getBoundingClientRect();
+            const top = Math.min(start?.top ?? box.top, end?.top ?? box.top);
+            const bottom = Math.max(start?.bottom ?? box.bottom, end?.bottom ?? box.bottom);
+            const oneLine = start && end && Math.abs(start.top - end.top) < 2;
+            const left = oneLine ? Math.min(start.left, end.left) : box.left;
+            const right = oneLine ? Math.max(start.right, end.right) : box.right;
+            select(latest.current.index, { from, to, quote: update.state.sliceDoc(from, to), rect: { left, top, width: Math.max(1, right - left), height: Math.max(1, bottom - top) } });
+          }),
           EditorView.updateListener.of((update) => {
             if (!update.docChanged) return;
             const next = update.state.doc.toString();
@@ -292,6 +309,8 @@ export default function CodeCell({ language, source, index, dark, label, plain =
 
   const empty = !output.length && !result && !running;
   return <div className={`code-cell is-${language}${dark ? " is-dark" : ""}`} data-code-cell={language}
+    // The cell hands its selected code to the app itself (offsets in the code), so the page's own selection reading leaves it alone.
+    data-reports-selection={scope?.select ? "" : undefined}
     onMouseDown={(event) => event.stopPropagation()} onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
     <div className="code-cell-head">
       <span className="code-cell-language" id={labelId}>{label ?? CODE_LANGUAGE_LABELS[language]}</span>

@@ -38,6 +38,8 @@ type MobileSelectionActionsProps = {
   quote?: string;
   onClose: () => void;
   disabled?: boolean;
+  /** Selected code: Explain is in the row (Link moves to More), since explaining is what code is selected for. */
+  explainInRow?: boolean;
 };
 
 /**
@@ -45,7 +47,7 @@ type MobileSelectionActionsProps = {
  * everyday actions first, Ask AI near the end, and More for the rest. More also holds the
  * system's Cut / Paste / Select all, which the workspace hides on phones.
  */
-export function MobileSelectionActions({ rect, formRef, onExplain, onRewrite, onAsk, onQuestion, onVisualize, onQuiz, onSideDocument, onMarginNote, onLink, onFindRelated, onHighlight, highlighted = false, marginNoteLabel = "Margin note", quote, onClose, disabled = false }: MobileSelectionActionsProps) {
+export function MobileSelectionActions({ rect, formRef, onExplain, onRewrite, onAsk, onQuestion, onVisualize, onQuiz, onSideDocument, onMarginNote, onLink, onFindRelated, onHighlight, highlighted = false, marginNoteLabel = "Margin note", quote, onClose, disabled = false, explainInRow = false }: MobileSelectionActionsProps) {
   const viewport = useVisualViewport(true);
   const [selectionRect, setSelectionRect] = useState(rect);
   const [height, setHeight] = useState(64);
@@ -147,7 +149,8 @@ export function MobileSelectionActions({ rect, formRef, onExplain, onRewrite, on
       {/* In text that can be written in, Paste sits beside Copy, as in the phone's own menu. */}
       {editable ? item("paste", "Paste", () => { void pasteIntoSelection().then((done) => setPasteBlocked(!done)); }) : null}
       {item("note", "Note", onMarginNote, { ariaLabel: marginNoteLabel === "Margin note" ? "Add a margin note" : "Create a side note" })}
-      {item("link", "Link", onLink, { ariaLabel: "Link selected text to an existing document or block" })}
+      {explainInRow ? item("explain", "Explain", onExplain, { ariaLabel: "Explain this code, using the code above it", ai: true, disabled })
+        : item("link", "Link", onLink, { ariaLabel: "Link selected text to an existing document or block" })}
       {item("ai", "Ask AI", onAsk, { ariaLabel: "Ask AI about this passage", ai: true, disabled })}
       <button type="button" aria-label="More selection actions" aria-expanded={moreOpen} onClick={() => setMoreOpen((open) => !open)}>
         <SelectionIcon name="more" /><span>More</span>
@@ -162,7 +165,8 @@ export function MobileSelectionActions({ rect, formRef, onExplain, onRewrite, on
       {onQuestion ? item("question", "Question this", onQuestion, { ai: true, disabled }) : null}
       {onVisualize ? item("visualize", "Visualize", onVisualize, { ai: true, disabled }) : null}
       {onQuiz ? item("cards", "Quiz", onQuiz, { ai: true, disabled }) : null}
-      {item("explain", "Explain", onExplain, { ai: true, disabled })}
+      {explainInRow ? item("link", "Link", onLink, { ariaLabel: "Link selected text to an existing document or block" })
+        : item("explain", "Explain", onExplain, { ai: true, disabled })}
       {onRewrite ? item("rewrite", "Rewrite", onRewrite, { ai: true, disabled }) : null}
       <button type="button" aria-label="Dismiss selection actions" onClick={onClose}>
         <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true"><path d="m5 5 8 8M13 5l-8 8" /></svg><span>Close</span>
