@@ -210,6 +210,11 @@
       "id": "0042_published_documents",
       "file": "0042_published_documents.sql",
       "transaction": true
+    },
+    {
+      "id": "0043_app_checks_model_ids",
+      "file": "0043_app_checks_model_ids.sql",
+      "transaction": true
     }
   ]
 }

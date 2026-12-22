@@ -12,14 +12,15 @@ import {
 } from "../server/lib/backendModels.mjs";
 
 const EXPECTED_MODELS = {
-  "anthropic-api": ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-2"],
+  "anthropic-api": ["claude-opus-5-6", "claude-sonnet-5-6", "claude-haiku-5-5", "claude-fable-5-2"],
   "gemini-api": [
-    "gemini-3.8-flash",
-    "gemini-3.1-pro-preview",
+    "gemini-helium",
+    "gemini-4-neon",
+    "gemini-4-carbon",
     "gemini-3.5-flash-lite",
   ],
   "huggingface-api": [
-    "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+    "deepseek-ai/DeepSeek-V4.1-Flash-1214",
     "deepseek-ai/DeepSeek-V4-Pro-0813",
     "Qwen/Qwen4-35B-A3B",
     "zai-org/GLM-5.3",
@@ -28,8 +29,8 @@ const EXPECTED_MODELS = {
     "Qwen/Qwen3.8-2.4T-A95B",
     "MiniMaxAI/MiniMax-M3.1-Flash",
   ],
-  "openai-api": ["gpt-6.3-astra", "gpt-6.2-sol", "gpt-6-luna"],
-  "openai-agent": ["gpt-6.3-astra", "gpt-6.2-sol", "gpt-6-luna"],
+  "openai-api": ["gpt-6.3-astra", "gpt-6.2-sol", "gpt-6.1-terra", "gpt-6-luna"],
+  "openai-agent": ["gpt-6.3-astra", "gpt-6.2-sol", "gpt-6.1-terra", "gpt-6-luna"],
   "xai-api": ["grok-4.7", "grok-4.3"],
 } as const;
 
@@ -59,7 +60,7 @@ describe("provider model catalog", () => {
       XAI_MODEL: "grok-4.20-beta-latest-non-reasoning",
     });
 
-    expect(config.geminiModel).toBe("gemini-3.8-flash");
+    expect(config.geminiModel).toBe("gemini-helium");
     expect(config.openaiModel).toBe("gpt-6.3-astra");
     expect(config.xaiModel).toBe("grok-4.7");
   });
@@ -75,6 +76,10 @@ describe("provider model catalog", () => {
   test("earlier selections keep their exact IDs and labels without crowding the catalog", () => {
     const previousSelections = [
       ["gemini-api", "gemini-3.5-flash", "Gemini 3.5 Flash"],
+      ["gemini-api", "gemini-3.8-flash", "Gemini 3.8 Flash"],
+      ["anthropic-api", "claude-opus-5-5", "Claude Opus 5.5"],
+      ["anthropic-api", "claude-sonnet-5-5", "Claude Sonnet 5.5"],
+      ["huggingface-api", "deepseek-ai/DeepSeek-V4.1-Flash-1017", "DeepSeek V4.1 Flash (October)"],
       ["gemini-api", "gemini-3.1-flash-lite", "Gemini 3.1 Flash-Lite"],
       ["huggingface-api", "openai/gpt-oss-120b", "gpt-oss-120b"],
       ["huggingface-api", "deepseek-ai/DeepSeek-R1", "DeepSeek R1"],

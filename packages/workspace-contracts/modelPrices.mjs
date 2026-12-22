@@ -10,7 +10,7 @@
 //   Hugging Face https://router.huggingface.co/v1/models (each host sets its own price)
 // Cache writes are the short (5- or 30-minute) cache write. Hugging Face models are served
 // by whichever host the router picks, so they carry the lowest and highest host rates.
-export const MODEL_PRICES_CHECKED_AT = "2026-12-12";
+export const MODEL_PRICES_CHECKED_AT = "2026-12-22";
 
 const $ = (dollars) => Math.round(dollars * 1_000_000);
 /** input, cached input, cache write (or null), output, in dollars per million tokens. */
@@ -25,6 +25,7 @@ const PRICES = {
   // OpenAI: requests over 272K input tokens pay the long-context rates.
   "openai:gpt-6.3-astra": p(8, 0.4, 10, 40, longer(272_000, 16, 0.8, 20, 60)),
   "openai:gpt-6.2-sol": p(2, 0.1, 2.5, 10, longer(272_000, 4, 0.2, 5, 15)),
+  "openai:gpt-6.1-terra": p(1, 0.05, 1.25, 5, longer(272_000, 2, 0.1, 2.5, 7.5)),
   "openai:gpt-6-luna": p(0.1, 0.01, 0.125, 0.5, longer(272_000, 0.2, 0.02, 0.25, 0.75)),
   "openai:gpt-6-astra": p(10, 1, 12.5, 50, longer(272_000, 20, 2, 25, 75)),
   "openai:gpt-6.1-sol": p(2, 0.1, 2.5, 10, longer(272_000, 4, 0.2, 5, 15)),
@@ -34,12 +35,18 @@ const PRICES = {
   "openai:gpt-5.6-luna": p(0.2, 0.02, 0.25, 1.2, longer(272_000, 0.4, 0.04, 0.5, 1.8)),
   "openai:text-embedding-3-small": p(0.02, 0.02, null, 0),
   // Anthropic: the full context window is one price, except Haiku 5.5 over 100K tokens.
+  "anthropic:claude-opus-5-6": p(4, 0.2, 5, 20, { webSearch: $(0.01) }),
+  "anthropic:claude-sonnet-5-6": p(2, 0.1, 2.5, 10, { webSearch: $(0.01) }),
   "anthropic:claude-opus-5-5": p(4, 0.2, 5, 20, { webSearch: $(0.01) }),
   "anthropic:claude-sonnet-5-5": p(2, 0.1, 2.5, 10, { webSearch: $(0.01) }),
   "anthropic:claude-haiku-5-5": p(0.1, 0.01, 0.125, 0.5, { webSearch: $(0.01), ...longer(100_000, 0.5, 0.05, 0.625, 2.5) }),
   "anthropic:claude-fable-5-2": p(8, 0.2, 10, 40, { webSearch: $(0.01) }),
   "anthropic:claude-fable-5-1": p(10, 0.25, 12.5, 50, { webSearch: $(0.01) }),
-  // Google: output includes thinking. Gemini 3.8 Flash doubles on 2027-01-01.
+  // Google: output includes thinking. Gemini 3.8 Flash doubles on 2027-01-01 ($1.50 / $0.15 / $7.50).
+  // Gemini 4 cache writes start costing 1.25x input on 2027-01-12.
+  "gemini:gemini-4-carbon": p(4, 0.2, null, 20),
+  "gemini:gemini-4-neon": p(3, 0.15, null, 15),
+  "gemini:gemini-helium": p(1.5, 0.075, null, 7.5),
   "gemini:gemini-3.8-flash": p(0.75, 0.075, null, 3.75),
   "gemini:gemini-3.1-pro-preview": p(2, 0.2, null, 12, longer(200_000, 4, 0.4, null, 18)),
   "gemini:gemini-3.5-flash-lite": p(0.3, 0.03, null, 2.5),
@@ -52,6 +59,7 @@ const PRICES = {
   // Meta: no cache-write fee and no long-context premium.
   "meta:muse-wonder-1.0": p(4, 0.2, 4, 20, { webSearch: $(0.0025) }),
   // Hugging Face: the lowest and highest rate any host charges (from the router's model list).
+  "huggingface:deepseek-ai/DeepSeek-V4.1-Flash-1214": hosts(p(0.034, 0.0001, null, 0.22), p(0.3, 0.0116, null, 1.2)),
   "huggingface:deepseek-ai/DeepSeek-V4.1-Flash-1017": hosts(p(0.026, 0.001, null, 0.1), p(0.3, 0.0105, null, 1.2)),
   "huggingface:deepseek-ai/DeepSeek-V4.1-Flash": hosts(p(0.05, 0.002, null, 0.2), p(0.3, 0.03, null, 1.2)),
   "huggingface:deepseek-ai/DeepSeek-V4-Pro-0813": hosts(p(0.55, 0.04, null, 2), p(1.32, 0.3, null, 4.3)),

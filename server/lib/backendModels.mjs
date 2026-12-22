@@ -1,8 +1,8 @@
 const DEFAULT_MODEL_IDS = {
-  "anthropic-api": "claude-opus-5-5",
+  "anthropic-api": "claude-opus-5-6",
   "backend-services": "smart-routing",
-  "gemini-api": "gemini-3.8-flash",
-  "huggingface-api": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+  "gemini-api": "gemini-helium",
+  "huggingface-api": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
   "meta-api": "muse-wonder-1.0",
   "openai-api": "gpt-6.3-astra",
   "openai-agent": "gpt-6.3-astra",
@@ -13,6 +13,8 @@ const DEFAULT_MODEL_IDS = {
 // only the reviewed catalog for new selections; this is a compatibility superset.
 const MODEL_IDS_BY_SERVICE = {
   "anthropic-api": new Set([
+    "claude-opus-5-6",
+    "claude-sonnet-5-6",
     "claude-opus-5-5",
     "claude-sonnet-5-5",
     "claude-haiku-5-5",
@@ -21,6 +23,9 @@ const MODEL_IDS_BY_SERVICE = {
   ]),
   "backend-services": new Set(["smart-routing"]),
   "gemini-api": new Set([
+    "gemini-helium",
+    "gemini-4-neon",
+    "gemini-4-carbon",
     "gemini-3.8-flash",
     "gemini-3.5-flash-lite",
     "gemini-3.1-pro-preview",
@@ -28,6 +33,7 @@ const MODEL_IDS_BY_SERVICE = {
     "gemini-3.1-flash-lite",
   ]),
   "huggingface-api": new Set([
+    "deepseek-ai/DeepSeek-V4.1-Flash-1214",
     "deepseek-ai/DeepSeek-V4.1-Flash-1017",
     "Qwen/Qwen4-35B-A3B",
     "moonshotai/Kimi-K3.1-Pro",
@@ -48,6 +54,7 @@ const MODEL_IDS_BY_SERVICE = {
   "openai-api": new Set([
     "gpt-6.3-astra",
     "gpt-6.2-sol",
+    "gpt-6.1-terra",
     "gpt-6-astra",
     "gpt-6.1-sol",
     "gpt-6-sol",
@@ -59,6 +66,7 @@ const MODEL_IDS_BY_SERVICE = {
   "openai-agent": new Set([
     "gpt-6.3-astra",
     "gpt-6.2-sol",
+    "gpt-6.1-terra",
     "gpt-6-astra",
     "gpt-6.1-sol",
     "gpt-6-sol",

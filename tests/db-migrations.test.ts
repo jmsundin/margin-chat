@@ -54,14 +54,18 @@ describe("versioned database releases", () => {
     expect((await assertMigrationsReady(client, { migrations })).status).toBe("ready");
   }, 30_000);
 
-  test("current catalog migration accepts GPT-6 Sol/Luna and Grok 4.7 with provider constraints", async () => {
+  test("models added after a migration save without a new migration; Auto stays tied to Automatic", async () => {
     const { client, pg } = database();
     await migrateDatabase(client, { migrations: await loadMigrations() });
-    for (const [service, model] of [["openai-api", "gpt-6-sol"], ["openai-agent", "gpt-6-luna"], ["xai-api", "grok-4.7"]]) {
+    for (const [service, model] of [["openai-api", "gpt-6.3-astra"], ["anthropic-api", "claude-opus-5-6"], ["gemini-api", "gemini-4-neon"],
+      ["huggingface-api", "deepseek-ai/DeepSeek-V4.1-Flash-1214"], ["xai-api", "grok-4.7"], ["openai-agent", "gpt-6-luna"]]) {
       await pg.query("insert into marginchat_app_sessions (id, default_service_id, default_model_id) values ($1,$2,$3)", [model, service, model]);
       await pg.query("insert into marginchat_conversations (id,session_id,title,service_id,model_id,created_at,updated_at) values ($1,$1,'Current',$2,$3,now(),now())", [model,service,model]);
-      await expect(pg.query("update marginchat_conversations set service_id='gemini-api' where id=$1", [model])).rejects.toMatchObject({ code: "23514" });
+      await expect(pg.query("update marginchat_conversations set service_id='backend-services' where id=$1", [model])).rejects.toMatchObject({ code: "23514" });
+      await expect(pg.query("update marginchat_conversations set model_id='' where id=$1", [model])).rejects.toMatchObject({ code: "23514" });
+      await expect(pg.query("update marginchat_app_sessions set default_model_id='smart-routing' where id=$1", [model])).rejects.toMatchObject({ code: "23514" });
     }
+    await expect(pg.query("update marginchat_conversations set service_id='not-a-service' where id='grok-4.7'")).rejects.toMatchObject({ code: "23514" });
   });
 
   test("adopting a legacy database actually runs baseline reconciliation and preserves its account", async () => {

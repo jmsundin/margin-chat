@@ -45,6 +45,12 @@ const OPENAI_MODELS: BackendServiceModel[] = [
     label: "GPT-6.2 Sol",
   },
   {
+    badgeLabel: "VISUAL",
+    description: "Fast, efficient GPT-6 model for visual reasoning and computer use at a low cost.",
+    id: "gpt-6.1-terra",
+    label: "GPT-6.1 Terra",
+  },
+  {
     badgeLabel: "FAST",
     description: "Efficient GPT-6 model for focused tasks and high-volume workloads.",
     id: "gpt-6-luna",
@@ -113,15 +119,15 @@ export const BACKEND_SERVICE_OPTIONS: BackendServiceOption[] = [
         badgeLabel: "FLAGSHIP",
         description: "Anthropic's current Opus for complex reasoning, coding, and long knowledge work.",
         featured: true,
-        id: "claude-opus-5-5",
-        label: "Claude Opus 5.5",
+        id: "claude-opus-5-6",
+        label: "Claude Opus 5.6",
       },
       {
         badgeLabel: "BALANCED",
         description: "Fast, capable Claude for everyday writing, coding, and analysis at a lower cost than Opus.",
         featured: true,
-        id: "claude-sonnet-5-5",
-        label: "Claude Sonnet 5.5",
+        id: "claude-sonnet-5-6",
+        label: "Claude Sonnet 5.6",
       },
       {
         badgeLabel: "FAST",
@@ -147,18 +153,25 @@ export const BACKEND_SERVICE_OPTIONS: BackendServiceOption[] = [
     modeLabel: "Direct",
     models: [
       {
-        badgeLabel: "STABLE",
-        description: "Google's latest stable Flash model for capable, responsive everyday chat and coding.",
+        badgeLabel: "BALANCED",
+        description: "Google's fast, efficient current-generation model for everyday chat, coding, and high-volume work.",
         featured: true,
-        id: "gemini-3.8-flash",
-        label: "Gemini 3.8 Flash",
+        id: "gemini-helium",
+        label: "Gemini Helium",
       },
       {
-        badgeLabel: "PREVIEW",
-        description: "Advanced Pro reasoning for complex tasks. Preview release with potentially changing availability and behavior.",
+        badgeLabel: "FLAGSHIP",
+        description: "Google's Gemini 4 model with frontier intelligence and faster task completion.",
         featured: true,
-        id: "gemini-3.1-pro-preview",
-        label: "Gemini 3.1 Pro Preview",
+        id: "gemini-4-neon",
+        label: "Gemini 4 Neon",
+      },
+      {
+        badgeLabel: "MOST CAPABLE",
+        description: "Google's strongest reasoning model for complex coding, science, and hard problems. Highest Gemini cost.",
+        featured: true,
+        id: "gemini-4-carbon",
+        label: "Gemini 4 Carbon",
       },
       {
         badgeLabel: "FAST",
@@ -193,9 +206,9 @@ export const BACKEND_SERVICE_OPTIONS: BackendServiceOption[] = [
     models: [
       {
         badgeLabel: "MIT",
-        description: "Efficient general chat and reasoning from DeepSeek's latest Flash release (October 2026). MIT-licensed weights.",
+        description: "Efficient general chat and reasoning from DeepSeek's latest Flash release (December 2026). MIT-licensed weights.",
         featured: true,
-        id: "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+        id: "deepseek-ai/DeepSeek-V4.1-Flash-1214",
         label: "DeepSeek V4.1 Flash",
       },
       {
@@ -306,13 +319,18 @@ const LEGACY_MODELS: Partial<Record<BackendServiceId, BackendServiceModel[]>> = 
   "openai-api": LEGACY_OPENAI_MODELS,
   "openai-agent": LEGACY_OPENAI_MODELS,
   "gemini-api": [
+    { id: "gemini-3.8-flash", label: "Gemini 3.8 Flash", description: "Previous-generation Flash, retained for saved chats." },
+    { id: "gemini-3.1-pro-preview", label: "Gemini 3.1 Pro Preview", description: "Previous Pro preview, retained for saved chats." },
     { id: "gemini-3.5-flash", label: "Gemini 3.5 Flash", description: "Previous Flash release, retained for saved chats." },
     { id: "gemini-3.1-flash-lite", label: "Gemini 3.1 Flash-Lite", description: "Previous Flash-Lite release, retained for saved chats." },
   ],
   "anthropic-api": [
+    { id: "claude-opus-5-5", label: "Claude Opus 5.5", description: "Previous Opus release, retained for saved chats." },
+    { id: "claude-sonnet-5-5", label: "Claude Sonnet 5.5", description: "Previous Sonnet release, retained for saved chats." },
     { id: "claude-fable-5-1", label: "Claude Fable 5.1", description: "Previous Fable release, retained for saved chats." },
   ],
   "huggingface-api": [
+    { id: "deepseek-ai/DeepSeek-V4.1-Flash-1017", label: "DeepSeek V4.1 Flash (October)", description: "Earlier DeepSeek V4.1 Flash snapshot, retained for saved chats." },
     { id: "deepseek-ai/DeepSeek-V4.1-Flash", label: "DeepSeek V4.1 Flash (September)", description: "Earlier DeepSeek V4.1 Flash snapshot, retained for saved chats." },
     { id: "Qwen/Qwen3.8-27B", label: "Qwen3.8 27B", description: "Previous compact Qwen selection, retained for saved chats." },
     { id: "moonshotai/Kimi-K3", label: "Kimi K3", description: "Previous Kimi release, retained for saved chats." },
