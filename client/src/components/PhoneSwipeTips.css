@@ -2,7 +2,8 @@
 .phone-swipe-tip { position: fixed; left: 50%; z-index: 58; display: flex; align-items: center; gap: 6px; max-width: calc(100vw - 32px); padding: 4px 4px 4px 12px;
   border-radius: 18px; background: var(--accent); color: var(--bg); font-size: .82rem; font-weight: 600; white-space: nowrap;
   box-shadow: 0 6px 18px rgb(0 0 0 / .2); transform: translateX(-50%); animation: phone-swipe-tip-in .25s ease-out both; pointer-events: auto; }
-.phone-swipe-tip.is-page { bottom: calc(env(safe-area-inset-bottom, 0px) + 96px); }
+/* Above the floating + and keyboard buttons (24px up, two 48px buttons and a gap), so the tip never runs into them. */
+.phone-swipe-tip.is-page { bottom: calc(env(safe-area-inset-bottom, 0px) + 152px); }
 .phone-swipe-tip-arrow { display: inline-block; animation: phone-swipe-tip-nudge 1.4s ease-in-out .3s 3; }
 .phone-swipe-tip button { display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 18px; background: rgb(255 255 255 / .18);
   color: inherit; font: inherit; font-size: 1rem; line-height: 1; cursor: pointer; }
