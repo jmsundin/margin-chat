@@ -1,0 +1,153 @@
+name: Chrome Web Store
+
+# Builds the browser extension from main and submits it to the Chrome Web Store,
+# which reviews it and then updates every installed copy on its own.
+#
+# Setup (once): see "Chrome Web Store" in extension/README.md. Until the
+# CWS_* secrets exist, runs only build the zip and attach it as an artifact
+# (that zip is also what the first, manual dashboard upload uses).
+on:
+  # Every commit on main, once CI has passed on it.
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  # Catch-up: a commit that landed while an earlier version was still in
+  # review is submitted once that review finishes.
+  schedule:
+    - cron: "23 */4 * * *"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Submit even if nothing in the extension changed since the last submission
+        required: false
+        type: boolean
+        default: false
+
+concurrency:
+  group: chrome-web-store
+  cancel-in-progress: false
+
+permissions:
+  # Moves the chrome-web-store-submitted tag to the commit last sent for review.
+  contents: write
+  # Reads CI results instead of re-running the tests.
+  actions: read
+
+env:
+  SUBMITTED_TAG: chrome-web-store-submitted
+
+jobs:
+  publish:
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Pick the commit
+        id: pick
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          RUN_COMMIT: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          main=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          if [ "$EVENT" = workflow_run ] && [ "$RUN_COMMIT" != "$main" ]; then
+            echo "::notice::Skipped: main has moved past $RUN_COMMIT; the newer commit's run sends it."
+            echo "go=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          if [ "$EVENT" != workflow_run ]; then
+            passed=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$main&event=push&status=success&per_page=1" --jq .total_count)
+            if [ "$passed" = 0 ]; then
+              echo "::notice::Skipped: CI has not passed on main's newest commit yet; its CI run sends it."
+              echo "go=false" >> "$GITHUB_OUTPUT"; exit 0
+            fi
+          fi
+          echo "commit=$main" >> "$GITHUB_OUTPUT"
+          echo "go=true" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v6
+        if: steps.pick.outputs.go == 'true'
+        with:
+          ref: ${{ steps.pick.outputs.commit }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Skip when the extension is unchanged
+        id: changed
+        if: steps.pick.outputs.go == 'true'
+        env:
+          FORCE: ${{ inputs.force }}
+          COMMIT: ${{ steps.pick.outputs.commit }}
+        run: |
+          # The extension bundles the web client, so client and shared package
+          # changes ship in it too.
+          if [ "$FORCE" != true ] && git rev-parse -q --verify "refs/tags/$SUBMITTED_TAG" >/dev/null \
+            && git diff --quiet "$SUBMITTED_TAG" "$COMMIT" -- extension client packages package.json bun.lock; then
+            echo "::notice::Skipped: nothing in the extension changed since $(git rev-parse --short "$SUBMITTED_TAG") was submitted."
+            echo "go=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "go=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: oven-sh/setup-bun@v2
+        if: steps.changed.outputs.go == 'true'
+        with:
+          bun-version: 1.3.9
+
+      - name: Install pinned dependencies
+        if: steps.changed.outputs.go == 'true'
+        run: bun --no-env-file install --frozen-lockfile --ignore-scripts
+
+      - name: Build and zip
+        id: build
+        if: steps.changed.outputs.go == 'true'
+        env:
+          COMMIT: ${{ steps.pick.outputs.commit }}
+        run: |
+          base=$(jq -r .version extension/package.json)
+          # A fourth number from this workflow's run counter keeps every upload
+          # higher than the last, as the store requires.
+          export MARGIN_EXTENSION_VERSION="$base.$GITHUB_RUN_NUMBER"
+          export MARGIN_EXTENSION_VERSION_NAME="$base (${COMMIT::7})"
+          bun --no-env-file run build:extension
+          zip_name="margin-chat-extension-$MARGIN_EXTENSION_VERSION.zip"
+          (cd extension/dist && zip -q -r -X "$GITHUB_WORKSPACE/$zip_name" .)
+          echo "zip=$zip_name" >> "$GITHUB_OUTPUT"
+          echo "version=$MARGIN_EXTENSION_VERSION" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v6
+        if: steps.changed.outputs.go == 'true'
+        with:
+          name: chrome-extension-${{ steps.build.outputs.version }}
+          path: ${{ steps.build.outputs.zip }}
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Upload to the Chrome Web Store and submit for review
+        id: store
+        if: steps.changed.outputs.go == 'true'
+        env:
+          CWS_SERVICE_ACCOUNT_JSON: ${{ secrets.CWS_SERVICE_ACCOUNT_JSON }}
+          CWS_PUBLISHER_ID: ${{ secrets.CWS_PUBLISHER_ID }}
+          CWS_EXTENSION_ID: ${{ secrets.CWS_EXTENSION_ID }}
+          # Optional repository variable: STAGED_PUBLISH waits for a Publish
+          # click in the dashboard after approval instead of going live.
+          CWS_PUBLISH_TYPE: ${{ vars.CWS_PUBLISH_TYPE }}
+          ZIP: ${{ steps.build.outputs.zip }}
+        run: |
+          if [ -z "$CWS_SERVICE_ACCOUNT_JSON" ] || [ -z "$CWS_PUBLISHER_ID" ] || [ -z "$CWS_EXTENSION_ID" ]; then
+            echo "::notice::Built $ZIP but did not upload it: the CWS_* secrets are not set yet (see extension/README.md)."
+            echo "result=not-configured" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          bun extension/scripts/chrome-web-store.mjs "$ZIP"
+
+      - name: Mark the commit as submitted
+        if: steps.store.outputs.result == 'submitted'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ steps.pick.outputs.commit }}
+        run: |
+          git tag -f "$SUBMITTED_TAG" "$COMMIT"
+          git push -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "refs/tags/$SUBMITTED_TAG"
