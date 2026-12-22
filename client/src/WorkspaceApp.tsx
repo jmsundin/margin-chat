@@ -92,7 +92,7 @@ import AskScopeSwitch from "./components/AskScopeSwitch";
 import { askScopeToOpen, readAskScope, writeAskScope, type AskScope } from "./lib/askScope";
 import { clampFullScreenMargin, FULL_SCREEN_MARGIN_SETTING, readFullScreenMarginWidth, writeFullScreenMarginWidth } from "./lib/fullScreenMargin";
 import { changedAnswerSources, createVaultAnswerDocument, findSavedAnswer, isVaultAnswer, markCitedPassages, updateVaultAnswerDocument, vaultAnswerMessages, vaultAnswerSettings } from "./lib/vaultAnswer";
-import { answerSideDocContent, splitTryNext, buildNoteChatMessage, buildPlayChatMessage, findNoteChat, SUMMARY_SIDE_DOC_PROMPT, summarySideDocTitle } from "./lib/noteChat";
+import { answerSideDocContent, splitTryNext, buildNoteChatMessage, noteCodeSelection, type NoteCodeSelection, buildPlayChatMessage, findNoteChat, SUMMARY_SIDE_DOC_PROMPT, summarySideDocTitle } from "./lib/noteChat";
 import { momentNoteContent, readHtmlScreen, screenExcerpt } from "./lib/htmlScreens";
 import { decodePlaySources, encodePlaySources, playQuestions, playSourcesPath, setPlayContent } from "./lib/playContent";
 import { QUIZ_RUN_FILE_NAME, QUIZ_RUN_HTML } from "./lib/quizRunGame";
@@ -382,6 +382,10 @@ const CHAT_PANEL_WIDTH_STORAGE_KEY = "margin-chat-panel-width";
 const HIDDEN_FROM_AI_MESSAGE = "This document is hidden from AI, so nothing in it was sent. To ask AI about it, turn off “Hide from AI” in its menu.";
 const BRANCH_PROMPT_PLACEHOLDER = "Ask about the selected text...";
 const EXPLAIN_SELECTION_PROMPT = "Explain the selected text.";
+/** Explain on code selected in a code cell: the code above it (earlier cells, imports, definitions) is read as context. */
+const EXPLAIN_CODE_PROMPT = "Explain what the selected code does, step by step, in plain words. Use the code and text above it (earlier cells, imports, and the variables and functions it relies on) to say where its names and values come from and what it produces. Keep it short.";
+/** What Explain asks in the Ask panel about code selected in a document; the selected code follows it. */
+const EXPLAIN_CODE_QUESTION = "Explain this code step by step, using the code above it.";
 const REWRITE_SELECTION_PROMPT = "Rewrite the selected text for clarity and flow, preserving its meaning and tone. Return only the rewritten passage.";
 const SIMPLIFY_DIAGRAM_PROMPT = "Simplify this diagram without losing a step or decision that matters.";
 const MATCH_DIAGRAM_PROMPT = "Update this diagram so it matches what the rest of the document says.";
@@ -4768,7 +4772,7 @@ function WorkspaceAppContent({
 
     const range = selection.getRangeAt(0);
     // The document editor and the PDF viewer report their own selections.
-    if ((range.startContainer instanceof Element ? range.startContainer : range.startContainer.parentElement)?.closest(".rich-document-editor, .vault-pdf-page")) return;
+    if ((range.startContainer instanceof Element ? range.startContainer : range.startContainer.parentElement)?.closest(".rich-document-editor, .vault-pdf-page, [data-reports-selection]")) return;
     const startBubble = getSelectionSourceElement(range.startContainer);
     const endBubble = getSelectionSourceElement(range.endContainer);
 
@@ -4971,6 +4975,10 @@ function WorkspaceAppContent({
     }
 
     if (draft.sourceBlockId) {
+      // A question about selected code is answered in the Ask panel, never written into the middle of the code;
+      // only a change that replaces the selection (Replace selection) edits the code itself.
+      const intoCode = draft.code && selectionResponseDestination === "inline" && !selectionReplaceText;
+      if (intoCode && (promptOverride ?? draft.prompt).trim() && askAboutSelectedCode(draft, promptOverride ?? draft.prompt)) return;
       handleDocumentSubmit(draft.conversationId, {blockId:draft.sourceBlockId,from:draft.startOffset,to:draft.endOffset,quote:draft.quote,sourceContent:draft.sourceContent,
         prompt:promptOverride ?? draft.prompt,destination:selectionResponseDestination,replaceSelection:selectionReplaceText});
       return;
@@ -5041,10 +5049,18 @@ function WorkspaceAppContent({
   }
 
   function handleExplainSelection() {
-    handleCreateBranch(EXPLAIN_SELECTION_PROMPT);
+    if (selectionDraft?.code && selectionDraft.sourceBlockId) { askAboutSelectedCode(selectionDraft, EXPLAIN_CODE_QUESTION); return; }
+    handleCreateBranch(selectionDraft?.code ? EXPLAIN_CODE_PROMPT : EXPLAIN_SELECTION_PROMPT);
   }
 
-  function handleSelectionQuickAction(prompt: string) {
+  /** Explain from the selection menu: selected code is explained in a note beside it, with the code above it as context. */
+  function handleExplainFromMenu() {
+    if (!selectionDraft) return;
+    if (selectionDraft.code && selectionDraft.sourceBlockId) { askAboutSelectedCode(selectionDraft, EXPLAIN_CODE_QUESTION); return; }
+    handleSelectionQuickAction(selectionDraft.code ? EXPLAIN_CODE_PROMPT : EXPLAIN_SELECTION_PROMPT);
+  }
+
+  function handleSelectionQuickAction(prompt: string, destination: "side" | "margin" = "side") {
     if (!selectionDraft || pendingConversationIds[selectionDraft.conversationId]) return;
     const draft = joinSelectedLines(selectionDraft);
     if (!draft) return;
@@ -5054,7 +5070,7 @@ function WorkspaceAppContent({
       handleDocumentSubmit(draft.conversationId, {
         blockId: draft.sourceBlockId, from: draft.startOffset, to: draft.endOffset,
         quote: draft.quote, sourceContent: draft.sourceContent, prompt,
-        destination: "side", replaceSelection: false,
+        destination, replaceSelection: false,
       });
     } else handleCreateBranch(prompt);
   }
@@ -5075,7 +5091,7 @@ function WorkspaceAppContent({
    * Ask about this note: the question goes into the document's note chat (made on the first
    * question), and the AI answers from the whole current document.
    */
-  function handleAskAboutNote(documentId: string, question: string, play?: { screen: HtmlScreen | null }) {
+  function handleAskAboutNote(documentId: string, question: string, play?: { screen: HtmlScreen | null }, selection?: NoteCodeSelection | null) {
     const current = currentStateRef.current;
     const source = current.conversations[documentId];
     if (!source || !question.trim()) return;
@@ -5099,8 +5115,25 @@ function WorkspaceAppContent({
     const instruction = documentAIInstruction(currentStateRef.current.conversations, source);
     if (play) { startAssistantStream(updated, [...history, buildPlayChatMessage(source, userMessage, { screen: play.screen, instruction, notes: playNotes(source.id) })]); return; }
     // A note beside a game asks with the game's screen at this moment; any other note asks as before, at once.
-    if (!playPageBeside(source.id)) { startAssistantStream(updated, [...history, buildNoteChatMessage(source, userMessage, { instruction })]); return; }
-    void pageBesideNow(source.id).then((beside) => startAssistantStream(updated, [...history, buildNoteChatMessage(source, userMessage, { instruction, beside })]));
+    if (!playPageBeside(source.id)) { startAssistantStream(updated, [...history, buildNoteChatMessage(source, userMessage, { instruction, selection })]); return; }
+    void pageBesideNow(source.id).then((beside) => startAssistantStream(updated, [...history, buildNoteChatMessage(source, userMessage, { instruction, beside, selection })]));
+  }
+
+  /**
+   * Code selected in a document's code cell, asked about in the Ask panel (as Code mode's Explain and Fix are):
+   * the question shows the selected code, and the AI also gets the document above it, where its names come from.
+   */
+  function askAboutSelectedCode(draft: SelectionDraft, question: string) {
+    const conversation = currentStateRef.current.conversations[draft.conversationId];
+    if (!conversation || !draft.sourceBlockId || !draft.code) return false;
+    const selection = noteCodeSelection(getEditableDocument(conversation).blocks,
+      { blockId: draft.sourceBlockId, from: draft.startOffset, to: draft.endOffset, quote: draft.quote, language: draft.code.language });
+    if (!selection) return false;
+    setNoteChatFor(conversation.id);
+    handleAskAboutNote(conversation.id, `${question.trim()}\n\n${draft.quote}`, undefined, selection);
+    setSelectionDraft(null);
+    window.getSelection()?.removeAllRanges();
+    return true;
   }
 
   /** The played page a note belongs to (the page itself, or the nearest one above the note), unless it is hidden from AI. */
@@ -9301,17 +9334,18 @@ function WorkspaceAppContent({
             mobileKeyboard.mobile && !selectionActionsExpanded ? <MobileSelectionActions
               rect={selectionDraft.rect} formRef={toolbarRef} quote={selectionDraft.quote}
               disabled={Boolean(pendingConversationIds[selectionDraft.conversationId])}
-              onExplain={() => handleSelectionQuickAction(EXPLAIN_SELECTION_PROMPT)}
-              onRewrite={selectionIsDiagram ? undefined : () => handleSelectionQuickAction(REWRITE_SELECTION_PROMPT)}
+              onExplain={handleExplainFromMenu}
+              explainInRow={Boolean(selectionDraft.code)}
+              onRewrite={selectionIsDiagram || selectionDraft.code ? undefined : () => handleSelectionQuickAction(REWRITE_SELECTION_PROMPT)}
               onAsk={() => openMobileSelectionPrompt()}
-              onQuestion={selectionDraft.sourceBlockId && !selectionIsDiagram ? handleQuestionSelection : undefined}
-              onVisualize={selectionDraft.sourceBlockId && !selectionIsDiagram ? handleVisualizeSelection : undefined}
+              onQuestion={selectionDraft.sourceBlockId && !selectionIsDiagram && !selectionDraft.code ? handleQuestionSelection : undefined}
+              onVisualize={selectionDraft.sourceBlockId && !selectionIsDiagram && !selectionDraft.code ? handleVisualizeSelection : undefined}
               onQuiz={selectionConversation && canMakeCards(selectionConversation) && !selectionIsDiagram ? () => handleMakeCardsFromSelection("quiz") : undefined}
               onSideDocument={() => handleCreateSelectionSideDocument()}
               onMarginNote={() => handleCreateSelectionNote()}
               onLink={() => { setSelectionLinkError(null); setSelectionIntent("link"); setSelectionActionsExpanded(true); }}
               onFindRelated={() => handleFindRelatedToSelection()}
-              onHighlight={selectionDraft.sourceBlockId && !selectionIsDiagram ? handleToggleSelectionHighlight : undefined}
+              onHighlight={selectionDraft.sourceBlockId && !selectionIsDiagram && !selectionDraft.code ? handleToggleSelectionHighlight : undefined}
               highlighted={selectionHighlighted}
               marginNoteLabel={selectionDraft.sourceKind === "standalone-note" ? "Side note" : "Margin note"}
               onClose={() => { setSelectionDraft(null); window.getSelection()?.removeAllRanges(); }}
@@ -9364,7 +9398,7 @@ function WorkspaceAppContent({
                   <CloseIcon />
                 </button>
               </div> : <>
-              {selectionBlock && !selectionIsDiagram ? <SelectionFormatRow
+              {selectionBlock && !selectionIsDiagram && !selectionDraft.code ? <SelectionFormatRow
                 pressed={(format) => hasSelectionFormat(selectionBlock.content, selectionDraft.startOffset, selectionDraft.endOffset, format as SelectionFormat)}
                 onFormat={(format) => handleFormatSelection(format as SelectionFormat)} /> : null}
               <SelectionToolbarRow
@@ -9377,14 +9411,17 @@ function WorkspaceAppContent({
                     onSelect: () => { setSelectionLinkError(null); setSelectionIntent((intent) => intent === "link" ? "actions" : "link"); } },
                 ]}
                 more={[
-                  ...(selectionDraft.sourceBlockId && !selectionIsDiagram ? [{ icon: "highlight" as const, label: selectionHighlighted ? "Remove highlight" : "Highlight",
+                  ...(selectionDraft.sourceBlockId && !selectionIsDiagram && !selectionDraft.code ? [{ icon: "highlight" as const, label: selectionHighlighted ? "Remove highlight" : "Highlight",
                     onSelect: handleToggleSelectionHighlight }] : []),
                   { icon: "copy", label: "Copy", hint: "⌘C", onSelect: () => { void copySelection(selectionDraft.quote); } },
                   { icon: "find", label: "Find related", onSelect: () => handleFindRelatedToSelection() },
-                  { icon: "explain", label: "Explain", ai: true, disabled: selectionPending, onSelect: () => handleSelectionQuickAction(EXPLAIN_SELECTION_PROMPT) },
-                  ...(selectionIsDiagram ? [] : [{ icon: "rewrite" as const, label: "Rewrite", ai: true, disabled: selectionPending, onSelect: () => handleSelectionQuickAction(REWRITE_SELECTION_PROMPT) }]),
+                  ...(selectionDraft.code ? [] : [{ icon: "explain" as const, label: "Explain", ai: true, disabled: selectionPending, onSelect: handleExplainFromMenu }]),
+                  ...(selectionIsDiagram || selectionDraft.code ? [] : [{ icon: "rewrite" as const, label: "Rewrite", ai: true, disabled: selectionPending, onSelect: () => handleSelectionQuickAction(REWRITE_SELECTION_PROMPT) }]),
                 ]}
-                aiActions={selectionDraft.sourceBlockId && !selectionIsDiagram && selectionConversation && canMakeCards(selectionConversation)
+                // Selected code: Explain stays in view, next to Ask AI.
+                aiActions={selectionDraft.code ? [{ icon: "explain" as const, label: "Explain", ariaLabel: "Explain this code, using the code above it",
+                  hint: "Explains the selected code in a note beside it, reading the code above it too", disabled: selectionPending, onSelect: handleExplainFromMenu }]
+                  : selectionDraft.sourceBlockId && !selectionIsDiagram && selectionConversation && canMakeCards(selectionConversation)
                   ? [{ icon: "cards" as const, label: "Quiz", ariaLabel: "Quiz: the AI writes quiz questions about this passage for you to pick from",
                   hint: "Multiple-choice questions about this passage, for you to pick from", disabled: selectionPending, onSelect: () => handleMakeCardsFromSelection("quiz") }] : []}
                 ask={{ icon: "ai", label: "Ask AI", ariaLabel: selectionIsDiagram ? "Ask AI to change this diagram" : "Ask AI about this passage", pressed: selectionIntent === "branch",
@@ -9430,8 +9467,8 @@ function WorkspaceAppContent({
                     <button type="button" disabled={selectionPending} onClick={() => handleCreateBranch(MATCH_DIAGRAM_PROMPT)}>Match the document</button>
                   </> : <>
                     <button type="button" disabled={selectionPending} onClick={handleExplainSelection}>Explain</button>
-                    <button type="button" disabled={selectionPending} onClick={() => handleCreateBranch(REWRITE_SELECTION_PROMPT)}>Rewrite</button>
-                    {selectionDraft.sourceBlockId ? <>
+                    {selectionDraft.code ? null : <button type="button" disabled={selectionPending} onClick={() => handleCreateBranch(REWRITE_SELECTION_PROMPT)}>Rewrite</button>}
+                    {selectionDraft.sourceBlockId && !selectionDraft.code ? <>
                       <button type="button" disabled={selectionPending} title="The AI asks you one question about this passage, in the margin" onClick={handleQuestionSelection}>Question me</button>
                       <button type="button" disabled={selectionPending} title="A diagram of this passage, in stages, under its paragraph" onClick={handleVisualizeSelection}>Visualize</button>
                     </> : null}

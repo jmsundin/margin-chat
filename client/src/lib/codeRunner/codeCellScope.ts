@@ -35,7 +35,20 @@ export interface CodeCellScope {
    * Runs the cells somewhere other than the browser, such as Jupyter on this computer in the desktop app.
    * Its `count` is the kernel's own [n].
    */
+  /**
+   * Code selected in the `index`-th cell of this piece (offsets in its code), or null when the selection is gone,
+   * so the app's selection menu and Ask AI can take it, with the code above it as context.
+   */
+  select?: (index: number, selection: CodeCellSelection | null) => void;
   runner?: (code: string, options: { onEvent: (event: RunEvent) => void; signal?: AbortSignal }) => Promise<RunResult & { count?: number | null }>;
+}
+
+export interface CodeCellSelection {
+  from: number;
+  to: number;
+  quote: string;
+  /** Where the selection is on screen, for the menu over it. */
+  rect: { left: number; top: number; width: number; height: number };
 }
 
 export const CodeCellScopeContext = createContext<CodeCellScope | null>(null);

@@ -175,7 +175,8 @@ export default function VaultFileViewer(props: VaultFileViewerProps) {
   return props.file.kind === "pdf"
     ? <PdfView {...props} blob={file.blob} />
     : props.file.kind === "html" ? <HtmlView {...props} blob={file.blob} onLoadNewer={newer ? loadNewer : undefined} />
-    : props.file.kind === "file" && NOTEBOOK.test(props.file.path) ? <NotebookView path={props.file.path} blob={file.blob} conversationId={props.conversation.id} />
+    : props.file.kind === "file" && NOTEBOOK.test(props.file.path) ? <NotebookView path={props.file.path} blob={file.blob} conversationId={props.conversation.id}
+      onSelection={props.onSelection} onClearSelection={props.onClearSelection} />
     : props.file.kind === "file" ? <PlainFileView path={props.file.path} blob={file.blob} />
     : <ImageView {...props} blob={file.blob} />;
 }

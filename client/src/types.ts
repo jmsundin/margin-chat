@@ -201,6 +201,11 @@ export interface SelectionDraft {
   joinBlockIds?: string[];
   /** All of the document's text is selected, as Select All leaves it; Ask AI opens on its own to replace it. */
   wholeDocument?: boolean;
+  /**
+   * The passage is code selected in a code cell (in a document or a notebook): Explain reads it as code,
+   * with the code above it as context, and answers beside it rather than inside the code.
+   */
+  code?: { language: string };
 }
 
 export interface ConnectionLine {

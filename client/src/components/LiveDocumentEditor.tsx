@@ -2646,6 +2646,17 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
         setBlockContent(id, content);
         return true;
       },
+      // Code selected in a cell is a passage of its block, so Explain and Ask AI read the whole document around it.
+      select: (index, selection) => {
+        const current = latest.current;
+        if (!current.onSelectionChange) return;
+        if (!selection) { current.onSelectionChange(null); return; }
+        const block = current.blocks.find((item) => item.id === id);
+        const fence = block ? findRunnableFences(block.content).filter((item) => item.start >= partFrom)[index] : undefined;
+        if (!block || !fence || isDraftBlockId(id) || block.content.slice(fence.from + selection.from, fence.from + selection.to) !== selection.quote) return;
+        current.onSelectionChange({ conversationId: current.conversationId, messageId: block.sourceMessageId ?? `document:${id}`, sourceBlockId: id,
+          startOffset: fence.from + selection.from, endOffset: fence.from + selection.to, quote: selection.quote, rect: selection.rect, code: { language: fence.language } });
+      },
     };
   }
 
