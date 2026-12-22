@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { PAGE_NOTES_SWIPE_EVENT } from "./PhoneNotesColumn";
+import { PAGE_NOTES_SWIPE_EVENT } from "./PhoneNotePills";
 import "./PhoneSwipeTips.css";
 
 /** Fired on window when a swipe on the header moves to another document of the row. */
