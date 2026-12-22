@@ -330,3 +330,34 @@ describe("a large file that can't upload", () => {
     expect((await remote.server.status("user")).manifest.files["notes.md"]?.deleted).toBe(false);
   });
 });
+
+describe("files this device already holds", () => {
+  test("a device whose copy was lost but whose folder still has the files downloads only what it doesn't have", async () => {
+    const remote = cloud();
+    const laptop = remote.device();
+    const pdf = { content: Buffer.from("%PDF-1.7 pretend pages").toString("base64"), encoding: "base64" as const, contentType: "application/pdf" };
+    await laptop.edit({ "a.md": markdown("A"), "b.md": markdown("B"), "Book.pdf": pdf }, {});
+    await laptop.sync();
+    await write(laptop, "c.md", "C, written on the laptop");
+    await laptop.sync();
+
+    // The desktop app starts with an empty copy and takes its folder in: every file there matches the cloud.
+    const desktop = remote.device();
+    await desktop.edit({ "a.md": markdown("A"), "b.md": markdown("B"), "Book.pdf": pdf }, {});
+    remote.requests.length = 0; remote.downloaded.length = 0;
+    const synced = await desktop.sync();
+
+    expect(remote.downloaded).toEqual(["c.md"]);
+    expect(remote.requests).not.toContain("commit");
+    expect(synced.files["a.md"].content).toBe("A");
+    expect(synced.files["b.md"].content).toBe("B");
+    expect(synced.files["c.md"].content).toBe("C, written on the laptop");
+    expect(synced.files["Book.pdf"]).toEqual(pdf);
+    expect(pendingVaultChanges(synced)).toEqual([]);
+
+    // Nothing left to fetch on the next sync either.
+    remote.downloaded.length = 0;
+    await desktop.sync();
+    expect(remote.downloaded).toEqual([]);
+  });
+});

@@ -12,6 +12,20 @@ import { remapVaultMergeAnchors } from "./vaultMergeAnchors";
 import { keepEditSnapshots, latestSnapshotTimes } from "./vaultSnapshots";
 import { hasExpiredTrash, moveDeletionsToTrash, purgeExpiredTrash, restoreFromTrash } from "./vaultTrash";
 
+/**
+ * This device's own copy of a cloud file, when its bytes are exactly the cloud revision's (revisions are content
+ * hashes), shaped as a download of that revision would be. Null when the file differs or isn't here.
+ */
+async function heldLocally(snapshot: VaultSnapshot, path: string, entry: VaultEntry): Promise<VaultFile | null> {
+  const local = snapshot.files[path];
+  if (entry.deleted || !local || (local.encoding === "base64") !== (entry.encoding === "base64")) return null;
+  const contentType = entry.contentType ?? defaultVaultContentType(path);
+  let revision: string;
+  try { revision = await vaultFileRevision(vaultFileBytes(local), local.encoding, contentType); } catch { return null; }
+  if (revision !== entry.revision) return null;
+  return { content: local.content, ...(local.encoding ? { encoding: local.encoding } : {}), ...(entry.contentType ? { contentType: entry.contentType } : {}) };
+}
+
 function assignFile(snapshot: VaultSnapshot, path: string, file: VaultFile | null | undefined) {
   if (file) snapshot.files[path] = file;
   else delete snapshot.files[path];
@@ -727,7 +741,15 @@ export class VaultSync {
       }
       const incoming = new Map<string, VaultFile | null>();
       const later = cloudFilesLeftForLater(started, entries);
-      const downloads = entries.filter(([path, entry]) => started.base[path]?.revision !== entry.revision && !isDeferred(started, path) && !later.has(path));
+      const changed = entries.filter(([path, entry]) => started.base[path]?.revision !== entry.revision && !isDeferred(started, path) && !later.has(path));
+      // A file this device already holds byte for byte (in its copy or taken in from its folder) is never
+      // downloaded again: the cloud only tells this device which revision that is.
+      const held = await Promise.all(changed.map(([path, entry]) => heldLocally(started, path, entry)));
+      const downloads = changed.filter((_, index) => {
+        const file = held[index];
+        if (file) incoming.set(changed[index][0], file);
+        return !file;
+      });
       let downloadIndex = 0;
       let downloaded = 0;
       const fetching = downloads.filter(([, entry]) => !entry.deleted).length;
