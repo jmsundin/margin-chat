@@ -101,6 +101,19 @@ bun run release:extension
 
 This builds `extension/dist` and creates `extension/releases/margin-chat-0.4.0.zip` using the system `zip` utility. The archive contains extension runtime assets, including the bundled workspace and local fonts. Uploading it to the Chrome Web Store is a separate publishing step, with listing/privacy disclosures that match the extension's behavior.
 
+## Chrome Web Store
+
+`.github/workflows/chrome-web-store.yml` runs after CI passes on main (and every 4 hours to catch up). When anything the extension bundles changed since the last submission (`extension/`, `client/`, `packages/`, the lockfile), it builds the extension, attaches the zip as a run artifact, uploads it with the Chrome Web Store API v2 and submits it for review. After approval the store updates installed copies on its own, usually within hours. Each upload is versioned `<package version>.<run number>` (for example `0.3.0.57`) with the readable `0.3.0 (abc1234)` as `version_name`. While one version is still in review, runs skip and a later run submits everything that landed meanwhile. The tag `chrome-web-store-submitted` marks the last commit sent.
+
+One-time setup:
+
+1. Register a Chrome Web Store developer account (one-time $5 fee) and verify the contact email.
+2. Upload the zip from a run's artifact (or `bun run release:extension`) as a new item. Fill in the listing, privacy practices (one justification per permission, including optional ones) and choose visibility: **Unlisted** (anyone with the link) or **Private** (named testers or a Google group). Submit it once by hand.
+3. In Google Cloud, enable the **Chrome Web Store API**, create a service account (no roles) and a JSON key for it. Add the service account's email under **Account** in the developer dashboard.
+4. Add repository secrets `CWS_SERVICE_ACCOUNT_JSON` (the whole key file), `CWS_PUBLISHER_ID` (dashboard Account page) and `CWS_EXTENSION_ID` (the item's ID). Optional repository variable `CWS_PUBLISH_TYPE=STAGED_PUBLISH` holds approved versions until you click Publish.
+
+Until the secrets exist, runs only build and attach the zip. Run the workflow by hand with **force** to submit without a change. Deploy compatible website/API changes before an extension that needs them is approved; production releases usually finish long before a store review.
+
 ## Original design preview
 
 ```sh

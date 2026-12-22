@@ -29,6 +29,16 @@ const manifest = JSON.parse(
 manifest.version = JSON.parse(
   await readFile(resolve(root, "package.json"), "utf8"),
 ).version;
+// Store builds append a build number (0.3.0 -> 0.3.0.57): every Chrome Web
+// Store upload needs a higher version, and the package version stays the
+// human-chosen one.
+const storeVersion = process.env.MARGIN_EXTENSION_VERSION?.trim();
+if (storeVersion) {
+  if (!/^\d+(\.\d+){0,3}$/.test(storeVersion) || storeVersion.split(".").some((part) => Number(part) > 65535))
+    throw new Error(`Invalid MARGIN_EXTENSION_VERSION: ${storeVersion}`);
+  manifest.version_name = process.env.MARGIN_EXTENSION_VERSION_NAME?.trim() || manifest.version;
+  manifest.version = storeVersion;
+}
 manifest.icons = {};
 const svg = await readFile(
   resolve(root, "../client/public/favicon.svg"),
