@@ -66,3 +66,37 @@ export function parseCapturePage(input: unknown): CapturePage;
 export function normalizeServerUrl(value: string): string;
 export function escapeMarkdown(value: string): string;
 export function captureToMarkdown(capture: CaptureInput): string;
+
+export declare const SAVED_TABS_API_PATH: "/api/v1/saved-tabs";
+export declare const SAVED_TABS_TITLE: "Saved tabs";
+export declare const SAVED_TABS_ID_PREFIX: "saved-tabs-";
+export declare const SAVED_TABS_LIMITS: Readonly<{ tabs: number; heading: number; group: number }>;
+export interface SavedTab {
+  url: string;
+  title: string;
+  /** The tab group it was in, if any. */
+  group?: string;
+  /** The day it was last looked at, YYYY-MM-DD in the person's own time zone. */
+  lastOpened?: string;
+}
+export interface SavedTabsInput {
+  schemaVersion: 1;
+  heading: string;
+  onlyNew: boolean;
+  tabs: SavedTab[];
+}
+export interface SavedTabEntry {
+  url: string;
+  title: string;
+  done: boolean;
+  lastOpened?: string;
+}
+export interface SavedTabsReceipt { ok: true; documentId: string; added: number; alreadySaved: number }
+export declare function savedTabUrl(value: unknown): string | null;
+export declare function savedTabKey(href: string): string;
+export declare function normalizeSavedTabs(input: unknown): SavedTabsInput;
+export declare function savedTabLine(tab: SavedTab): string;
+export declare function savedTabsSection(input: Pick<SavedTabsInput, "heading" | "tabs">): string;
+export declare function parseSavedTabs(markdown: string): SavedTabEntry[];
+export declare function tickSavedTab(markdown: string, url: string): string;
+export declare function parseSavedTabsReceipt(input: unknown): SavedTabsReceipt;

@@ -3,7 +3,8 @@
   "name": "Margin Chat",
   "description": "Your thinking space above the web: highlight, comment, save sources, and take page context into AI conversations.",
   "minimum_chrome_version": "127",
-  "permissions": ["activeTab", "scripting", "storage", "contextMenus", "sidePanel"],
+  "permissions": ["activeTab", "scripting", "storage", "contextMenus", "sidePanel", "alarms"],
+  "optional_permissions": ["tabs", "history", "tabGroups", "favicon"],
   "optional_host_permissions": [
     "https://*/*",
     "http://localhost/*",

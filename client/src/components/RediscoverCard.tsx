@@ -4,6 +4,7 @@ import {
   applyRediscoverAnswer, dayNumber, readRediscoverLevel, pickRediscoverNote, readRediscoverLog, readRediscoverOn, rediscoverDueToday,
   saveRediscoverLog, saveRediscoverOn, subscribeRediscoverOn, type RediscoverAnswer, type RediscoverPick,
 } from "../lib/rediscover";
+import { TAB_GAPS, pickSavedTab, type SavedTabPick } from "../lib/savedTabs";
 import { interfaceSettingsLoaded, onInterfaceSettingsLoaded } from "../lib/interfaceSettings";
 import { buildRelatedIndex } from "../lib/relatedBeside";
 import { findConnectionPair, type ConnectionPair } from "../lib/connections";
@@ -65,7 +66,7 @@ export function pairDay(today: number) {
  * With Connection questions on, some days it is two older notes that never link but share an idea
  * (lib/connections.ts), and "Ask how they connect" opens both and has the AI ask how.
  */
-export default function RediscoverCard({ ready, state, activeId, onOpen, onConnectPair }: {
+export default function RediscoverCard({ ready, state, activeId, onOpen, onConnectPair, onFinishTab }: {
   /** The vault is read and the workspace can be used. */
   ready: boolean;
   state: Pick<AppState, "conversations">;
@@ -73,11 +74,14 @@ export default function RediscoverCard({ ready, state, activeId, onOpen, onConne
   onOpen: (conversationId: string, blockId?: string) => void;
   /** Opens the first note with the second beside it, and asks the AI how they connect. */
   onConnectPair?: (pair: ConnectionPair) => void;
+  /** Ticks a page off in the Saved tabs document. */
+  onFinishTab?: (conversationId: string, url: string) => void;
 }) {
   const on = useRediscoverOn();
   const connections = useFeature("connections");
   const [pick, setPick] = useState<RediscoverPick | null>(null);
   const [pair, setPair] = useState<ConnectionPair | null>(null);
+  const [tab, setTab] = useState<SavedTabPick | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [settingsLoaded, setSettingsLoaded] = useState(interfaceSettingsLoaded);
   const tried = useRef(false);
@@ -103,13 +107,17 @@ export default function RediscoverCard({ ready, state, activeId, onOpen, onConne
       const log = readRediscoverLog();
       if (!rediscoverDueToday(log, today)) return;
       const { state: current, activeId: active } = latest.current;
+      const page = pickSavedTab(current, log, now);
+      const showPage = () => { saveRediscoverLog({ ...log, shown: today }); setTab(page); };
+      // Still one card a day: a page left in the browser and a note take turns.
+      if (page && !pairDay(today)) { showPage(); return; }
       const next = pickRediscoverNote({ state: current, log, now, skipIds: [active] });
       if (readFeatures().connections && onConnectPairRef.current && (!next || pairDay(today))) {
         const skip = new Set([active, ...Object.values(current.conversations).filter((doc) => isHiddenFromAI(doc)).map((doc) => doc.id)]);
         const found = findConnectionPair({ index: buildRelatedIndex(current, now), state: current, log, now, skip });
         if (found) { saveRediscoverLog({ ...log, shown: today }); setPair(found); return; }
       }
-      if (!next) return;
+      if (!next) { if (page) showPage(); return; }
       saveRediscoverLog({ ...log, shown: today });
       setPick(next);
     };
@@ -128,7 +136,18 @@ export default function RediscoverCard({ ready, state, activeId, onOpen, onConne
     window.setTimeout(() => { setPair(null); setFeedback(null); }, 2600);
   }
 
+  function answerTab(kind: RediscoverAnswer) {
+    if (!tab) return;
+    saveRediscoverLog(applyRediscoverAnswer(readRediscoverLog(), tab.key, kind, dayNumber(Date.now()), TAB_GAPS));
+    if (kind === "stop") onFinishTab?.(tab.conversationId, tab.url);
+    const message = kind === "stop" ? "Ticked off in your Saved tabs." : kind === "notNow" ? "It will come back in a few days." : null;
+    if (!message) { setTab(null); return; }
+    setFeedback(message);
+    window.setTimeout(() => { setTab(null); setFeedback(null); }, 2600);
+  }
+
   function answer(kind: RediscoverAnswer) {
+    if (tab) { answerTab(kind); return; }
     if (pair) { answerPair(kind); return; }
     if (!pick) return;
     saveRediscoverLog(applyRediscoverAnswer(readRediscoverLog(), pick.id, kind, dayNumber(Date.now())));
@@ -143,7 +162,7 @@ export default function RediscoverCard({ ready, state, activeId, onOpen, onConne
   const answerRef = useRef(answer);
   answerRef.current = answer;
   useEffect(() => {
-    if ((!pick && !pair) || feedback) return;
+    if ((!pick && !pair && !tab) || feedback) return;
     let timer = 0;
     const check = () => {
       if (held.current.size) timer = window.setTimeout(check, 10_000);
@@ -151,7 +170,7 @@ export default function RediscoverCard({ ready, state, activeId, onOpen, onConne
     };
     timer = window.setTimeout(check, HIDE_AFTER_MS);
     return () => window.clearTimeout(timer);
-  }, [pick, pair, feedback]);
+  }, [pick, pair, tab, feedback]);
 
   const hold = (reason: string) => { held.current.add(reason); };
   const release = (reason: string) => { held.current.delete(reason); };
@@ -159,7 +178,7 @@ export default function RediscoverCard({ ready, state, activeId, onOpen, onConne
   function turnOff() {
     saveRediscoverOn(false);
     setFeedback("Rediscover is off. Turn it back on in Settings → Editor & look.");
-    window.setTimeout(() => { setPick(null); setFeedback(null); }, 4000);
+    window.setTimeout(() => { setPick(null); setTab(null); setFeedback(null); }, 4000);
   }
 
   function turnOffConnections() {
@@ -199,6 +218,35 @@ export default function RediscoverCard({ ready, state, activeId, onOpen, onConne
           <div className="rediscover-card-footer">
             <button type="button" className="rediscover-card-off" onClick={turnOffConnections}>Turn off connection questions</button>
           </div>
+        )}
+      </aside>
+    );
+  }
+  if (tab && (on || feedback)) {
+    return (
+      <aside className="rediscover-card is-page" aria-labelledby="rediscover-page-title"
+        onPointerEnter={() => hold("hover")} onPointerLeave={() => release("hover")}
+        onFocus={() => hold("focus")} onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) release("focus"); }}>
+        <div className="rediscover-card-head">
+          <span className="rediscover-card-eyebrow">A page to come back to</span>
+          <button type="button" className="rediscover-card-close" aria-label="Close" onClick={() => answer("ignored")}>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg>
+          </button>
+        </div>
+        <a className="rediscover-card-title" id="rediscover-page-title" href={tab.url} target="_blank" rel="noopener noreferrer" onClick={() => answer("open")}>{tab.title}</a>
+        <p className="rediscover-card-why">{tab.host}{tab.lastSeen ? ` · opened ${tab.lastSeen}` : ""}</p>
+        {feedback ? <p className="rediscover-card-feedback" role="status">{feedback}</p> : (
+          <>
+            <div className="rediscover-card-actions">
+              <a className="rediscover-card-action is-primary" href={tab.url} target="_blank" rel="noopener noreferrer" onClick={() => answer("open")}>Open page</a>
+              <button type="button" className="rediscover-card-action" onClick={() => answer("stop")}>Done with it</button>
+              <button type="button" className="rediscover-card-action" onClick={() => answer("notNow")}>Not now</button>
+            </div>
+            <div className="rediscover-card-footer">
+              <button type="button" className="rediscover-card-off" onClick={() => { const { conversationId } = tab; setTab(null); onOpen(conversationId); }}>See all saved tabs</button>
+              <button type="button" className="rediscover-card-off" onClick={turnOff}>Turn off Rediscover</button>
+            </div>
+          </>
         )}
       </aside>
     );

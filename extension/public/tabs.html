@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Tabs and history · Margin Chat</title>
+    <link rel="stylesheet" href="styles.css" />
+    <link rel="stylesheet" href="tabs.css" />
+  </head>
+  <body class="tabs-page">
+    <header>
+      <div class="brand"><img src="icons/icon-48.png" width="28" height="28" alt="" /><h1>Tabs and history</h1></div>
+      <div class="tabs-actions">
+        <button id="open-saved" type="button" hidden>Open Saved tabs</button>
+        <button id="save-all" class="primary" type="button" hidden>Save all tabs</button>
+        <button id="settings" class="text-button" type="button">Settings</button>
+      </div>
+    </header>
+    <div id="notice" role="status" aria-live="polite" hidden><span id="notice-text"></span><span id="notice-actions"></span></div>
+    <main id="ask" hidden>
+      <section class="connection-card">
+        <h1>Remember what you were reading.</h1>
+        <p>Save every open tab to one document in your vault, and see your browsing history grouped by topic.</p>
+        <label class="check"><input id="ask-keep" type="checkbox" checked /><span>Save tabs I haven't opened in 2 days<small>The tab stays open. It's added to your Saved tabs document, and Margin Chat reminds you of it.</small></span></label>
+        <label class="check"><input id="ask-back" type="checkbox" checked /><span>Bring back pages I've forgotten<small>At most one page a day that you read on several days and then left is added to the same document.</small></span></label>
+        <button id="turn-on" class="primary" type="button">Turn on</button>
+        <p class="fine-print">Chrome will ask to let Margin Chat read your tabs and history. History is grouped on this computer and isn't sent anywhere. Only the pages you save, and the two kinds ticked above, go to your vault. Sign-in, payment and private-looking links are never saved by themselves.</p>
+      </section>
+    </main>
+    <main id="view" hidden>
+      <section class="map" aria-labelledby="map-title">
+        <div class="map-head">
+          <div><h2 id="map-title">Your history by topic</h2><p id="map-summary" class="subtle"></p></div>
+          <div class="modes" role="group" aria-label="How far back">
+            <button type="button" data-days="7">Week</button><button type="button" data-days="30">Month</button><button type="button" data-days="90">3 months</button>
+          </div>
+        </div>
+        <div id="topics" class="topics"></div>
+        <p class="subtle map-key">Each dot is a page. Bigger means visited more; faded means you haven't been back lately.</p>
+      </section>
+      <aside class="side">
+        <section id="detail" hidden aria-labelledby="detail-title">
+          <button id="back" class="text-button" type="button">← Come back to</button>
+          <div class="side-head"><h2 id="detail-title" tabindex="-1"></h2><button id="keep-topic" type="button">Save topic</button></div>
+          <ul id="detail-pages" class="pages"></ul>
+        </section>
+        <section id="come-back" aria-labelledby="come-back-title">
+          <h2 id="come-back-title">Come back to</h2>
+          <ul id="come-back-pages" class="pages"></ul>
+          <p id="come-back-empty" class="subtle" hidden>Nothing is waiting. Tabs you leave unopened show up here.</p>
+          <div class="preferences">
+            <label class="check"><input id="keep" type="checkbox" /><span>Save tabs I haven't opened in <select id="days" aria-label="Days before a tab is saved"></select></span></label>
+            <label class="check"><input id="bring-back" type="checkbox" /><span>Bring back pages I've forgotten</span></label>
+          </div>
+        </section>
+      </aside>
+    </main>
+    <script type="module" src="tabs.js"></script>
+  </body>
+</html>

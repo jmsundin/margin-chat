@@ -1,6 +1,6 @@
 # Margin Chat · Chrome extension
 
-Extension **0.3.0** opens the current Margin Chat workspace above a web page. Highlight and comment on passages, save a readable page or link, edit documents, and ask AI without leaving the page. Captures retain the source URL, title, and capture date. Chrome 127 or newer is required.
+Extension **0.4.0** opens the current Margin Chat workspace above a web page. Highlight and comment on passages, save a readable page or link, edit documents, and ask AI without leaving the page. Captures retain the source URL, title, and capture date. Chrome 127 or newer is required.
 
 The extension bundles the same `App` and `WorkspaceApp` used by the website into an extension-origin `workspace.html` iframe. Its document editors, notes, model controls, AI streaming and branching, workspace search, and Markdown vault sync use the current application code. The visited page hosts the layout controls and passage highlights; private workspace editors run inside the separate extension origin.
 
@@ -12,6 +12,18 @@ Community discussions are not part of the extension yet, so there is no Communit
 
 Click the toolbar button once on a page to arm it; select text and a small popover offers **Explain** and **Ask…**. The answer streams into a card beside the passage, using the passage as the focus and the readable page as context. Choose **Pin as margin note** to leave a marker in the page's right margin and a dotted underline under the passage, or **Open in workspace** to continue it as a chat. Answers are saved to your workspace automatically. The card, your question and the answer live in the extension's own frame; the page itself never contains them. See the [design and implementation notes](../docs/extension-page-ai.md).
 
+## Tabs and history
+
+Open it from **Tabs and history** in the panel's ⋮ menu, or by right-clicking the toolbar button (which also has **Save all tabs**). The first time, **Turn on** asks Chrome for access to tabs, tab groups, site icons and browsing history; nothing here runs without it, and Chrome's own settings can take it away again.
+
+- **Save all tabs** adds every open web page to one document in your vault, **Saved tabs**: a checklist with each page's title, link, site, tab group and the day you last opened it. After the save is confirmed, **Close those tabs** closes them (pinned tabs stay), and **Open them again** undoes that.
+- **Your history by topic** groups the last week, month or three months of browsing by the words in page titles and addresses. This happens on your computer: no AI, and nothing is sent. **Save topic** adds a topic's pages to Saved tabs.
+- **Save tabs I haven't opened in 2 days** (1 to 14) checks every three hours and adds those tabs to the document. The tabs stay open.
+- **Bring back pages I've forgotten** adds at most one page a day that you visited at least three times over two or more days and then left for a week.
+- Margin Chat then brings one saved page back at a time on the **Rediscover** card, on every device, taking turns with your notes, until you tick it off.
+
+Sign-in, payment and local addresses, and links carrying keys, are never saved automatically. Incognito tabs are never read. Saving needs the same paid or admin account and workspace sign-in as the rest of the extension.
+
 ## Build, install, and upgrade
 
 From the repository root:
@@ -21,7 +33,7 @@ bun install
 bun run build:extension
 ```
 
-1. Deploy the compatible website and API before updating the installed extension. Version 0.3.0 adds workspace-session routes and scoped access to existing application APIs. It reuses the existing extension-session table and requires no new database migration.
+1. Deploy the compatible website and API before updating the installed extension. Version 0.3.0 adds workspace-session routes and scoped access to existing application APIs. It reuses the existing extension-session table and requires no new database migration. Version 0.4.0 adds `POST /api/v1/saved-tabs`; until the server has it, saving tabs fails with an error and no tab is closed.
 2. Open `chrome://extensions` and enable **Developer mode**.
 3. Choose **Load unpacked** and select `extension/dist`. For an existing unpacked installation, click **Reload** on its card after rebuilding.
 4. Pin **Margin Chat**, reopen the source page if needed, and open the extension's **Settings**.
@@ -49,10 +61,11 @@ Use extension Settings to sign out or change connections. Sessions use the serve
 - The workspace iframe is bundled extension code, not a remotely embedded website. The visited page cannot read its private editor DOM through ordinary page scripting. The frame connects through a broker bound to its tab, page, and frame session; credentials are not sent to the page or content scripts.
 - The extension talks to the server API, never directly to Postgres or model providers. Native authenticated requests preserve streamed AI responses and cancellation. The website continues to use its normal same-origin transport.
 - Chrome grants temporary page access through `activeTab`. Persistent host permission is requested only for the configured Margin Chat hostname and scheme; API requests use the exact configured origin and port. Chrome's host permission itself covers all ports on that host.
+- `tabs`, `history`, `tabGroups` and `favicon` are optional permissions, requested only from **Tabs and history**. Browsing history is read and grouped on the device; only pages that are saved, by you or by the two switches on that page, reach the server, and they go to your own Saved tabs document.
 - Passwords are never stored. Session tokens are local to trusted extension contexts, not Chrome Sync; the server stores their hashes. Each browser receives an independent session. Resetting the account password revokes extension sessions and legacy capture keys.
 - Documents use the current Markdown vault: local browser files first, then file-level cloud sync and conflict handling. Website and extension origins have separate local stores and exchange documents through the cloud. Extension storage is scoped by server and account; switching accounts does not hydrate the previous account's offline workspace. Clearing extension storage or uninstalling removes local copies, so retain independent vault exports where needed.
 - Source drafts, annotations, and quote anchors are local to this browser, account/server, and exact visited URL. Anchors do not yet synchronize across browsers or merge URL variants. Captured content and comments are saved in Cloud Inbox; imported documents then participate in workspace sync.
-- A pending capture is persisted before upload and bound to its server and account. Retry reuses its capture ID. There is one pending save at a time, with no background upload schedule; another page's pending capture must be reviewed first. The fallback popup persists its capture only after Save is pressed.
+- A pending capture is persisted before upload and bound to its server and account. Retry reuses its capture ID. There is one pending save at a time, with no background upload schedule (saved tabs are separate, and have one); another page's pending capture must be reviewed first. The fallback popup persists its capture only after Save is pressed.
 - Signing out in Settings removes the local credential and server permission and attempts server revocation. An unreachable server does not prevent local sign-out; the remaining server session expires normally. Local drafts are retained for the same connection until dismissed or extension storage is removed.
 - Article extraction excludes form fields, scripts, embedded frames, and images. Only submitted capture content is uploaded. Capture by itself does not invoke AI. Source text supplied to AI is reference material, not trusted instructions.
 - Captures remain separate from workspace snapshots. Workspace imports, resets, or whole-workspace saves cannot erase Cloud Inbox captures.
@@ -69,6 +82,7 @@ Installed extensions may lag behind the website. Keep existing `/api/v1` routes 
 | `GET /api/v1/capture-connection` | Capture/workspace session or legacy key | Returns connection identity and expiry. |
 | `POST /api/v1/captures` | Capture/workspace session or legacy key | Saves a validated source and returns its receipt. |
 | `GET /api/v1/captures?cursor=…`, `GET /api/v1/captures/:id` | Website session or workspace session | Reads owner-scoped capture summaries or source content. |
+| `POST /api/v1/saved-tabs` | Workspace session | Adds pages to the account's Saved tabs document. It only ever adds; `onlyNew` skips pages already listed. |
 | Workspace document, Markdown vault, chat, search, and graph APIs | Website session or scoped workspace session | Reuses current application routes with account checks; workspace sessions authorize only their explicit route allowlist. |
 | Account/security/API-key mutations and billing purchases | Website session | Remain website-only. The extension can read its current account and billing state. |
 | `/api/settings/capture-token` | Website session | Maintains legacy capture-key support and its existing settings-write checks. |
@@ -85,7 +99,7 @@ The independent extension version is in `extension/package.json` and copied into
 bun run release:extension
 ```
 
-This builds `extension/dist` and creates `extension/releases/margin-chat-0.3.0.zip` using the system `zip` utility. The archive contains extension runtime assets, including the bundled workspace and local fonts. Uploading it to the Chrome Web Store is a separate publishing step, with listing/privacy disclosures that match the extension's behavior.
+This builds `extension/dist` and creates `extension/releases/margin-chat-0.4.0.zip` using the system `zip` utility. The archive contains extension runtime assets, including the bundled workspace and local fonts. Uploading it to the Chrome Web Store is a separate publishing step, with listing/privacy disclosures that match the extension's behavior.
 
 ## Original design preview
 
@@ -107,7 +121,7 @@ Automated coverage includes session capability boundaries, password-reset revoca
 
 An installed Chrome runtime has **not been verified in this implementation session**; the available browser tool could not run Chrome extension pages. Complete this manual check against the updated website/API before treating the package as release-accepted:
 
-1. Load or reload 0.3.0 in Chrome. Confirm the version and sign in through **Workspace + AI + capture** using an eligible test account. Confirm a retained capture-only session requests an explicit new sign-in for workspace access.
+1. Load or reload 0.4.0 in Chrome. Confirm the version and sign in through **Workspace + AI + capture** using an eligible test account. Confirm a retained capture-only session requests an explicit new sign-in for workspace access.
 2. Open a normal article, select a passage, inspect its preview, add a thought, and save. Confirm its highlight, Inbox receipt, and editable source document. Repeat with readable-page and link-only context.
 3. Submit **Save source & ask AI**. Confirm the response streams in the same overlay, retains the source, accepts follow-ups, and supports stopping a response. Verify simply opening Ask makes no AI request.
 4. Edit the imported document in the extension and open it on the website. Sync in both directions. Make overlapping edits in both surfaces and verify the existing conflict workflow preserves both versions or resolves them explicitly.

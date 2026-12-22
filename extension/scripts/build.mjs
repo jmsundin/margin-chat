@@ -9,7 +9,7 @@ const outdir = resolve(root, "dist");
 const serverUrl = process.env.MARGIN_EXTENSION_SERVER_URL?.trim() ?? "";
 await rm(outdir, { recursive: true, force: true });
 await mkdir(resolve(outdir, "icons"), { recursive: true });
-for (const entry of ["background", "popup", "options", "content", "overlay", "assistant"]) {
+for (const entry of ["background", "popup", "options", "content", "overlay", "assistant", "tabs"]) {
   const result = await Bun.build({
     entrypoints: [resolve(root, `src/${entry}.ts`)],
     outdir,
@@ -20,7 +20,7 @@ for (const entry of ["background", "popup", "options", "content", "overlay", "as
   });
   if (!result.success) throw new Error(result.logs.join("\n"));
 }
-for (const file of ["popup.html", "options.html", "assistant.html", "styles.css"]) {
+for (const file of ["popup.html", "options.html", "assistant.html", "tabs.html", "styles.css", "tabs.css"]) {
   await copyFile(resolve(root, "public", file), resolve(outdir, file));
 }
 const manifest = JSON.parse(

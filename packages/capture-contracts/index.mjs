@@ -233,3 +233,123 @@ export function captureToMarkdown(capture) {
     .filter(Boolean)
     .join("\n\n");
 }
+
+// Saved tabs: the extension keeps pages in one ordinary vault document, "Saved tabs", as a
+// checklist of links. The line format is shared because three places read or write it: the
+// server adds lines, the app brings them back on the Rediscover card, and people edit them.
+export const SAVED_TABS_API_PATH = "/api/v1/saved-tabs";
+export const SAVED_TABS_TITLE = "Saved tabs";
+export const SAVED_TABS_ID_PREFIX = "saved-tabs-";
+export const SAVED_TABS_LIMITS = Object.freeze({ tabs: 500, heading: 200, group: 100 });
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const singleLine = (value) => value.replace(/[\s\u0000-\u001f\u007f]+/gu, " ").trim();
+/** Only what would change how a one-line label reads; full escaping makes titles hard to edit. */
+const escapeLabel = (value) => value.replace(/[\\`*_[\]<>$~|]/gu, "\\$&");
+const unescapeLabel = (value) => value.replace(/\\([\\`*_[\]<>$~|])/gu, "$1");
+const linkTarget = (href) => href.replace(/[()<>\\]/gu, (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`);
+
+/** The page a tab shows, or null for browser pages, files and links that carry a password. */
+export function savedTabUrl(value) {
+  if (typeof value !== "string" || value.length > CAPTURE_LIMITS.url) return null;
+  try {
+    const url = new URL(value);
+    if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) return null;
+    const target = linkTarget(url.href);
+    return target.length > CAPTURE_LIMITS.url ? null : target;
+  } catch {
+    return null;
+  }
+}
+
+/** Two links to the same page: the part after # rarely names a different one, unless it is a route. */
+export function savedTabKey(href) {
+  return /#[!/]/u.test(href) ? href : href.replace(/#.*$/u, "");
+}
+
+function savedDay(value) {
+  if (typeof value !== "string") return null;
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/u.exec(value);
+  if (!match) return null;
+  const date = new Date(`${value}T00:00:00Z`);
+  return Number.isFinite(date.getTime()) && date.toISOString().startsWith(value) ? value : null;
+}
+
+export function normalizeSavedTabs(input) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("Send the tabs to save.");
+  if (input.schemaVersion !== 1) throw new Error("Unsupported version. Update the extension.");
+  if (typeof input.heading !== "string" || !singleLine(input.heading)) throw new Error("A heading is required.");
+  if (!Array.isArray(input.tabs) || !input.tabs.length) throw new Error("There are no tabs to save.");
+  if (input.tabs.length > SAVED_TABS_LIMITS.tabs) throw new Error(`Save at most ${SAVED_TABS_LIMITS.tabs} tabs at a time.`);
+  const seen = new Set();
+  const tabs = [];
+  for (const tab of input.tabs) {
+    const url = savedTabUrl(tab?.url);
+    if (!url) throw new Error("Only web pages can be saved.");
+    if (seen.has(savedTabKey(url))) continue;
+    seen.add(savedTabKey(url));
+    const title = typeof tab.title === "string" ? singleLine(tab.title).slice(0, CAPTURE_LIMITS.title) : "";
+    const group = typeof tab.group === "string" ? singleLine(tab.group).slice(0, SAVED_TABS_LIMITS.group) : "";
+    const lastOpened = savedDay(tab.lastOpened);
+    tabs.push({ url, title: title || new URL(url).hostname, ...(group ? { group } : {}), ...(lastOpened ? { lastOpened } : {}) });
+  }
+  return {
+    schemaVersion: 1,
+    heading: singleLine(input.heading).slice(0, SAVED_TABS_LIMITS.heading),
+    // Pages already in the document are left out, so an automatic save never lists one twice.
+    onlyNew: input.onlyNew === true,
+    tabs,
+  };
+}
+
+/** "- [ ] [Title](https://…) · example.com · last opened Dec 19, 2026 · in Sales" */
+export function savedTabLine(tab) {
+  const [year, month, day] = (tab.lastOpened ?? "").split("-").map(Number);
+  return [
+    `- [ ] [${escapeLabel(tab.title)}](${tab.url})`,
+    escapeLabel(new URL(tab.url).hostname.replace(/^www\./u, "")),
+    ...(tab.lastOpened ? [`last opened ${MONTHS[month - 1]} ${day}, ${year}`] : []),
+    ...(tab.group ? [`in ${escapeLabel(tab.group)}`] : []),
+  ].join(" · ");
+}
+
+export function savedTabsSection({ heading, tabs }) {
+  return `## ${escapeLabel(heading)}\n\n${tabs.map(savedTabLine).join("\n")}`;
+}
+
+const SAVED_LINE = /^\s*[-*+] \[([ xX])\] \[((?:\\.|[^\\\]])*)\]\((https?:\/\/[^\s()]+)\)(.*)$/u;
+
+/** Every page in a Saved tabs document, in order. Lines a person has rewritten some other way are skipped. */
+export function parseSavedTabs(markdown) {
+  const found = [];
+  for (const line of markdown.split(/\r?\n/u)) {
+    const match = SAVED_LINE.exec(line);
+    if (!match) continue;
+    const url = savedTabUrl(match[3]);
+    if (!url) continue;
+    const date = /last opened ([A-Z][a-z]{2}) (\d{1,2}), (\d{4})/u.exec(match[4]);
+    const month = date ? MONTHS.indexOf(date[1]) + 1 : 0;
+    const lastOpened = date && month ? savedDay(`${date[3]}-${String(month).padStart(2, "0")}-${date[2].padStart(2, "0")}`) : null;
+    found.push({ url, title: unescapeLabel(match[2]), done: match[1] !== " ", ...(lastOpened ? { lastOpened } : {}) });
+  }
+  return found;
+}
+
+/** The same Markdown with this page ticked off everywhere it is listed. */
+export function tickSavedTab(markdown, url) {
+  const key = savedTabKey(url);
+  return markdown.split("\n").map((line) => {
+    const match = SAVED_LINE.exec(line.replace(/\r$/u, ""));
+    const target = match && savedTabUrl(match[3]);
+    return target && savedTabKey(target) === key ? line.replace("[ ]", "[x]") : line;
+  }).join("\n");
+}
+
+export function parseSavedTabsReceipt(input) {
+  requireResponse(
+    isRecord(input) && input.ok === true && isText(input.documentId) &&
+      Number.isInteger(input.added) && Number.isInteger(input.alreadySaved),
+    "The server did not confirm the save. Your tabs are still open; try again.",
+  );
+  return input;
+}

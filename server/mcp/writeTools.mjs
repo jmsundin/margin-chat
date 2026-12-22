@@ -118,7 +118,7 @@ export function documentFileName(title) {
 }
 
 /** True when the file still reads as exactly one item with this identity. */
-function readsAs(path, source, id) {
+export function readsAs(path, source, id) {
   try {
     const { manifest, files } = discoverMarkdownWorkspace({ [path]: source });
     return manifest.files.length === 1 && manifest.files[0].id === id && parseMarkdownWorkspace(manifest, files) !== null;

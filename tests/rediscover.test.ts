@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { savedTabLine } from "@margin-chat/capture-contracts";
+import { TAB_GAPS, finishSavedTab, pickSavedTab } from "../client/src/lib/savedTabs";
 import { createEmptyState } from "../client/src/initialState";
 import {
   applyRediscoverAnswer, dayNumber, parseRediscoverLog, pickRediscoverNote, plainText, rediscoverDueToday, serializeRediscoverLog,
@@ -96,5 +98,39 @@ describe("Rediscover picker", () => {
 
   test("excerpts read as plain words", () => {
     expect(plainText("## Heading\n- [x] **Bold** [[Note|alias]] and [link](https://x.y) `code`")).toBe("Heading Bold alias and link code");
+  });
+});
+
+describe("Saved tabs coming back", () => {
+  const line = (url: string, title: string, lastOpened?: string) => savedTabLine({ url, title, ...(lastOpened ? { lastOpened } : {}) });
+  const tabs = (text: string) => doc("saved-tabs-abc", text, { updatedAt: daysAgo(100) });
+  const video = "https://www.acquisition.com/training/scaling";
+
+  test("brings back the most recently left page that isn't fresh or ticked", () => {
+    const state = vault(tabs([
+      "## Monday", line("https://old.test/a", "Old", "2026-10-01"), line(video, "Scaling Roadmap", "2026-11-18"),
+      line("https://fresh.test/a", "Fresh", "2026-11-20"), line("https://done.test/a", "Done", "2026-11-18").replace("[ ]", "[x]"),
+    ].join("\n")));
+    expect(pickSavedTab(state, empty, NOW)).toMatchObject({ url: video, title: "Scaling Roadmap", host: "acquisition.com", lastSeen: "3 days ago" });
+    // Saved a second time and ticked there: done everywhere.
+    const twice = vault(tabs(`${line(video, "Scaling", "2026-11-10")}\n\n${line(video, "Scaling").replace("[ ]", "[x]")}`));
+    expect(pickSavedTab(twice, empty, NOW)).toBeNull();
+    expect(pickSavedTab(vault(doc("Mine", line(video, "Scaling", "2026-11-10"))), empty, NOW)).toBeNull();
+  });
+  test("answers bring pages back within days, and the list itself never comes back as a note", () => {
+    const state = vault(tabs(`${LONG}\n\n${line(video, "Scaling", "2026-11-10")}\n${line("https://b.test/x", "B", "2026-10-10")}`));
+    const first = pickSavedTab(state, empty, NOW)!;
+    const log = applyRediscoverAnswer(empty, first.key, "notNow", TODAY, TAB_GAPS);
+    expect(log.notes[first.key]).toEqual({ due: TODAY + 4, gap: 0 });
+    expect(pickSavedTab(state, log, NOW)?.url).toBe("https://b.test/x");
+    expect(applyRediscoverAnswer(empty, first.key, "open", TODAY, TAB_GAPS).notes[first.key].gap).toBe(7);
+    expect(pickRediscoverNote({ state, log: empty, now: NOW })).toBeNull();
+  });
+  test("done with it ticks the page in the document and leaves the rest alone", () => {
+    const document = tabs(`${line(video, "Scaling", "2026-11-10")}\n${line("https://b.test/x", "B", "2026-10-10")}`);
+    const finished = finishSavedTab(document, video);
+    expect(finished.document!.blocks[0].content).toBe(document.document!.blocks[0].content.replace("[ ]", "[x]"));
+    expect(finishSavedTab(document, "https://elsewhere.test/")).toBe(document);
+    expect(pickSavedTab(vault(finished), empty, NOW)?.url).toBe("https://b.test/x");
   });
 });

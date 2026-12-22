@@ -46,7 +46,7 @@ export function createWorkspaceFrameHost(doc: Document, send: Send, frameUrl: st
     .icon{display:grid;place-items:center;width:28px;height:28px;padding:0;border-color:transparent;background:transparent;font-size:18px;line-height:1;border-radius:8px}.icon:hover,.icon[aria-expanded=true]{background:var(--mc-hover);border-color:transparent}.close{font-size:20px}
     .menu{position:absolute;z-index:1;top:calc(100% - 2px);right:36px;min-width:176px;padding:4px;display:grid;gap:1px;background:var(--mc-raised);border:1px solid var(--mc-line-strong);border-radius:10px;box-shadow:0 10px 30px var(--mc-shadow)}
     .menu button{display:flex;align-items:center;gap:8px;width:100%;text-align:left;border-color:transparent;background:transparent;padding:7px 10px 7px 8px;border-radius:7px}.menu button:hover,.menu button:focus-visible{background:var(--mc-hover);border-color:transparent}
-    .menu [aria-checked]::before{content:"";width:12px;flex:none;text-align:center;font-size:12px}.menu [aria-checked=true]::before{content:"✓"}.menu .peek::before,.menu .side::before{content:"";width:12px;flex:none}
+    .menu [aria-checked]::before{content:"";width:12px;flex:none;text-align:center;font-size:12px}.menu [aria-checked=true]::before{content:"✓"}.menu .peek::before,.menu .side::before,.menu .tabs::before{content:"";width:12px;flex:none}
     .menu hr{margin:3px 4px;border:0;border-top:1px solid var(--mc-line)}
     .panel[data-layout=floating]{resize:both;min-width:320px;min-height:280px;max-width:calc(100vw - 12px);max-height:calc(100vh - 12px)}.panel[data-layout=floating] header{cursor:move}
     iframe{border:0;display:block;width:100%;flex:1;min-height:0;background:var(--mc-bg)}.status{padding:24px;font-size:14px;line-height:1.6}.notice{margin:0;padding:8px 12px;font-size:12px;line-height:1.45;background:var(--mc-hover);border-bottom:1px solid var(--mc-line)}.status button{margin-top:12px;display:block}
@@ -67,7 +67,8 @@ export function createWorkspaceFrameHost(doc: Document, send: Send, frameUrl: st
         <button type="button" role="menuitem" class="side" title="Open in Chrome's side panel so the page narrows beside it">Side by side</button>
         <button type="button" role="menuitemradio" data-layout="floating" aria-checked="false">Floating</button>
         <button type="button" role="menuitemradio" data-layout="expanded" aria-checked="false">Expanded</button>
-        <hr role="separator"><button type="button" role="menuitem" class="peek">Peek at page</button>
+        <hr role="separator"><button type="button" role="menuitem" class="tabs">Tabs and history</button>
+        <button type="button" role="menuitem" class="peek">Peek at page</button>
       </div>
       <button class="icon close" type="button" aria-label="Close Margin Chat">×</button></header>
     <div class="status" role="status">Opening your workspace…</div><p class="notice" role="status" hidden></p><iframe title="Private Margin Chat workspace" referrerpolicy="no-referrer" hidden></iframe>
@@ -242,6 +243,7 @@ export function createWorkspaceFrameHost(doc: Document, send: Send, frameUrl: st
   root.querySelector<HTMLButtonElement>(".side")!.onclick = () => { close(); options.onSidePanel?.(); };
   const peek = () => { closeMenu(false); peeking = true; render(); returnButton.focus(); };
   root.querySelector<HTMLButtonElement>(".peek")!.onclick = peek;
+  root.querySelector<HTMLButtonElement>(".tabs")!.onclick = () => { closeMenu(false); void send({ type: "overlay:tabs" }).catch(() => undefined); };
   reveal.onclick = peek;
   // A click anywhere else, on the page or in the panel, dismisses the menu.
   const outsideMenu = (event: Event) => {
