@@ -1,0 +1,14 @@
+/* The phone's first-time swipe tips: a small green pill under the title, then one low on the page. */
+.phone-swipe-tip { position: fixed; left: 50%; z-index: 58; display: flex; align-items: center; gap: 6px; max-width: calc(100vw - 32px); padding: 4px 4px 4px 12px;
+  border-radius: 18px; background: var(--accent); color: var(--bg); font-size: .82rem; font-weight: 600; white-space: nowrap;
+  box-shadow: 0 6px 18px rgb(0 0 0 / .2); transform: translateX(-50%); animation: phone-swipe-tip-in .25s ease-out both; pointer-events: auto; }
+.phone-swipe-tip.is-page { bottom: calc(env(safe-area-inset-bottom, 0px) + 96px); }
+.phone-swipe-tip-arrow { display: inline-block; animation: phone-swipe-tip-nudge 1.4s ease-in-out .3s 3; }
+.phone-swipe-tip button { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 14px; background: rgb(255 255 255 / .18);
+  color: inherit; font: inherit; font-size: 1rem; line-height: 1; cursor: pointer; }
+@keyframes phone-swipe-tip-in { from { opacity: 0; transform: translate(-50%, 6px); } to { opacity: 1; transform: translateX(-50%); } }
+@keyframes phone-swipe-tip-nudge { 0%, 100% { transform: none; } 50% { transform: translateX(-6px); } }
+@media (prefers-reduced-motion: reduce) { .phone-swipe-tip, .phone-swipe-tip-arrow { animation: none; } }
+@media (min-width: 901px) { .phone-swipe-tip { display: none; } }
+/* Out of the way while a panel, the notes or a note cover the page. */
+body:has(.vault-pdf-sidebar, .phone-notes-column, .note-sheet, .document-header-details) .phone-swipe-tip { display: none; }

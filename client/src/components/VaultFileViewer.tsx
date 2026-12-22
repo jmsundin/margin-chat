@@ -16,7 +16,7 @@ import { publishPdfNavigation, takePendingPdfPage } from "../lib/pdfNavigation";
 import type { PdfRoadmapSource } from "../lib/pdfRoadmap";
 import { decodePdfFoundContents, encodePdfFoundContents, loadLocalPdfFoundContents, pdfFoundContentsPath, pickPdfFoundContents, saveLocalPdfFoundContents } from "../lib/pdfFoundContents";
 import { findPrintedContents, locatePrintedContents, parsePrintedContents, printedContentsPrompt, PRINTED_CONTENTS_SEARCH_PAGES } from "../lib/pdfPrintedContents";
-import PdfSidebar, { type PdfSidebarTab } from "./PdfSidebar";
+import PdfSidebar, { type PdfNoteRow, type PdfSidebarTab } from "./PdfSidebar";
 import { HTML_FRAME_SANDBOX, HTML_SOURCE_ID, htmlFrameDocument, htmlLayoutMessage, htmlThemeMessage, readHtmlFrameMessage, type HtmlAnchor, type HtmlRect, type HtmlScreen } from "../lib/htmlDocuments";
 import { registerHtmlScreen } from "../lib/htmlScreens";
 import { getPlayContent, hasPlayContent, subscribePlayContent } from "../lib/playContent";
@@ -260,7 +260,7 @@ const SIDEBAR_STORAGE_KEY = "margin.pdfSidebar";
 function savedSidebar(): { open: boolean; tab: PdfSidebarTab } {
   try {
     const saved = JSON.parse(localStorage.getItem(SIDEBAR_STORAGE_KEY) ?? "null") as { open?: unknown; tab?: unknown } | null;
-    return { open: saved?.open === true, tab: saved?.tab === "contents" ? "contents" : "thumbnails" };
+    return { open: saved?.open === true, tab: saved?.tab === "contents" || saved?.tab === "notes" ? saved.tab : "thumbnails" };
   } catch {
     return { open: false, tab: "thumbnails" };
   }
@@ -756,6 +756,19 @@ function PdfView(props: VaultFileViewerProps & { blob: Blob }) {
     }
     return byPage;
   }, [props.anchors]);
+  // Every note on the PDF for the panel's Notes tab, one row per note, by page.
+  const noteRows = useMemo<PdfNoteRow[]>(() => {
+    const rows: PdfNoteRow[] = [];
+    const seen = new Set<string>();
+    for (const [page, links] of anchorsByPage) for (const link of links) {
+      if (link.kind === "document-link" || seen.has(link.branchConversationId)) continue;
+      seen.add(link.branchConversationId);
+      const quote = link.anchor.quote?.trim();
+      rows.push({ id: link.branchConversationId, page, name: pageNoteName(link), quote: quote && !/^Page \d+$/u.test(quote) ? quote : undefined,
+        preview: link.preview?.content.trim().slice(0, 1200) || undefined });
+    }
+    return rows;
+  }, [anchorsByPage]);
 
   if (error) return <div className="vault-file-status" role="alert">{error}</div>;
   const shown = props.pages && pdf ? pdfPageSpan(props.pages, labels, pdf.numPages) : null;
@@ -787,7 +800,8 @@ function PdfView(props: VaultFileViewerProps & { blob: Blob }) {
     {sidebar.open && pdf ? <PdfSidebar pdf={pdf} tab={sidebar.tab} onTab={(tab) => changeSidebar({ ...sidebar, tab })} sizes={sizes} labels={labels}
       outline={outline} currentPage={currentPage} onJump={jumpTo} onClose={() => changeSidebar({ ...sidebar, open: false })}
       roadmap={pdfRoadmap ? { exists: pdfRoadmap.exists, busy: roadmapBusy, onClick: () => void makeRoadmap() } : undefined}
-      printedContents={printedContents} onFindContents={() => void findContentsNow()} /> : null}
+      printedContents={printedContents} onFindContents={() => void findContentsNow()}
+      notes={noteRows} onOpenNote={(id) => { if (overlay) changeSidebar({ ...sidebar, open: false }); onOpenBranch(id); }} /> : null}
     <div className="vault-file-frame" ref={frameRef}>
       {pdf && shownScale ? sizes.map((size, index) => <PdfPage key={index} pdf={pdf} number={index + 1} size={size} scale={shownScale}
         conversationId={props.conversation.id} anchors={anchorsByPage.get(index + 1) ?? NO_ANCHORS} onMeasured={measured}
@@ -1065,9 +1079,18 @@ function pageNoteName(link: MessageAnchorLink) {
   return first || title || "Untitled note";
 }
 
+/** What a peek says under a note's name: its first words past the name, else the words it is about. */
+function notePeek(link: MessageAnchorLink) {
+  const name = pageNoteName(link);
+  const words = link.preview?.content.split("\n").map((line) => line.replace(/^[#>*\-\s]+/u, "").trim()).filter((line) => line && line !== name).join(" ");
+  if (words) return words;
+  const quote = link.anchor.quote?.trim();
+  return quote && !/^Page \d+$/u.test(quote) ? `“${quote}”` : "";
+}
+
 /**
- * Phones have no margin beside a PDF, so a page with notes on it carries a tab at its right edge with how many.
- * A tap opens the list of that page's notes right there; a tap on one opens it. Computers show the notes in the margin instead (CSS hides the tab).
+ * Phones have no margin beside a PDF, so a page with notes on it carries a small tab in its top right corner with how many.
+ * A tap slides that page's notes out of the tab as peeks, each its name and first words; a tap on one opens it. Computers show the notes in the margin instead (CSS hides the tab).
  */
 function PdfPageNotesTab({ page, anchors, onOpen }: { page: number; anchors: MessageAnchorLink[]; onOpen: (id: string) => void }) {
   const [open, setOpen] = useState(false);
@@ -1098,7 +1121,7 @@ function PdfPageNotesTab({ page, anchors, onOpen }: { page: number; anchors: Mes
       {notes.map((link) => <button key={link.branchConversationId} type="button" role="menuitem"
         onClick={() => { setOpen(false); onOpen(link.branchConversationId); }}>
         <span className="vault-pdf-page-notes-name">{pageNoteName(link)}</span>
-        {link.anchor.quote && !/^Page \d+$/u.test(link.anchor.quote) ? <span className="vault-pdf-page-notes-quote">“{link.anchor.quote}”</span> : null}
+        {notePeek(link) ? <span className="vault-pdf-page-notes-quote">{notePeek(link)}</span> : null}
       </button>)}
     </div> : null}
   </div>;
