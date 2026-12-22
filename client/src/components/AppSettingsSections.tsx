@@ -74,7 +74,7 @@ export function AppearanceSettings({ onSetTheme, theme }: {
         <div className="app-settings-copy">
           <span className="app-settings-label">Rediscover</span>
           <p className="app-settings-description">
-            Brings back older notes of yours. When you open: once a day at most, a small card with a note you haven't seen in a while. While writing too: when you pause, an older note about the passage you're writing shows quietly in the margin beside it (“You wrote about this in March”), up to three per document. Your answers set when a note comes back. Nothing is sent as a notification. Turn on Connection questions in Features to have the AI ask how two notes connect.
+            Brings back older notes of yours. When you open: once a day at most, a small card with a note you haven't seen in a while, or a page you saved from Chrome and haven't been back to. While writing too: when you pause, an older note about the passage you're writing shows quietly in the margin beside it (“You wrote about this in March”), up to three per document. Your answers set when a note comes back. Nothing is sent as a notification. Turn on Connection questions in Features to have the AI ask how two notes connect.
           </p>
         </div>
         <OptionGroup<RediscoverLevel> label="Rediscover" onChange={saveRediscoverLevel}

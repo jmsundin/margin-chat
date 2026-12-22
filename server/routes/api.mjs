@@ -20,6 +20,7 @@ import { createLanguageLookupService } from "../languageTerms/lookup.mjs";
 import { LEARN_BODY_LIMIT, LESSONS_BODY_LIMIT, createLanguageCourseService } from "../languageCourses/index.mjs";
 import { RATCHET_BODY_LIMIT, createRatchetService } from "../ratchet/index.mjs";
 import { INTERFACE_SETTINGS_BODY_LIMIT, createInterfaceSettingsService } from "../interfaceSettings/index.mjs";
+import { SAVED_TABS_BODY_LIMIT, createSavedTabsService } from "../savedTabs/index.mjs";
 import { DOCUMENT_HISTORY_BODY_LIMIT, createDocumentHistoryService } from "../documentHistory/index.mjs";
 import { PUBLISHED_BODY_LIMIT, createPublishedDocumentService } from "../publishedDocuments/index.mjs";
 import { createVaultPassageService } from "../vault/passageIndex.mjs";
@@ -82,7 +83,7 @@ export const LOCAL_MODE_UNAVAILABLE_ROUTES = new Set([
   "billingWebhook", "billingCheckout", "billingUpgrade", "billingTopUp", "billingDashboard", "billingConfirm", "billingPortal",
   "authSignup", "authLogin", "passwordResetRequest", "passwordResetConfirm", "emailVerify", "authLogout",
   "passwordChange", "emailVerificationRequest", "accountDelete",
-  "extensionSession", "captureCreate", "captureToken", "captureList", "captureGet",
+  "extensionSession", "captureCreate", "savedTabs", "captureToken", "captureList", "captureGet",
   "oauthProtectedResource", "oauthRegister", "oauthAuthorization", "mcp", "mcpTokens",
   // A link on this computer can't be opened by anyone else.
   "documentPublish", "publishedRead", "publishedWrite",
@@ -206,6 +207,7 @@ export function createApiHandler({
   const documentHistory = createDocumentHistoryService({ database });
   const publishedDocuments = publishedDocumentService ?? createPublishedDocumentService({ database, vault: vaultService });
   const vaultPassages = passageService ?? createVaultPassageService({ database, env, vault: vaultService });
+  const savedTabs = createSavedTabsService({ vault: vaultService });
   const publicMap = publicMapService ?? createPublicMapService({ database, executeChatReply });
   const publicGraph = publicGraphService ?? createPublicGraphService({ database, executeChatReply });
   const webSearch = webSearchService ?? createWebSearchService({ env, billingService });
@@ -359,6 +361,15 @@ export function createApiHandler({
           const capture = await captureService.save(user.id, await readJsonBody(request, 1_500_000));
           sendJson(response, 201, { capture }, { "Cache-Control": "no-store" });
         }
+        return;
+      }
+
+      // Saved tabs go into a vault document, so this needs workspace access, not a capture-only session.
+      if (route?.id === "savedTabs") {
+        const user = await captureService.authenticateWorkspace(request);
+        if (!vaultService?.configured) throw new HttpError(503, "Cloud storage isn't available just now. Your tabs are still open; try again later.");
+        const body = await readJsonBody(request, SAVED_TABS_BODY_LIMIT);
+        sendJson(response, 200, await savedTabs.save(user, body, { quotaBytes: vaultQuotaFor(user) }), { "Cache-Control": "private, no-store" });
         return;
       }
 
