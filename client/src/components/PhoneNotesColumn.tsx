@@ -43,10 +43,10 @@ function escapeId(value: string) {
 }
 
 /**
- * Phones: the page's margin notes, brought in from the right by a swipe left on the page (the title's swipe goes to
+ * Phones: the page's margin notes, brought in as a pane on the right by a swipe left on the page (the title's swipe goes to
  * side documents). "On screen" lists the notes on what you're reading; "All" lists every note on the page by where it
  * is, like the contents. A tap opens a note right there to read and write; ⤢ makes it full screen; "Go to" scrolls
- * the page to its passage. A swipe right, a tap on the page beside it or Escape puts it away.
+ * the page to its passage. The page narrows to make room and stays in use beside it. A swipe right on the page or the pane, its arrow or Escape puts it away.
  */
 export default function PhoneNotesColumn({ bodyRef, entries, label, onClose, onFullScreen, onLight, renderNote }: {
   bodyRef: RefObject<HTMLDivElement | null>;
@@ -150,7 +150,6 @@ export default function PhoneNotesColumn({ bodyRef, entries, label, onClose, onF
 
   let lastGroup: string | null | undefined;
   return <>
-    <button type="button" className="phone-notes-backdrop" style={{ top }} aria-label="Back to the page" onClick={onClose} />
     <div className="phone-notes-column" ref={columnRef} style={{ top }} role="dialog" aria-label={label} data-note-sheet
       onTouchStart={touchStart} onTouchMove={touchMove}>
       <div className="phone-notes-tabs" role="tablist" aria-label="Show">

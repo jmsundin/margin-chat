@@ -604,9 +604,11 @@ export default function DocumentMargin({ bodyRef, documentId, label, items, widt
       if (direction === "undecided") return;
       const from = start.target;
       start = null;
-      if (direction !== "left" || scrollsSidewaysFirst(from, body)) return;
       // Dragging a selection's handle sideways is choosing words, not asking for the notes.
       if (!(document.getSelection()?.isCollapsed ?? true)) return;
+      // The pane has no layer over the page to tap, so a swipe back on the page puts it away.
+      if (direction === "right") { setNotesOut(false); return; }
+      if (direction !== "left" || scrollsSidewaysFirst(from, body)) return;
       setNotesOut(true);
       window.dispatchEvent(new Event(PAGE_NOTES_SWIPE_EVENT));
     };
@@ -624,6 +626,13 @@ export default function DocumentMargin({ bodyRef, documentId, label, items, widt
   }, [bodyRef, sheet, marks]);
   const [columnLit, setColumnLit] = useState<string | null>(null);
   const closeNotes = useCallback(() => setNotesOut(false), []);
+  // The notes are a pane beside the page, not a layer over it: the page gives up the pane's width while they're out.
+  useLayoutEffect(() => {
+    const panel = notesOut && sheet ? bodyRef.current?.closest<HTMLElement>(".document-panel") : null;
+    if (!panel) return;
+    panel.classList.add("has-phone-notes-pane");
+    return () => panel.classList.remove("has-phone-notes-pane");
+  }, [notesOut, sheet, bodyRef]);
 
   // A bubble's note opens in the margin, out to the right over the bubble, never over the page.
   // When the room right of the margin is too narrow for it, the margin itself widens (the page

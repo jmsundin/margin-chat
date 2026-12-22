@@ -128,8 +128,10 @@
   .document-header-details > .document-compass .document-compass-group { flex-wrap: wrap; }
   .document-header-details > .document-topic-outline { flex: 0 0 auto; max-height: 40dvh; padding: 4px 0; border: 1px solid var(--line); border-radius: 10px; }
   .document-header-backdrop { position: absolute; inset: 0; z-index: 44; background: #0000001f; }
-  /* A sideways swipe on a page brings its margin notes in (DocumentMargin), so it doesn't slide the row of documents;
-     the header's swipe does that (WorkspaceApp). Something on the page that scrolls sideways itself still does. */
+  /* A sideways swipe on a page brings its margin notes in (DocumentMargin) and never slides the row of documents: a
+     finger can't scroll the row at all (iOS ignored touch-action set outside the page's own scroller), only the
+     header's swipe moves it, from script (WorkspaceApp). Something on the page that scrolls sideways itself still does. */
+  .conversation-canvas.is-document-workspace, .conversation-canvas.is-tree-browser.is-document-workspace { overflow-x: hidden; touch-action: pan-y pinch-zoom; }
   .conversation-canvas.is-document-workspace > [data-document-id] { touch-action: pan-y pinch-zoom; }
 }
 @media (max-width: 900px) and (prefers-reduced-motion: reduce) {
