@@ -379,6 +379,12 @@ export interface ConversationGraphViewProps {
   onOpenExplorer?: () => void;
   onFocusCanvas?: () => void;
   isVisible?: boolean;
+  /**
+   * Another view covers the map (a roadmap's course in Learn). The map stays mounted, so it can still
+   * follow the lesson picked there, but it doesn't sort notes into topics and boxes nobody can see:
+   * on a big vault that work took seconds each time a note or a topic name changed.
+   */
+  covered?: boolean;
   renderNodeActions?: (conversation: Conversation) => ReactNode;
   /** Creates a vault document; the Landscape's library keeps a paper with it. */
   onCreateDocument?: (args: { title: string; content: string }) => string | null;
@@ -1316,6 +1322,7 @@ export default function ConversationGraphView({
   onOpenExplorer,
   onFocusCanvas,
   isVisible = true,
+  covered = false,
   renderNodeActions,
   onCreateDocument,
   renderNodeMenuActions,
@@ -1384,9 +1391,9 @@ export default function ConversationGraphView({
   const ringsActive = aroundRingsOffered && aroundLayout === "rings" && scope.kind === "focus" && navigation.state.documentLayoutMode !== "family";
   const topicsGrouping = canvasGrouping === "topics" || libraryActive;
   const canvasTopics = isCanvasMode && navigation.state.contentLens !== "concepts" && topicsGrouping;
-  const findsTopics = isClustersMode || canvasTopics;
+  const findsTopics = (isClustersMode || canvasTopics) && !covered;
   // AI categories: the AI files each document under a category, drawn as boxes.
-  const canvasMuse = isCanvasMode && navigation.state.contentLens !== "concepts" && canvasGrouping === "muse";
+  const canvasMuse = isCanvasMode && !covered && navigation.state.contentLens !== "concepts" && canvasGrouping === "muse";
   const isLineageMode = navigation.state.viewMode === "lineage";
   const isLandscapeMode = navigation.state.viewMode === "landscape";
   const panelView = isGraphPanelMode(viewMode) || navigation.state.contentLens === "concepts";
@@ -1743,12 +1750,14 @@ export default function ConversationGraphView({
     const factor = focusedLayout?.arranged ? Math.max(1, viewport.scale / focusedLayout.viewport.scale) : 1;
     return { width: footprint.width * factor, height: footprint.height * factor };
   }, [focusedLayout, viewport.scale]);
-  const documentConnections = useMemo(() => {
+  // Kept the same array while the links are: selecting a note or editing one rebuilds the scene,
+  // and a new array here re-sorted every topic and box on the map (seconds on a big vault).
+  const documentConnections = useSameWhileEqual(useMemo(() => {
     const ids = new Set(unfocusedScene.nodes.map((node) => node.conversationId));
     return [
       ...allDocumentConnections.filter(({ sourceId, targetId }) => ids.has(sourceId) && ids.has(targetId)),
     ];
-  }, [unfocusedScene.nodes, allDocumentConnections]);
+  }, [unfocusedScene.nodes, allDocumentConnections]), connectionsKey);
   const documentLayoutMode = navigation.state.documentLayoutMode;
   const networkCache = useRef<{ key: string; layout: ReturnType<typeof layoutNetworkMap> } | null>(null);
   const networkLayout = useMemo(() => {
@@ -1857,6 +1866,10 @@ export default function ConversationGraphView({
   const forceLayout = networkLayout ?? clusterLayout ?? landscapeLayout;
   const clusterDots = isClustersMode && !panelView && viewport.scale < CLUSTER_DOT_SCALE;
   const clusterPlacements = useMemo(() => new Map((clusterLayout?.nodes ?? []).map((node) => [node.conversationId, node])), [clusterLayout]);
+  // Arranging notes into topics and boxes reads only their titles, families and creation times. Opening
+  // or editing a note gives a new `conversations` without changing those, and on a big vault each
+  // rearrangement took seconds, so those steps get the same object until something they read changes.
+  const layoutConversations = useLayoutConversations(conversations);
   // Parents are drawn larger than their children, and each family shares a hue
   // (in Clusters, the hue of the cluster the card sits in, matching its circle).
   const familyStyles = useMemo(() => getMapFamilyStyles(conversations), [conversations]);
@@ -1875,24 +1888,28 @@ export default function ConversationGraphView({
     // Clusters the AI already filed under a subject need no label of their own.
     return [...(levels.at(-1)?.groups ?? []), ...topicLayout.clusters.filter((cluster) => !cluster.name),
       ...levels.slice(0, -1).reverse().flatMap((level) => level.groups)];
-  }, [topicLayout, isClustersMode]);
+    // The clusters and levels stay the same objects until notes are regrouped; the rest of
+    // topicLayout (card positions) changes with every selection.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [topicLayout?.clusters, topicLayout?.levels, isClustersMode]);
   const generatedClusterLabels = useClusterLabels({ userId: jev?.userId ?? "", enabled: !!jev?.enabled,
-    active: !!jev?.ready && isVisible && findsTopics, clusters: labelTargets, conversations });
+    active: !!jev?.ready && isVisible && findsTopics, clusters: labelTargets, conversations: layoutConversations });
   const clusterLabels = useMemo(() => {
     if (!topicLayout) return generatedClusterLabels;
     const named = { ...generatedClusterLabels.labels };
     for (const cluster of topicLayout.clusters) if (cluster.name) named[cluster.id] = { label: cluster.name, generated: true };
     return { ...generatedClusterLabels, loading: generatedClusterLabels.loading || subjectCategories.loading,
       labels: labelClusterGroups(named, topicLayout.clusters, topicLayout.levels, groupBySubject ? "Unfiled" : "Unlinked") };
-  }, [generatedClusterLabels, topicLayout, groupBySubject, subjectCategories.loading]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only its clusters and levels are read
+  }, [generatedClusterLabels, topicLayout?.clusters, topicLayout?.levels, groupBySubject, subjectCategories.loading]);
   // Each topic as a box on the Map, named the way Clusters named it. Its color comes from its hub
   // document, so a box keeps its color when cards are filed in or out of it.
-  const canvasTopicList = useMemo<CanvasTopic[]>(() => {
+  const canvasTopicList = useSameWhileEqual(useMemo<CanvasTopic[]>(() => {
     if (!canvasTopics || !topicLayout) return EMPTY_CANVAS_TOPICS;
     return topicLayout.clusters.map((cluster) => ({ id: cluster.id, hubId: cluster.hubId, memberIds: cluster.memberIds,
-      label: clusterLabels.labels[cluster.id]?.label ?? (cluster.hubId ? conversations[cluster.hubId]?.title : null) ?? "Topic",
+      label: clusterLabels.labels[cluster.id]?.label ?? (cluster.hubId ? layoutConversations[cluster.hubId]?.title : null) ?? "Topic",
       color: cluster.hubId ? `hsl(${topicHue(cluster.hubId)} 58% 52%)` : "var(--muted)" }));
-  }, [canvasTopics, topicLayout, clusterLabels.labels, conversations]);
+  }, [canvasTopics, topicLayout?.clusters, clusterLabels.labels, layoutConversations]), JSON.stringify);
   const clusterCircles = useMemo(() => new Map<string, GravityCluster | GravityClusterGroup>(clusterLayout
     ? [...clusterLayout.clusters, ...clusterLayout.levels.flatMap((level) => level.groups)].map((circle) => [circle.id, circle]) : []),
   [clusterLayout]);
@@ -1929,28 +1946,31 @@ export default function ConversationGraphView({
   const museCategories = useMuseCategories({ userId: jev?.userId ?? "", enabled: !!jev?.enabled,
     active: !!jev?.ready && isVisible && canvasMuse, ids: mapDocumentIds, conversations });
   // The Map puts each topic, each Muse category, or each group you made, in a box that owns its space.
-  const boxGroups = useMemo(() => topicsGrouping ? topicCanvasGroups(canvasTopicList)
+  // Kept the same object while the boxes' names, colors and members are: a new one re-sorts the whole map.
+  const boxGroups = useSameWhileEqual(useMemo(() => topicsGrouping ? topicCanvasGroups(canvasTopicList)
     : canvasGrouping === "muse" ? museCategories.groups : canvasGrouping === "groups" ? groups : EMPTY_BOX_GROUPS,
-    [topicsGrouping, canvasGrouping, canvasTopicList, museCategories.groups, groups]);
-  const showCanvasGroupBoxes = isCanvasMode && !panelView && !documentsOnly && Object.keys(boxGroups).length > 0;
+    [topicsGrouping, canvasGrouping, canvasTopicList, museCategories.groups, groups]), JSON.stringify);
+  const showCanvasGroupBoxes = isCanvasMode && !covered && !panelView && !documentsOnly && Object.keys(boxGroups).length > 0;
   // Boxes take the screen's shape: tall on a phone held upright, wide on a desktop, so Fit leaves room for titles.
   // The space Fit fills (see fitGraph), rounded so small resizes don't rearrange the boxes.
   const boxScreenAspect = viewportSize.width && viewportSize.height
     ? Math.round(10 * Math.max(240, viewportSize.width - 56) / Math.max(220, viewportSize.height - 48 - 40 - canvasFitBelow(viewportSize.width))) / 10 : undefined;
-  const boxSimilarity = useMemo(() => showCanvasGroupBoxes ? documentSimilarity({ conversations, connections: documentConnections,
+  const boxSimilarity = useMemo(() => showCanvasGroupBoxes ? documentSimilarity({ conversations: layoutConversations, connections: documentConnections,
     vectors: topicEmbeddings.vectors, neighbours: topicEmbeddings.neighbours }) : undefined,
   // eslint-disable-next-line react-hooks/exhaustive-deps -- revision says when vectors or neighbours changed in place
-  [showCanvasGroupBoxes, conversations, documentConnections, topicEmbeddings.vectors, topicEmbeddings.neighbours, topicEmbeddings.revision]);
+  [showCanvasGroupBoxes, layoutConversations, documentConnections, topicEmbeddings.vectors, topicEmbeddings.neighbours, topicEmbeddings.revision]);
   // With many topics, those alike in meaning are gathered into a few broad themes: one more level to zoom out to.
-  const mapThemes = useMemo(() => showCanvasGroupBoxes && topicsGrouping && boxSimilarity
+  const mapThemes = useSameWhileEqual(useMemo(() => showCanvasGroupBoxes && topicsGrouping && boxSimilarity
     ? groupTopicsIntoThemes(canvasTopicList.filter((topic) => topic.hubId !== null && topic.memberIds.length)
       .map((topic) => ({ id: topic.id, label: topic.label, memberIds: topic.memberIds })), boxSimilarity)
       .map((theme) => ({ id: theme.id, label: theme.label, groupIds: theme.topicIds })) : undefined,
-  [showCanvasGroupBoxes, topicsGrouping, canvasTopicList, boxSimilarity]);
-  const canvasGroupLayout = useMemo(() => showCanvasGroupBoxes ? layoutCanvasGroupBoxes({ nodes: unfocusedScene.nodes, conversations, groups: boxGroups,
+  [showCanvasGroupBoxes, topicsGrouping, canvasTopicList, boxSimilarity]), (themes) => JSON.stringify(themes ?? null));
+  // Boxes read only each card's id and size, so picking a note (which rebuilds the scene) keeps them.
+  const boxNodes = useSameWhileEqual(unfocusedScene.nodes, nodeSizesKey);
+  const canvasGroupLayout = useMemo(() => showCanvasGroupBoxes ? layoutCanvasGroupBoxes({ nodes: boxNodes, conversations: layoutConversations, groups: boxGroups,
     noGroupLabel: topicsGrouping ? groupBySubject ? "Unfiled" : "Unlinked" : canvasGrouping === "muse" ? "Not sorted" : "No group",
     similarity: boxSimilarity, screenAspect: boxScreenAspect, themes: mapThemes, clusters: true }) : null,
-    [showCanvasGroupBoxes, unfocusedScene.nodes, conversations, boxGroups, topicsGrouping, canvasGrouping, groupBySubject, boxSimilarity, boxScreenAspect, mapThemes]);
+    [showCanvasGroupBoxes, boxNodes, layoutConversations, boxGroups, topicsGrouping, canvasGrouping, groupBySubject, boxSimilarity, boxScreenAspect, mapThemes]);
   const canvasGroupBoxes = canvasGroupLayout?.boxes ?? EMPTY_GROUP_BOXES;
   const layoutThemeBoxes = canvasGroupLayout?.themes.length ? canvasGroupLayout.themes : EMPTY_THEME_BOXES;
   // Topics, their names and their themes arrive a little after the map opens, and each moves the boxes.
@@ -5416,4 +5436,42 @@ function markMatch(text: string, term: string): ReactNode {
   if (!term) return text;
   const parts = text.split(new RegExp(`(${term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")})`, "giu"));
   return parts.length < 2 ? text : parts.map((part, at) => at % 2 ? <mark key={at} className="graph-map-search-mark">{part}</mark> : part);
+}
+
+/** `conversations`, kept the same object while every note's title, family and creation time stay the same. */
+function useLayoutConversations(conversations: Record<string, Conversation>): Record<string, Conversation> {
+  const kept = useRef<{ key: string; conversations: Record<string, Conversation> } | null>(null);
+  return useMemo(() => {
+    const key = layoutConversationsKey(conversations);
+    if (kept.current?.key !== key) kept.current = { key, conversations };
+    return kept.current.conversations;
+  }, [conversations]);
+}
+
+function layoutConversationsKey(conversations: Record<string, Conversation>): string {
+  const parts: string[] = [];
+  for (const id of Object.keys(conversations).sort()) {
+    const conversation = conversations[id];
+    parts.push(`${id}\u0001${conversation.title}\u0001${conversation.parentId ?? ""}\u0001${conversation.childIds.join("\u0002")}\u0001${conversation.createdAt ?? ""}`);
+  }
+  return parts.join("\u0000");
+}
+
+/** `value`, kept the same object while `keyOf` gives the same key, so memos that read it don't run again. */
+function useSameWhileEqual<T>(value: T, keyOf: (value: T) => string | undefined): T {
+  const kept = useRef<{ source: T; key: string | undefined; value: T } | null>(null);
+  const current = kept.current;
+  if (!current || current.source !== value) {
+    const key = keyOf(value);
+    kept.current = current && current.key === key ? { source: value, key, value: current.value } : { source: value, key, value };
+  }
+  return kept.current!.value;
+}
+
+function connectionsKey(connections: readonly unknown[]) {
+  return JSON.stringify(connections);
+}
+
+function nodeSizesKey(nodes: ConversationGraphNodePlacement[]) {
+  return nodes.map((node) => `${node.conversationId}\u0001${node.width}\u0001${node.height}\u0001${node.depth}`).join("\u0000");
 }

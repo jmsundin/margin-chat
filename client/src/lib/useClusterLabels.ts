@@ -12,6 +12,8 @@ const MAX_MEMBERS_IN_PROMPT = 40;
 const MAX_PROMPT_LENGTH = 7_500;
 const MAX_CACHED_LABELS = 1_000;
 const DEBOUNCE_MS = 800;
+/** While a pass runs, names arrived so far are shown at most this often; the rest come together when it ends. */
+const LABEL_FLUSH_MS = 10_000;
 const CONCURRENCY = 2;
 const STORAGE_PREFIX = "margin-chat:cluster-labels:v1:";
 const MEMBERS_STORAGE_PREFIX = "margin-chat:cluster-members:v1:";
@@ -164,6 +166,11 @@ export function useClusterLabels({ userId, enabled, active, clusters, conversati
     const missing = wanted.filter((cluster) => !cache[cluster.fingerprint] && !carried[cluster.fingerprint] && !attempted.has(`${userId}:${cluster.fingerprint}`));
     if (!missing.length) return;
     const controller = new AbortController();
+    // Each name that arrives rearranges the map, which on a big vault takes seconds, so names
+    // arriving during a pass are shown together when it ends (or every LABEL_FLUSH_MS on a long one).
+    let flushTimer: ReturnType<typeof setTimeout> | null = null;
+    const flush = () => { if (flushTimer) clearTimeout(flushTimer); flushTimer = null; setRevision((value) => value + 1); };
+    const showSoon = () => { if (!flushTimer) flushTimer = setTimeout(flush, LABEL_FLUSH_MS); };
     const timer = setTimeout(async () => {
       setLoading(true);
       let next = 0;
@@ -177,7 +184,7 @@ export function useClusterLabels({ userId, enabled, active, clusters, conversati
             const label = await requestClusterLabel({ content, expectedUserId: userId, signal: controller.signal });
             if (controller.signal.aborted) return;
             writeCache(userId, { ...readCache(userId), [cluster.fingerprint]: label });
-            setRevision((value) => value + 1);
+            showSoon();
           } catch {
             // An aborted pass may retry later; a provider failure keeps the hub title.
             if (controller.signal.aborted) attempted.delete(`${userId}:${cluster.fingerprint}`);
@@ -185,9 +192,12 @@ export function useClusterLabels({ userId, enabled, active, clusters, conversati
         }
       }
       await Promise.all(Array.from({ length: CONCURRENCY }, worker));
-      if (!controller.signal.aborted) setLoading(false);
+      if (controller.signal.aborted) return;
+      if (flushTimer) flush();
+      setLoading(false);
     }, DEBOUNCE_MS);
-    return () => { clearTimeout(timer); controller.abort(); setLoading(false); };
+    // Names already saved are shown at the next pass; a pending flush is dropped with this one.
+    return () => { clearTimeout(timer); if (flushTimer) clearTimeout(flushTimer); controller.abort(); setLoading(false); };
     // `conversations` is read when the pass starts; edits alone never trigger one.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [userId, enabled, active, wantedKey]);
