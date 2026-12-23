@@ -432,14 +432,16 @@ export class VaultSync {
   /**
    * Take cloud files this device has never downloaded from a copy it already has (its vault folder) wherever
    * that copy's bytes are exactly the cloud revision's, as if each had been downloaded. `read` gives a path's
-   * bytes there, or null. Files that differ or are missing stay in the cloud for a sync to fetch. Returns how
+   * bytes there, or null. `entries` are the cloud files to look for; without them, the ones this device has
+   * listed and left in the cloud. Files that differ or are missing are left for a sync to fetch. Returns how
    * many were taken.
    */
-  async adoptHeld(read: (path: string) => Promise<Uint8Array | null>): Promise<number> {
-    const waiting = (snapshot: VaultSnapshot, path: string, entry: VaultEntry) => !entry.deleted && !snapshot.files[path] && !snapshot.base[path]
-      && snapshot.deferred?.[path]?.revision === entry.revision;
+  async adoptHeld(read: (path: string) => Promise<Uint8Array | null>, entries?: Array<[string, VaultEntry]>): Promise<number> {
+    const waiting = (snapshot: VaultSnapshot, path: string, entry: VaultEntry) => !entry.deleted && validVaultPath(path)
+      && !snapshot.files[path] && !snapshot.base[path]
+      && (entries ? !snapshot.deferred?.[path] || snapshot.deferred[path].revision === entry.revision : snapshot.deferred?.[path]?.revision === entry.revision);
     const started = await this.read();
-    const wanted = Object.entries(started.deferred ?? {}).filter(([path, entry]) => waiting(started, path, entry));
+    const wanted = (entries ?? Object.entries(started.deferred ?? {})).filter(([path, entry]) => waiting(started, path, entry));
     const held: Array<[string, VaultEntry, VaultFile]> = [];
     let next = 0;
     await Promise.all(Array.from({ length: Math.min(8, wanted.length) }, async () => {
@@ -462,7 +464,7 @@ export class VaultSync {
         if (!waiting(snapshot, path, entry)) continue;
         snapshot.files[path] = file;
         snapshot.base[path] = { revision: entry.revision, file };
-        delete snapshot.deferred![path];
+        if (snapshot.deferred) delete snapshot.deferred[path];
         taken += 1;
       }
       if (!taken) return 0;
