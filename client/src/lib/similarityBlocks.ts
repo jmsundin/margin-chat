@@ -139,8 +139,10 @@ export function documentSimilarity({ conversations, connections, vectors, neighb
   vectors?: ReadonlyMap<string, Float32Array>;
   neighbours?: ReadonlyMap<string, ReadonlyArray<{ id: string; similarity: number }>>;
 }): DocumentSimilarity {
-  const linked = new Set<string>();
-  for (const { sourceId, targetId } of connections) { linked.add(`${sourceId}\n${targetId}`); linked.add(`${targetId}\n${sourceId}`); }
+  // Looked up without building a key string: this runs for every pair of documents the map compares.
+  const linked = new Map<string, Set<string>>();
+  const link = (a: string, b: string) => { let set = linked.get(a); if (!set) linked.set(a, set = new Set()); set.add(b); };
+  for (const { sourceId, targetId } of connections) { link(sourceId, targetId); link(targetId, sourceId); }
   const words = new Map<string, Set<string>>();
   const wordsOf = (id: string) => {
     let found = words.get(id);
@@ -148,7 +150,7 @@ export function documentSimilarity({ conversations, connections, vectors, neighb
     return found;
   };
   return (a, b) => {
-    const link = linked.has(`${a}\n${b}`) ? LINKED_SIMILARITY : 0;
+    const link = linked.get(a)?.has(b) ? LINKED_SIMILARITY : 0;
     const va = vectors?.get(a), vb = vectors?.get(b);
     if (va && vb && va.length === vb.length) {
       let total = 0;
