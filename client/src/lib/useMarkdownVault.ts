@@ -957,6 +957,15 @@ export function useMarkdownVault(args: {
           if (mounted.current) setReadingFolder(launchFolder.directoryName ?? "your vault folder");
           reportFolderScan.current = true;
           try {
+            // This device has no record of a sync but its folder may hold the vault: files there that are exactly the
+            // cloud's are taken as synced before the folder is read, so they are neither downloaded nor merged again.
+            if (!exists && !args.legacyHasState && cloudInPage()) {
+              const folderId = launchFolder.directoryId;
+              await engine.adoptHeld(async (path) => {
+                const blob = await readLocalDirectoryFile(storageUserId, path, folderId);
+                return blob ? new Uint8Array(await blob.arrayBuffer()) : null;
+              }, Object.entries((await engine.transport.manifest()).files)).catch(() => 0);
+            }
             await saveAppState();
             await readFolder();
             await persistAndPublish();

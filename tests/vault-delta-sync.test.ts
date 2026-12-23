@@ -407,3 +407,26 @@ describe("cloud files a vault folder already holds", () => {
     expect(Object.keys((await desktop.read()).deferred ?? {})).toEqual(["a.md"]);
   });
 });
+
+describe("a linked folder on a device with no sync record", () => {
+  test("files the folder holds as the cloud has them are taken before anything is listed or downloaded", async () => {
+    const remote = cloud();
+    const laptop = remote.device();
+    await laptop.edit({ "a.md": markdown("A"), "b.md": markdown("B"), "c.md": markdown("C") }, {});
+    await laptop.sync();
+
+    const desktop = remote.device();
+    const folder: Record<string, Uint8Array> = { "a.md": new TextEncoder().encode("A"), "b.md": new TextEncoder().encode("B, edited in the folder") };
+    remote.downloaded.length = 0;
+    const manifest = await remote.transport.manifest();
+    expect(await desktop.adoptHeld(async (path) => folder[path] ?? null, Object.entries(manifest.files))).toBe(1);
+    expect(remote.downloaded).toEqual([]);
+    expect((await desktop.read()).files["a.md"]).toEqual(markdown("A"));
+
+    // The sync that follows fetches only what the folder didn't have as the cloud does.
+    await desktop.sync();
+    expect(remote.downloaded.sort()).toEqual(["b.md", "c.md"]);
+    // Taken once: a file already synced is never replaced from the folder.
+    expect(await desktop.adoptHeld(async () => new TextEncoder().encode("A"), Object.entries(manifest.files))).toBe(0);
+  });
+});
