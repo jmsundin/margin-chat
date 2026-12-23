@@ -103,3 +103,12 @@
 .document-sheet-close svg { width: 17px; height: 17px; }
 .document-sheet-close:hover { color: var(--ink); background: var(--panel-bg); border-color: var(--line); }
 .document-sheet-close:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* Phones: the title sheet's small controls (peer ‹ ›, peer and link chips, close a tab, up a level) take a
+   36px tap so a thumb doesn't miss them. */
+@media (pointer: coarse) {
+  .document-header-details .document-compass-step { width: 36px; height: 36px; border-radius: 10px; }
+  .document-header-details .document-navigator-chip { height: 36px; padding: 0 12px; font-size: 13px; }
+  .document-header-details .document-tab-close { min-width: 36px; min-height: 36px; }
+  .document-header-details .document-family-up { min-height: 36px; }
+}
