@@ -6920,13 +6920,11 @@ function WorkspaceAppContent({
     const limit = edge === "top" ? area.height - 40 : area.width - 120;
     const at = (pointer: { clientX: number; clientY: number }) => Math.max(0, Math.min(limit, edge === "top" ? pointer.clientY - area.top : pointer.clientX - area.left));
     let size = shownSheet.mode === "docked" ? shownSheet.size : 0;
-    let velocity = 0;
     let moved = false;
     const move = (moveEvent: PointerEvent) => {
       const next = at(moveEvent);
       if (!moved && Math.abs(next - size) < 3) return;
       if (!moved) { moved = true; setSheetDragging(true); }
-      velocity = next - size;
       size = next;
       setSheet({ mode: "docked", size });
     };
@@ -6936,7 +6934,7 @@ function WorkspaceAppContent({
       handle.removeEventListener("pointercancel", end);
       if (!moved) return;
       setSheetDragging(false);
-      restSheet(settleDocumentSheet(edge, size, area.width, area.height, velocity));
+      restSheet(settleDocumentSheet(edge, size, area.width, area.height));
     };
     handle.addEventListener("pointermove", move);
     handle.addEventListener("pointerup", end);

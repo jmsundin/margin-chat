@@ -2,7 +2,7 @@
  * The document beside the map. Document view has one map underneath it and the only thing that changes is
  * how much of it the document covers: all of it (the page), the right-hand pane of a split whose divider
  * is dragged to any width, or none while the document is put away. On an upright phone the document slides
- * up from the bottom instead and stops at full, half and a peek.
+ * up from the bottom instead and rests at any height, down to a peek.
  */
 export type DocumentSheetMode = "page" | "docked" | "map";
 export type DocumentSheetEdge = "top" | "left";
@@ -46,20 +46,15 @@ function getMaxDockedMap(width: number) {
 }
 
 /**
- * Where a dragged divider settles. With a mouse it stays exactly where it is let go: it never snaps to a
- * stop, because the split opens on one and a short drag would spring straight back. At the far right edge
- * the document is put away, and near the left edge the page covers the map again. On a phone it always
- * lands on a stop, carried on by a flick (`velocity`, pixels per frame).
+ * Where a dragged divider settles: exactly where it is let go, at any width or height. It never snaps to a
+ * stop, because the split opens on one and a short drag would spring straight back. Near the left or top
+ * edge the page covers the map again. With a mouse, the far right edge puts the document away; on a phone
+ * the document comes down no further than its peek.
  */
-export function settleDocumentSheet(edge: DocumentSheetEdge, size: number, width: number, height: number, velocity = 0): DocumentSheet {
-  if (edge === "top") {
-    const stops = getDocumentSheetStops(edge, width, height);
-    const goal = size + velocity * 12;
-    const nearest = [0, ...stops].reduce((best, stop) => Math.abs(stop - goal) < Math.abs(best - goal) ? stop : best, 0);
-    return nearest === 0 ? PAGE_SHEET : { mode: "docked", size: nearest };
-  }
-  if (size > width - PUT_AWAY) return { mode: "map", size: 0 };
+export function settleDocumentSheet(edge: DocumentSheetEdge, size: number, width: number, height: number): DocumentSheet {
   if (size < 60) return PAGE_SHEET;
+  if (edge === "top") return { mode: "docked", size: Math.min(Math.max(0, height - SHEET_PEEK), Math.round(size)) };
+  if (size > width - PUT_AWAY) return { mode: "map", size: 0 };
   return { mode: "docked", size: Math.min(getMaxDockedMap(width), Math.round(size)) };
 }
 

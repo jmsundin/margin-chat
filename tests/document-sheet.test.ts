@@ -29,13 +29,14 @@ describe("the document as a sheet on the map", () => {
     expect(settleDocumentSheet("left", 1200, 1280, 800)).toEqual({ mode: "map", size: 0 });
   });
 
-  test("on a phone the sheet always lands on full, half or the peek, and a flick carries it on", () => {
+  test("on a phone the sheet stays at whatever height it is let go, down to the peek", () => {
     expect(getDocumentSheetStops("top", 390, 700)).toEqual([322, 616]);
-    expect(settleDocumentSheet("top", 100, 390, 700)).toEqual({ mode: "page", size: 0 });
-    expect(settleDocumentSheet("top", 250, 390, 700)).toEqual({ mode: "docked", size: 322 });
-    expect(settleDocumentSheet("top", 560, 390, 700)).toEqual({ mode: "docked", size: 616 });
-    expect(settleDocumentSheet("top", 330, 390, 700, 20)).toEqual({ mode: "docked", size: 616 });
-    expect(settleDocumentSheet("top", 330, 390, 700, -25)).toEqual({ mode: "page", size: 0 });
+    expect(settleDocumentSheet("top", 30, 390, 700)).toEqual({ mode: "page", size: 0 });
+    expect(settleDocumentSheet("top", 100, 390, 700)).toEqual({ mode: "docked", size: 100 });
+    expect(settleDocumentSheet("top", 250.6, 390, 700)).toEqual({ mode: "docked", size: 251 });
+    expect(settleDocumentSheet("top", 333, 390, 700)).toEqual({ mode: "docked", size: 333 });
+    expect(settleDocumentSheet("top", 560, 390, 700)).toEqual({ mode: "docked", size: 560 });
+    expect(settleDocumentSheet("top", 650, 390, 700)).toEqual({ mode: "docked", size: 616 });
   });
 
   test("a remembered sheet is made to fit the window it comes back to", () => {
