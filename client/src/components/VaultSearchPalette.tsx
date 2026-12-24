@@ -18,6 +18,20 @@ import { aiTopic, type TopicVia } from "./ExploreTopicSearch";
 import SearchRelatedView, { type SearchRelatedActions, type SearchRelatedMode } from "./SearchRelatedView";
 import "./VaultSearchPalette.css";
 
+const PHONE_QUERY = "(max-width: 720px)";
+function useNarrowScreen() {
+  const [narrow, setNarrow] = useState(() => typeof window !== "undefined" && Boolean(window.matchMedia?.(PHONE_QUERY).matches));
+  useEffect(() => {
+    const media = window.matchMedia?.(PHONE_QUERY);
+    if (!media) return;
+    const update = () => setNarrow(media.matches);
+    update();
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, []);
+  return narrow;
+}
+
 export type VaultSearchOpenMode = "here" | "beside";
 type Entry = { kind: "document"; hit: VaultSearchDocumentHit } | { kind: "passage"; hit: VaultSearchPassageHit } | { kind: "answer"; hit: { key: string } }
   | { kind: "feature"; hit: { key: string; feature: FeatureInfo } } | { kind: "create"; hit: { key: string; title: string } }
@@ -288,6 +302,10 @@ export default function VaultSearchPalette({ isOpen, variant = "search", onClose
   const answerFirst = canAnswer && (found?.question ?? /\?\s*$/u.test(query));
   // Ask AI lives here rather than on a button of its own: first with nothing typed, beside the vault's answer otherwise.
   const canAsk = !!onAskAboutDocument;
+  // On a phone the keyboard leaves room for a few rows: when documents hold the words, they come before
+  // the AI rows (Ask, Answer, Explore), so a search shows what was found and the top row opens a document.
+  const narrow = useNarrowScreen();
+  const aiAfterMatches = narrow && files.length > 0;
   const askFirst = canAsk && (!searching || (found?.question ?? /\?\s*$/u.test(query)));
   // Typing a feature's name (or a word for it) offers to turn it on, after the titles that match.
   const features = useFeatures();
@@ -308,6 +326,11 @@ export default function VaultSearchPalette({ isOpen, variant = "search", onClose
     ? { kind: "create", hit: { key: "create:document", title: typedTitle } } : null;
   // Nothing by that title: Enter makes it. Titles that only contain the words still come first.
   const createFirst = switcher && !!createEntry && !documents.length;
+  const aiEntries: Entry[] = [
+    ...(canAsk && !askFirst ? [ASK_ENTRY] : []),
+    ...(canAnswer && !answerFirst ? [ANSWER_ENTRY] : []),
+    ...topicEntries,
+  ];
   const entries: Entry[] = [
     ...(createFirst ? [createEntry] : []),
     ...(askFirst ? [ASK_ENTRY] : []),
@@ -316,11 +339,10 @@ export default function VaultSearchPalette({ isOpen, variant = "search", onClose
     ...foundEntries,
     // With no titles to show, a feature typed by name comes before asking the vault.
     ...(featuresEarly ? featureEntries : []),
-    ...(canAsk && !askFirst ? [ASK_ENTRY] : []),
-    ...(canAnswer && !answerFirst ? [ANSWER_ENTRY] : []),
-    ...topicEntries,
+    ...(aiAfterMatches ? [] : aiEntries),
     ...(titleFind ? [] : shownDocuments.map((hit) => ({ kind: "document" as const, hit }))),
     ...shownFiles.flatMap((file): Entry[] => [{ kind: "document", hit: file }, ...file.lines.map((hit) => ({ kind: "passage" as const, hit }))]),
+    ...(aiAfterMatches ? aiEntries : []),
     ...(featuresEarly ? [] : featureEntries),
     ...related.map((hit) => ({ kind: "passage" as const, hit })),
     ...(createEntry && !createFirst ? [createEntry] : []),
@@ -514,6 +536,23 @@ export default function VaultSearchPalette({ isOpen, variant = "search", onClose
     </>)}
   </> : null;
 
+  const aiRows = <>
+    {canAsk && !askFirst ? row(ASK_ENTRY, <>
+      <span className="vault-search-row-title vault-search-answer-title"><span aria-hidden="true">✦</span> Ask AI about “{askTitle || "this document"}”</span>
+      <span className="vault-search-meta">{searching ? query.trim() : "Type a question, or press Enter to open the chat"}</span>
+    </>) : null}
+    {canAnswer && !answerFirst ? row(ANSWER_ENTRY, <>
+      <span className="vault-search-row-title vault-search-answer-title"><span aria-hidden="true">✦</span> Answer from my vault</span>
+      <span className="vault-search-meta">A short answer that cites your documents</span>
+    </>) : null}
+    {topicEntries.length ? <li className="vault-search-section" role="presentation" title="Public topics open on the Map's Public space"><span>Explore any topic</span><span/></li> : null}
+    {topicEntries.map((entry) => entry.kind === "topic" ? row(entry, <>
+      <span className={`vault-search-row-title vault-search-topic-title is-${entry.hit.via}`}><span className="vault-search-topic-badge" aria-hidden="true">{entry.hit.via === "ai" ? "✦" : "W"}</span>
+      {entry.hit.via === "ai" ? <>Explore “{entry.hit.topic.label}” with AI</> : entry.hit.topic.label}</span>
+      <span className="vault-search-meta">{entry.hit.via === "ai" ? "Sub-topics from AI on the Public map · uses AI credit" : entry.hit.topic.description || "Wikipedia article"}</span>
+    </>) : null)}
+  </>;
+
   const titleRows = <>
     {documents.length ? <li className="vault-search-section" role="presentation"><span>{searching ? "Titles" : "Recent"}</span><span>{searching ? documents.length : ""}</span></li> : null}
     {shownDocuments.map((hit) => row({ kind: "document", hit }, <>
@@ -587,20 +626,7 @@ export default function VaultSearchPalette({ isOpen, variant = "search", onClose
               {entry.kind === "passage" ? <span className="vault-search-snippet">{highlight(entry.hit.preview, searchedQuery, { matchCase })}</span> : null}
             </>))}
             {featuresEarly ? featureRows : null}
-            {canAsk && !askFirst ? row(ASK_ENTRY, <>
-              <span className="vault-search-row-title vault-search-answer-title"><span aria-hidden="true">✦</span> Ask AI about “{askTitle || "this document"}”</span>
-              <span className="vault-search-meta">{searching ? query.trim() : "Type a question, or press Enter to open the chat"}</span>
-            </>) : null}
-            {canAnswer && !answerFirst ? row(ANSWER_ENTRY, <>
-              <span className="vault-search-row-title vault-search-answer-title"><span aria-hidden="true">✦</span> Answer from my vault</span>
-              <span className="vault-search-meta">A short answer that cites your documents</span>
-            </>) : null}
-            {topicEntries.length ? <li className="vault-search-section" role="presentation" title="Public topics open on the Map's Public space"><span>Explore any topic</span><span/></li> : null}
-            {topicEntries.map((entry) => entry.kind === "topic" ? row(entry, <>
-              <span className={`vault-search-row-title vault-search-topic-title is-${entry.hit.via}`}><span className="vault-search-topic-badge" aria-hidden="true">{entry.hit.via === "ai" ? "✦" : "W"}</span>
-                {entry.hit.via === "ai" ? <>Explore “{entry.hit.topic.label}” with AI</> : entry.hit.topic.label}</span>
-              <span className="vault-search-meta">{entry.hit.via === "ai" ? "Sub-topics from AI on the Public map · uses AI credit" : entry.hit.topic.description || "Wikipedia article"}</span>
-            </>) : null)}
+            {aiAfterMatches ? null : aiRows}
             {titleFind ? null : titleRows}
             {files.length ? <li className="vault-search-section" role="presentation" title={VAULT_SEARCH_SORTS.find((option) => option.id === sort)?.label}>
               <span>{files.length === 1 ? "1 document" : `${files.length} documents`}</span><span>{matchTotal ? `${matchTotal} ${matchTotal === 1 ? "match" : "matches"}` : ""}{results?.complete === false ? " so far" : ""}</span></li> : null}
@@ -616,6 +642,7 @@ export default function VaultSearchPalette({ isOpen, variant = "search", onClose
               {file.lines.map((hit) => row({ kind: "passage", hit }, <span className="vault-search-snippet">{highlight(hit.preview, searchedQuery, { matchCase })}</span>, "is-line"))}
               {file.moreLines ? <li className="vault-search-more-lines" role="presentation">{file.moreLines} more {file.moreLines === 1 ? "line" : "lines"} in this document</li> : null}
             </Fragment>)}
+            {aiAfterMatches ? aiRows : null}
             {featuresEarly ? null : featureRows}
             {related.length ? <li className="vault-search-section" role="presentation" title="No document holds these words; these are close in meaning"><span>Best matches</span><span>{related.length}</span></li> : null}
             {related.map((hit) => row({ kind: "passage", hit }, <>
