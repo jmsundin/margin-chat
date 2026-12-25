@@ -16,7 +16,7 @@ import { apiFetch } from "./apiTransport";
 export const SYNCED_SETTINGS = [
   "margin-chat:features",
   "margin-chat-theme",
-  "margin-chat:notebook",
+  "margin-chat:notebook", "margin-chat:thinks-with-you",
   "margin-chat:quiet-page",
   "margin-chat:dictation-button",
   "margin-chat:dictation-hold-space",
