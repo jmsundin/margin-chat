@@ -153,6 +153,21 @@ assert.equal(reported?.quote, "**bold**");
 assert.equal(reported?.startOffset, "Some more ".length);
 assert.equal(reported?.endOffset, "Some more **bold**".length);
 
+// ⌘B wraps the selected words in bold marks and keeps them selected; pressing it again takes the marks off.
+const beforeBold = text();
+const wordsStart = beforeBold.indexOf("words");
+assert.ok(wordsStart > 0);
+await select(wordsStart, wordsStart + 5);
+await key("b", { ctrlKey: true });
+assert.equal(text(), beforeBold.replace("words", "**words**"), "Ctrl+B makes the selected words bold");
+assert.equal(view.state.sliceDoc(view.state.selection.main.from, view.state.selection.main.to), "words", "the words stay selected, inside the marks");
+await act(async () => { await new Promise((resolve) => setTimeout(resolve, TYPING_SEND_PAUSE_MS + 30)); });
+assert.equal(latest.find((item) => item.id === "body")?.content, "Some more **bold** **words** and a [[Link]].", "the bold is saved in the block's Markdown");
+await key("b", { ctrlKey: true });
+assert.equal(text(), beforeBold, "Ctrl+B again takes the bold off");
+await act(async () => { await new Promise((resolve) => setTimeout(resolve, TYPING_SEND_PAUSE_MS + 30)); });
+assert.equal(latest.find((item) => item.id === "body")?.content, "Some more **bold** words and a [[Link]].");
+
 // A passage across two blocks is reported in the blocks joined with a blank line.
 const crossFrom = text().indexOf("Plan");
 const crossTo = text().indexOf("more");

@@ -113,7 +113,8 @@ export const HELP_GUIDES: HelpGuide[] = [
     steps: [
       { title: "Search", body: "**⌘K** searches the vault by words and by meaning. **⌘O** opens the quick switcher. **⌘F** finds words in the open document." },
       { title: "Map", body: "**⌘G** switches between the document and the map around it." },
-      { title: "Sidebar", body: "**⌘B** shows or hides the sidebar." },
+      { title: "Sidebar", body: "**⌘⇧B** shows or hides the sidebar." },
+      { title: "Bold", body: "**⌘B** makes the selected text bold. Press it again to take the bold off." },
       { title: "Walk between documents", body: "**Ctrl+Alt+↑** opens the parent, **Ctrl+Alt+↓** the first child, and **Ctrl+Alt+←** or **→** the neighbours beside it." },
       { title: "Ask AI", body: "Press **Space** on an empty line. **⌘J** opens Ask at the right, about this document or your whole vault (the switch at its top picks). **Esc** closes whatever is open on top." },
       { title: "Help", body: "**F1** opens and closes this panel." },

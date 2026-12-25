@@ -20,6 +20,7 @@ import { useDictationButton } from "./components/DictationButton";
 import type { DocumentCaretMenu } from "./components/DocumentPanel";
 import { isMarkdownHighlighted, toggleMarkdownHighlight } from "./lib/selectionHighlight";
 import { applySelectionFormat, hasSelectionFormat, type SelectionFormat } from "./lib/selectionFormat";
+import { isSidebarShortcut, SIDEBAR_ARIA_SHORTCUT, sidebarShortcutLabel } from "./lib/sidebarShortcut";
 import { copySelection, hideNativeSelectionMenu, isReselectingSelection } from "./lib/selectionMenu";
 import { apiStorageNamespace } from "./lib/apiTransport";
 import { openThreadAsChat, useBrowserThreadImports, useBrowserWorkspaceCapture, type BrowserCaptureRequest, type BrowserThreadRequest } from "./lib/browserWorkspace";
@@ -1662,7 +1663,7 @@ function WorkspaceAppContent({
       setMaximizedDocumentId(activeConversation.id);
     } else if (!visibleDocumentIds.has(maximizedDocumentId)) setMaximizedDocumentId(null);
   });
-  // Maximize starts with the side panels tucked away (⌘B and the rail still open them)
+  // Maximize starts with the side panels tucked away (⌘⇧B and the rail still open them)
   // and reopens the ones that were open before.
   const panelsBeforeMaximize = useRef<{ sidebar: boolean; rail: boolean } | null>(null);
   useEffect(() => {
@@ -2884,9 +2885,10 @@ function WorkspaceAppContent({
   const toggleSidebarFromShortcut = useEffectEvent(() => handleToggleLeftSidebar());
   useEffect(() => {
     function handleSidebarShortcut(event: KeyboardEvent) {
-      if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey || event.isComposing || event.key.toLowerCase() !== "b") return;
-      // Capture before editor keymaps so this workspace shortcut never also
-      // toggles bold or gets swallowed by a document's keyboard handlers.
+      // ⌘⇧B (Ctrl+Shift+B). Plain ⌘B is left alone, so the editor makes the selection bold.
+      if (!isSidebarShortcut(event)) return;
+      // Capture before editor keymaps so a document's keyboard handlers never swallow it,
+      // and so the browser's own ⌘⇧B (the bookmarks bar) stays out of the way.
       event.preventDefault();
       event.stopPropagation();
       if (!event.repeat) toggleSidebarFromShortcut();
@@ -8906,8 +8908,8 @@ function WorkspaceAppContent({
         <button
           aria-label={leftSidebarOpen ? "Close chat sidebar" : "Open chat sidebar"}
           aria-pressed={leftSidebarOpen}
-          aria-keyshortcuts="Meta+B Control+B"
-          title="Toggle chat sidebar (⌘B / Ctrl+B)"
+          aria-keyshortcuts={SIDEBAR_ARIA_SHORTCUT}
+          title={`Toggle chat sidebar (${sidebarShortcutLabel()})`}
           className="workspace-menu-button"
           onClick={handleToggleLeftSidebar}
           type="button"
@@ -9376,8 +9378,8 @@ function WorkspaceAppContent({
                     {(!leftSidebarOpen || isMobileViewport) && <button
                       aria-label={leftSidebarOpen ? "Close chat sidebar" : "Open chat sidebar"}
                       aria-pressed={leftSidebarOpen}
-                      aria-keyshortcuts="Meta+B Control+B"
-                      title="Toggle chat sidebar (⌘B / Ctrl+B)"
+                      aria-keyshortcuts={SIDEBAR_ARIA_SHORTCUT}
+                      title={`Toggle chat sidebar (${sidebarShortcutLabel()})`}
                       className="workspace-menu-button"
                       onClick={handleToggleLeftSidebar}
                       type="button"

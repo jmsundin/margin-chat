@@ -4,7 +4,9 @@ Choose **New document** to start writing. Existing chats and notes open in the s
 
 LaTeX equations render directly in the editor. New equations default to inline layout, keeping them within the surrounding text. Use `$E = mc^2$` for inline math or explicitly choose `$$...$$` for a display equation on a separate line; `\(...\)` and `\[...\]` are also supported. The block formatting menu's **Math** button opens an equation editor with inline/display layout and a live preview. Click a rendered equation (or focus it and press Enter) to edit its LaTeX; existing equations retain their chosen layout. Save with the button or Cmd/Ctrl+Enter; Escape, Cancel, or clicking outside discards the draft. Equation changes support document undo and redo. Currency and code stay literal, and equations remain LaTeX in saved Markdown.
 
-Press **Command+B** on Mac or **Ctrl+B** on Windows/Linux to open or close the left chat sidebar, including while editing a document. Use the block toolbar's **Bold** button to format text.
+Press **Command+B** on Mac or **Ctrl+B** on Windows/Linux to make the selected text bold; press it again to take the bold off. With nothing selected, it starts bold text at the caret. The **Bold** button in the formatting toolbar does the same for selected text.
+
+Press **Command+Shift+B** on Mac or **Ctrl+Shift+B** on Windows/Linux to open or close the left chat sidebar, including while editing a document.
 
 Switch between **Document**, **Tiles**, and **Map** from the mode menu to the right of **Margin Chat**. Its icon and label show the current mode, and the menu marks your selection. Narrow sidebars keep the mode icon visible; open the menu to see the selected mode's name.
 

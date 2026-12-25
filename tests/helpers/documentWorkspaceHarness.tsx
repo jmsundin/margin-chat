@@ -215,8 +215,9 @@ try {
     initialEditor.commands.setTextSelection({ from: 1, to: initialEditor.state.doc.content.size - 1 });
     initialEditor.view.dom.focus();
   });
-  async function sidebarShortcut(options: KeyboardEventInit, target: any = initialEditor.view.dom) {
-    const event = new browser.KeyboardEvent("keydown", { key: "b", bubbles: true, cancelable: true, ...options });
+  async function pressB(options: KeyboardEventInit, target: any = initialEditor.view.dom) {
+    // Shift makes the letter a capital on most keyboards.
+    const event = new browser.KeyboardEvent("keydown", { key: options.shiftKey ? "B" : "b", bubbles: true, cancelable: true, ...options });
     await act(async () => target.dispatchEvent(event));
     await settle();
     return event;
@@ -225,28 +226,48 @@ try {
   assert(sidebarIsOpen());
   for (const modifier of ["metaKey", "ctrlKey"] as const) {
     for (const shouldBeOpen of [false, true]) {
-      const event = await sidebarShortcut({ [modifier]: true });
-      assert(event.defaultPrevented, `${modifier}+B is reserved for the sidebar even with editor focus.`);
-      assert.equal(sidebarIsOpen(), shouldBeOpen, `${modifier}+B toggles the chat sidebar in both directions.`);
+      const event = await pressB({ [modifier]: true, shiftKey: true });
+      assert(event.defaultPrevented, `${modifier}+Shift+B is reserved for the sidebar even with editor focus.`);
+      assert.equal(sidebarIsOpen(), shouldBeOpen, `${modifier}+Shift+B toggles the chat sidebar in both directions.`);
       assert.deepEqual(latest.conversations[mainId].document, contentBeforeSidebarShortcuts, "Sidebar navigation does not change document content or formatting.");
       assert.equal(initialEditor.isActive("bold"), false, "The sidebar shortcut does not apply editor bold formatting.");
     }
-    checks.push(`${modifier}+B opens and closes the chat sidebar from the document editor without bolding selected text`);
+    checks.push(`${modifier}+Shift+B opens and closes the chat sidebar from the document editor without changing the selected text`);
   }
   for (const options of [
-    { metaKey: true, shiftKey: true }, { ctrlKey: true, altKey: true },
-    { metaKey: true, isComposing: true },
-    {},
-  ]) {
-    await sidebarShortcut(options, container);
-    assert(sidebarIsOpen(), "Shift/Alt variants, composition, auto-repeat, and plain B do not toggle the sidebar.");
+    { metaKey: true }, { ctrlKey: true },
+    { metaKey: true, shiftKey: true, altKey: true }, { ctrlKey: true, altKey: true },
+    { metaKey: true, shiftKey: true, isComposing: true },
+    { shiftKey: true }, {},
+  ] as KeyboardEventInit[]) {
+    const event = await pressB(options, container);
+    assert(sidebarIsOpen(), "Plain Cmd/Ctrl+B, Alt variants, composition, and plain typing do not toggle the sidebar.");
+    if (!options.shiftKey && !options.altKey && (options.metaKey || options.ctrlKey)) {
+      assert(!event.defaultPrevented, "Outside an editor the app leaves plain Cmd/Ctrl+B alone.");
+    }
   }
-  const repeatedShortcut = await sidebarShortcut({ metaKey: true, repeat: true });
-  assert(repeatedShortcut.defaultPrevented, "Holding the shortcut does not leak repeated key presses to the editor's bold command.");
+  const repeatedShortcut = await pressB({ metaKey: true, shiftKey: true, repeat: true });
+  assert(repeatedShortcut.defaultPrevented, "Holding the shortcut does not leak repeated key presses to the editor.");
   assert(sidebarIsOpen(), "Holding the shortcut does not repeatedly toggle the sidebar.");
   assert.deepEqual(latest.conversations[mainId].document, contentBeforeSidebarShortcuts);
   assert.equal(initialEditor.isActive("bold"), false);
-  checks.push("sidebar keyboard navigation ignores extra modifiers, composing text, repeated keys, and plain typing");
+  // Plain Cmd+B (Ctrl+B off a Mac) now reaches the editor and is its bold. With only a caret it
+  // switches bold on for what is typed next, so the document's text stays as it was.
+  const boldModifier = /Mac|iPhone|iPad|iPod/.test(browser.navigator.platform) ? "metaKey" : "ctrlKey";
+  const selectionBeforeBold = { from: initialEditor.state.selection.from, to: initialEditor.state.selection.to };
+  await act(async () => {
+    initialEditor.commands.setTextSelection(selectionBeforeBold.from);
+    initialEditor.view.dom.focus();
+  });
+  for (const shouldBeBold of [true, false]) {
+    const event = await pressB({ [boldModifier]: true });
+    assert(event.defaultPrevented, "The editor takes Cmd/Ctrl+B for itself.");
+    assert.equal(initialEditor.isActive("bold"), shouldBeBold, "Cmd/Ctrl+B turns the editor's bold on and off again.");
+    assert(sidebarIsOpen(), "Bold leaves the sidebar as it is.");
+  }
+  assert.deepEqual(latest.conversations[mainId].document, contentBeforeSidebarShortcuts, "Turning bold on and off at the caret does not change the text.");
+  await act(async () => { initialEditor.commands.setTextSelection(selectionBeforeBold); });
+  checks.push("Cmd/Ctrl+B is the editor's bold; sidebar keyboard navigation ignores it, extra modifiers, composing text, repeated keys, and plain typing");
   const sideId = await createSide();
   assert.equal(latest.conversations[sideId].parentId, mainId);
   assert(latest.conversations[mainId].childIds.includes(sideId));
