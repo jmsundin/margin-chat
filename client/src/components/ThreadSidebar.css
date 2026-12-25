@@ -349,6 +349,12 @@
   padding: 6px 10px;
 }
 .sidebar-content-switcher .sidebar-sort-trigger[aria-expanded="true"] { color: var(--ink); }
+.sidebar-sort-name { display: none; }
+/* On a phone the sort button sits alone on its row: name the current order so it reads as a control. */
+@media (max-width: 720px) {
+  .sidebar-content-switcher.is-sort-only .sidebar-sort-trigger { gap: 6px; min-height: 40px; }
+  .sidebar-content-switcher.is-sort-only .sidebar-sort-name { display: inline; font-size: 13px; font-weight: 500; }
+}
 .sidebar-sort-menu {
   background: var(--rail-body-bg);
   border: 1px solid var(--line);
