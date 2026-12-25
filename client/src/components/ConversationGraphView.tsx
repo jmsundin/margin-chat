@@ -391,6 +391,12 @@ export interface ConversationGraphViewProps {
    * on a big vault that work took seconds each time a note or a topic name changed.
    */
   covered?: boolean;
+  /**
+   * The map's box is being dragged to a new size (the document sheet's edge). The map keeps
+   * following the box, but every layout keeps the size it was made for until the drag ends:
+   * on a phone each step of the drag laid the boxes out again, a third of a second at a time.
+   */
+  resizing?: boolean;
   renderNodeActions?: (conversation: Conversation) => ReactNode;
   /** Creates a vault document; the Landscape's library keeps a paper with it. */
   onCreateDocument?: (args: { title: string; content: string }) => string | null;
@@ -1329,6 +1335,7 @@ export default function ConversationGraphView({
   onFocusCanvas,
   isVisible = true,
   covered = false,
+  resizing = false,
   renderNodeActions,
   onCreateDocument,
   renderNodeMenuActions,
@@ -1524,6 +1531,11 @@ export default function ConversationGraphView({
   const restoringHistoryRef = useRef(false);
   const [restoreRevision, setRestoreRevision] = useState(0);
   const [viewportSize, setViewportSize] = useState({ height: 0, width: 0 });
+  // The size layouts are made for. It is the measured size, except while the map's box is
+  // dragged to a new size: then it stays as it was, and the layouts run once when the drag ends.
+  const layoutSizeRef = useRef(viewportSize);
+  if (!resizing || !layoutSizeRef.current.width) layoutSizeRef.current = viewportSize;
+  const layoutSize = layoutSizeRef.current;
   const [isPanning, setIsPanning] = useState(false);
   const backgroundPressRef = useRef<{ pointerId: number; x: number; y: number; moved: boolean; territoryId?: string } | null>(null);
   const touchPointersRef = useRef(new Map<number, GraphPointer>());
@@ -1743,13 +1755,13 @@ export default function ConversationGraphView({
   const browsingGroups = !isCanvasMode && !documentsOnly && viewportSize.width > 0 && navigation.state.overviewPresentation === "map" && scope.kind === "all" && !focusedTerritory
     && (territories.some((territory) => territory.id !== "__ungrouped__") || unfocusedScene.nodes.length > 4);
   const browsingLayout = useMemo(() => browsingGroups
-    ? layoutMapTerritoryOverview(territories, { x: 0, y: 0, scale: viewport.scale }, viewportSize.width || 1000) : EMPTY_TERRITORY_LAYOUT,
-  [browsingGroups, territories, viewport.scale, viewportSize.width]);
+    ? layoutMapTerritoryOverview(territories, { x: 0, y: 0, scale: viewport.scale }, layoutSize.width || 1000) : EMPTY_TERRITORY_LAYOUT,
+  [browsingGroups, territories, viewport.scale, layoutSize.width]);
   const browsingFootprints = useMemo(() => new Map(browsingLayout.flatMap((territory) => territory.contentsVisible
     ? territory.nodes.map((node) => [node.conversationId, territory.nodeFootprint] as const) : [])), [browsingLayout]);
   const focusedLayout = useMemo(() => focusedTerritory ? layoutFocusedMapTerritory(focusedTerritory,
-    viewportSize.width && viewportSize.height ? viewportSize : { width: 1000, height: 700 }) : null,
-  [focusedTerritory, viewportSize]);
+    layoutSize.width && layoutSize.height ? layoutSize : { width: 1000, height: 700 }) : null,
+  [focusedTerritory, layoutSize]);
   const compactTerritoryNodes = Boolean(focusedTerritoryId) && (viewport.scale < 0.7 || !!focusedLayout?.arranged) && detailLevel !== "reader";
   const compactFootprint = useMemo(() => {
     const footprint = focusedLayout?.arranged ? focusedLayout.nodeFootprint! : GROUP_NODE_FOOTPRINT;
@@ -1770,7 +1782,7 @@ export default function ConversationGraphView({
     if (!isNetworkMode) return null;
     const key = JSON.stringify([unfocusedScene.nodes.map((node) => node.conversationId).sort(), documentConnections, navigation.state.networkIteration]);
     if (networkCache.current?.key !== key) networkCache.current = { key, layout: layoutNetworkMap(unfocusedScene.nodes,
-      viewportSize.width && viewportSize.height ? viewportSize : { width: 1000, height: 700 }, documentConnections,
+      layoutSize.width && layoutSize.height ? layoutSize : { width: 1000, height: 700 }, documentConnections,
       { iteration: navigation.state.networkIteration, pinned: navigation.state.networkPins }) };
     const positions = new Map(networkCache.current.layout.nodes.map((node) => [node.conversationId, node]));
     // Moving or pinning a card must not restart physics for every other card.
@@ -1781,7 +1793,7 @@ export default function ConversationGraphView({
     });
     networkCache.current.layout = { ...networkCache.current.layout, nodes };
     return { ...networkCache.current.layout, nodes };
-  }, [isNetworkMode, unfocusedScene.nodes, viewportSize, documentConnections, navigation.state.networkIteration, navigation.state.networkPins]);
+  }, [isNetworkMode, unfocusedScene.nodes, layoutSize, documentConnections, navigation.state.networkIteration, navigation.state.networkPins]);
   const groupBySubject = !!jev?.enabled && topicEmbeddings.vectors.size > 0;
   // Clusters by meaning before naming, so the AI can name them all in one pass.
   const subjectCache = useRef<{ key: string; subjects: SubjectCluster[] } | null>(null);
@@ -1808,7 +1820,7 @@ export default function ConversationGraphView({
     const key = JSON.stringify([unfocusedScene.nodes.map((node) => node.conversationId).sort(), documentConnections,
       jev?.enabled ? topicEmbeddings.revision : -1, names ? [...names].sort() : null, placesRevision]);
     const placements = jev?.enabled ? topicEmbeddings.placements : undefined;
-    const canvas = viewportSize.width && viewportSize.height ? viewportSize : { width: 1000, height: 700 };
+    const canvas = layoutSize.width && layoutSize.height ? layoutSize : { width: 1000, height: 700 };
     if (clusterCache.current?.key !== key) {
       const fresh = layoutGravityClusters(unfocusedScene.nodes, canvas, documentConnections,
         { createdAt: (id) => { const time = Date.parse(conversations[id]?.createdAt ?? ""); return Number.isNaN(time) ? undefined : time; },
@@ -1826,7 +1838,7 @@ export default function ConversationGraphView({
       return { ...node, x: placed.x, y: placed.y, width: placed.width, height: placed.height };
     });
     return { ...clusterCache.current.layout, nodes };
-  }, [findsTopics, unfocusedScene.nodes, viewportSize, documentConnections, groupBySubject, jev?.enabled, topicEmbeddings.revision,
+  }, [findsTopics, unfocusedScene.nodes, layoutSize, documentConnections, groupBySubject, jev?.enabled, topicEmbeddings.revision,
     baseSubjects, subjectCategories.names, placesRevision, scope.kind, placesKey]);
   // Only Clusters lays cards out by its circles; the Map keeps its own boxes.
   const clusterLayout = isClustersMode ? topicLayout : null;
@@ -1846,8 +1858,8 @@ export default function ConversationGraphView({
   const libraryOwnIds = useMemo(() => libraryMap ? new Set(libraryMap.own.map((entry) => entry.id)) : null, [libraryMap]);
   const libraryWorkTitles = useMemo(() => new Map((libraryMap?.works ?? []).map((work) => [work.id, work.year ? `${work.title} (${work.year})` : work.title])), [libraryMap]);
   const landscapeLayout = useMemo(() => landscapeScene ? { nodes: landscapeScene.nodes,
-    viewport: fitNetworkMapViewport(landscapeScene.nodes, viewportSize.width && viewportSize.height ? viewportSize : { width: 1000, height: 700 }) } : null,
-  [landscapeScene, viewportSize]);
+    viewport: fitNetworkMapViewport(landscapeScene.nodes, layoutSize.width && layoutSize.height ? layoutSize : { width: 1000, height: 700 }) } : null,
+  [landscapeScene, layoutSize]);
   const landscapeRegionClusters = useMemo(() => (landscapeScene?.regions ?? []).map((region) => ({ ...region, hubId: region.hubId as string | null })), [landscapeScene]);
   const landscapeRegionLabels = useClusterLabels({ userId: jev?.userId ?? "", enabled: !!jev?.enabled,
     active: !!jev?.ready && isVisible && isLandscapeMode && !showingLibrary, clusters: landscapeRegionClusters as unknown as GravityCluster[], conversations });
@@ -1943,9 +1955,9 @@ export default function ConversationGraphView({
   }, [openedClusterId, clusterCircles, clusterLayout, isClustersMode, panelView, viewport, viewportSize]);
   const documentLayout = useMemo(() => forceLayout ? { ...forceLayout, arranged: true, centerNodeId: null }
     : documentsOnly ? layoutDocumentMap(unfocusedScene.nodes,
-    viewportSize.width && viewportSize.height ? viewportSize : { width: 1000, height: 700 },
+    layoutSize.width && layoutSize.height ? layoutSize : { width: 1000, height: 700 },
     { mode: documentLayoutMode, connections: documentConnections, centerNodeId: focusedNodeId ?? undefined, outerRingIds: meaningRingIds, family: documentFamily }) : null,
-  [forceLayout, documentsOnly, unfocusedScene.nodes, viewportSize, documentLayoutMode, documentConnections, focusedNodeId, meaningRingIds, documentFamily]);
+  [forceLayout, documentsOnly, unfocusedScene.nodes, layoutSize, documentLayoutMode, documentConnections, focusedNodeId, meaningRingIds, documentFamily]);
   const documentFootprint = useMemo(() => getDocumentNodeFootprint(viewport.scale), [viewport.scale]);
   const mapDocumentIds = useMemo(() => canvasMuse ? unfocusedScene.nodes.map((node) => node.conversationId) : EMPTY_IDS,
     [canvasMuse, unfocusedScene.nodes]);
@@ -1959,8 +1971,8 @@ export default function ConversationGraphView({
   const showCanvasGroupBoxes = isCanvasMode && !covered && !panelView && !documentsOnly && Object.keys(boxGroups).length > 0;
   // Boxes take the screen's shape: tall on a phone held upright, wide on a desktop, so Fit leaves room for titles.
   // The space Fit fills (see fitGraph), rounded so small resizes don't rearrange the boxes.
-  const boxScreenAspect = viewportSize.width && viewportSize.height
-    ? Math.round(10 * Math.max(240, viewportSize.width - 56) / Math.max(220, viewportSize.height - 48 - 40 - canvasFitBelow(viewportSize.width))) / 10 : undefined;
+  const boxScreenAspect = layoutSize.width && layoutSize.height
+    ? Math.round(10 * Math.max(240, layoutSize.width - 56) / Math.max(220, layoutSize.height - 48 - 40 - canvasFitBelow(layoutSize.width))) / 10 : undefined;
   const boxSimilarity = useMemo(() => showCanvasGroupBoxes ? documentSimilarity({ conversations: layoutConversations, connections: documentConnections,
     vectors: topicEmbeddings.vectors, neighbours: topicEmbeddings.neighbours }) : undefined,
   // eslint-disable-next-line react-hooks/exhaustive-deps -- revision says when vectors or neighbours changed in place

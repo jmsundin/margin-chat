@@ -9265,6 +9265,7 @@ function WorkspaceAppContent({
                   <KnowledgeGraphWorkspace
                     onMoreFeatures={openFeatureSettings}
                     isVisible={isGraphView || showMapModal}
+                    resizing={sheetDragging}
                     onToggleSidebar={handleToggleLeftSidebar}
                     sidebarOpen={leftSidebarOpen}
                     onAddChildNote={handleAddMapChildNote}
