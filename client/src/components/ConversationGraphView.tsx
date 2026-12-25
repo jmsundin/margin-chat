@@ -40,6 +40,7 @@ import {
   getConversationGraphNodeDimensions,
   replaceConversationGraphNodes,
   getConversationGraphViewportBounds,
+  getGraphCardLimit,
   graphPlacementIntersectsBounds,
   queryConversationGraphNodeSpatialIndex,
   type ConversationGraphDetail,
@@ -227,8 +228,6 @@ function writeStoredJson(key: string | false | undefined, value: unknown) {
   if (!key) return;
   try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* Storage full or blocked: the lens still works for this visit. */ }
 }
-/** Most document cards drawn at once; more in view are drawn as dots. */
-export const MAX_GRAPH_CARDS = 400;
 /** Below this zoom, large maps draw documents as dots rather than cards. */
 const MIN_CARD_SCALE = 0.05;
 /** Landscape: below this zoom only points and region names are drawn. */
@@ -2234,7 +2233,9 @@ export default function ConversationGraphView({
   // other views keep the cards nearest the center, drawing the rest as dots.
   // Until the viewport is measured and fitted, large maps draw only a few
   // cards, since that first frame is thrown away right after.
-  const largeMap = scene.nodes.length > MAX_GRAPH_CARDS;
+  // The screen decides the most cards: a phone carries about a quarter of a desktop window's.
+  const cardLimit = getGraphCardLimit(viewportSize);
+  const largeMap = scene.nodes.length > cardLimit;
   // Canvas cards shrink with the camera, so only their count and a minimum
   // on-screen size limit them.
   const canvasCards = isCanvasMode && !panelView;
@@ -2243,8 +2244,8 @@ export default function ConversationGraphView({
     // Far out, the landscape's points are the map; cards come once there is room to read them.
     : isLandscapeMode && landscapePoints.length && viewport.scale < LANDSCAPE_CARD_SCALE ? 0
     : largeMap && (!viewportSize.width || !initialSceneFitted) ? PRE_FIT_GRAPH_CARDS
-    : viewport.scale >= 0.9 || !viewportSize.width || canvasCards ? MAX_GRAPH_CARDS
-    : Math.min(MAX_GRAPH_CARDS, Math.max(60, Math.round(3 * viewportSize.width * viewportSize.height / (180 * 96))));
+    : viewport.scale >= 0.9 || !viewportSize.width || canvasCards ? cardLimit
+    : Math.min(cardLimit, Math.max(60, Math.round(3 * viewportSize.width * viewportSize.height / (180 * 96))));
   const cardOverflow = nearbyNodePlacements.length > cardBudget;
   const showClusterDots = clusterDots || (isClustersMode && !panelView && cardOverflow);
   const stageHidden = showTerritories || showClusterDots || canvasGroupsCollapsed;
