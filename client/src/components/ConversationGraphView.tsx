@@ -40,6 +40,7 @@ import {
   getConversationGraphNodeDimensions,
   replaceConversationGraphNodes,
   getConversationGraphViewportBounds,
+  getGraphCardLimit,
   graphPlacementIntersectsBounds,
   queryConversationGraphNodeSpatialIndex,
   type ConversationGraphDetail,
@@ -176,6 +177,13 @@ const LINK_LENS_RADIUS = 120;
 const CAMERA_COMMIT_MS = 64;
 /** How long the camera must rest before a long move goes into Back. */
 const CAMERA_SETTLE_MS = 700;
+/**
+ * Card animations stay off this long after the camera was last moved by hand,
+ * so the camera's last update reaches the cards before they animate again.
+ */
+const CAMERA_REST_MS = 200;
+/** How long a camera flight takes. */
+const CAMERA_FLIGHT_MS = 420;
 
 export type MapScopeChoice = "note" | "around" | "topic" | "all";
 // "Note" (just this note's family) is no longer offered: Around already starts at its family
@@ -220,8 +228,6 @@ function writeStoredJson(key: string | false | undefined, value: unknown) {
   if (!key) return;
   try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* Storage full or blocked: the lens still works for this visit. */ }
 }
-/** Most document cards drawn at once; more in view are drawn as dots. */
-export const MAX_GRAPH_CARDS = 400;
 /** Below this zoom, large maps draw documents as dots rather than cards. */
 const MIN_CARD_SCALE = 0.05;
 /** Landscape: below this zoom only points and region names are drawn. */
@@ -385,6 +391,12 @@ export interface ConversationGraphViewProps {
    * on a big vault that work took seconds each time a note or a topic name changed.
    */
   covered?: boolean;
+  /**
+   * The map's box is being dragged to a new size (the document sheet's edge). The map keeps
+   * following the box, but every layout keeps the size it was made for until the drag ends:
+   * on a phone each step of the drag laid the boxes out again, a third of a second at a time.
+   */
+  resizing?: boolean;
   renderNodeActions?: (conversation: Conversation) => ReactNode;
   /** Creates a vault document; the Landscape's library keeps a paper with it. */
   onCreateDocument?: (args: { title: string; content: string }) => string | null;
@@ -1323,6 +1335,7 @@ export default function ConversationGraphView({
   onFocusCanvas,
   isVisible = true,
   covered = false,
+  resizing = false,
   renderNodeActions,
   onCreateDocument,
   renderNodeMenuActions,
@@ -1518,6 +1531,11 @@ export default function ConversationGraphView({
   const restoringHistoryRef = useRef(false);
   const [restoreRevision, setRestoreRevision] = useState(0);
   const [viewportSize, setViewportSize] = useState({ height: 0, width: 0 });
+  // The size layouts are made for. It is the measured size, except while the map's box is
+  // dragged to a new size: then it stays as it was, and the layouts run once when the drag ends.
+  const layoutSizeRef = useRef(viewportSize);
+  if (!resizing || !layoutSizeRef.current.width) layoutSizeRef.current = viewportSize;
+  const layoutSize = layoutSizeRef.current;
   const [isPanning, setIsPanning] = useState(false);
   const backgroundPressRef = useRef<{ pointerId: number; x: number; y: number; moved: boolean; territoryId?: string } | null>(null);
   const touchPointersRef = useRef(new Map<number, GraphPointer>());
@@ -1737,13 +1755,13 @@ export default function ConversationGraphView({
   const browsingGroups = !isCanvasMode && !documentsOnly && viewportSize.width > 0 && navigation.state.overviewPresentation === "map" && scope.kind === "all" && !focusedTerritory
     && (territories.some((territory) => territory.id !== "__ungrouped__") || unfocusedScene.nodes.length > 4);
   const browsingLayout = useMemo(() => browsingGroups
-    ? layoutMapTerritoryOverview(territories, { x: 0, y: 0, scale: viewport.scale }, viewportSize.width || 1000) : EMPTY_TERRITORY_LAYOUT,
-  [browsingGroups, territories, viewport.scale, viewportSize.width]);
+    ? layoutMapTerritoryOverview(territories, { x: 0, y: 0, scale: viewport.scale }, layoutSize.width || 1000) : EMPTY_TERRITORY_LAYOUT,
+  [browsingGroups, territories, viewport.scale, layoutSize.width]);
   const browsingFootprints = useMemo(() => new Map(browsingLayout.flatMap((territory) => territory.contentsVisible
     ? territory.nodes.map((node) => [node.conversationId, territory.nodeFootprint] as const) : [])), [browsingLayout]);
   const focusedLayout = useMemo(() => focusedTerritory ? layoutFocusedMapTerritory(focusedTerritory,
-    viewportSize.width && viewportSize.height ? viewportSize : { width: 1000, height: 700 }) : null,
-  [focusedTerritory, viewportSize]);
+    layoutSize.width && layoutSize.height ? layoutSize : { width: 1000, height: 700 }) : null,
+  [focusedTerritory, layoutSize]);
   const compactTerritoryNodes = Boolean(focusedTerritoryId) && (viewport.scale < 0.7 || !!focusedLayout?.arranged) && detailLevel !== "reader";
   const compactFootprint = useMemo(() => {
     const footprint = focusedLayout?.arranged ? focusedLayout.nodeFootprint! : GROUP_NODE_FOOTPRINT;
@@ -1764,7 +1782,7 @@ export default function ConversationGraphView({
     if (!isNetworkMode) return null;
     const key = JSON.stringify([unfocusedScene.nodes.map((node) => node.conversationId).sort(), documentConnections, navigation.state.networkIteration]);
     if (networkCache.current?.key !== key) networkCache.current = { key, layout: layoutNetworkMap(unfocusedScene.nodes,
-      viewportSize.width && viewportSize.height ? viewportSize : { width: 1000, height: 700 }, documentConnections,
+      layoutSize.width && layoutSize.height ? layoutSize : { width: 1000, height: 700 }, documentConnections,
       { iteration: navigation.state.networkIteration, pinned: navigation.state.networkPins }) };
     const positions = new Map(networkCache.current.layout.nodes.map((node) => [node.conversationId, node]));
     // Moving or pinning a card must not restart physics for every other card.
@@ -1775,7 +1793,7 @@ export default function ConversationGraphView({
     });
     networkCache.current.layout = { ...networkCache.current.layout, nodes };
     return { ...networkCache.current.layout, nodes };
-  }, [isNetworkMode, unfocusedScene.nodes, viewportSize, documentConnections, navigation.state.networkIteration, navigation.state.networkPins]);
+  }, [isNetworkMode, unfocusedScene.nodes, layoutSize, documentConnections, navigation.state.networkIteration, navigation.state.networkPins]);
   const groupBySubject = !!jev?.enabled && topicEmbeddings.vectors.size > 0;
   // Clusters by meaning before naming, so the AI can name them all in one pass.
   const subjectCache = useRef<{ key: string; subjects: SubjectCluster[] } | null>(null);
@@ -1802,7 +1820,7 @@ export default function ConversationGraphView({
     const key = JSON.stringify([unfocusedScene.nodes.map((node) => node.conversationId).sort(), documentConnections,
       jev?.enabled ? topicEmbeddings.revision : -1, names ? [...names].sort() : null, placesRevision]);
     const placements = jev?.enabled ? topicEmbeddings.placements : undefined;
-    const canvas = viewportSize.width && viewportSize.height ? viewportSize : { width: 1000, height: 700 };
+    const canvas = layoutSize.width && layoutSize.height ? layoutSize : { width: 1000, height: 700 };
     if (clusterCache.current?.key !== key) {
       const fresh = layoutGravityClusters(unfocusedScene.nodes, canvas, documentConnections,
         { createdAt: (id) => { const time = Date.parse(conversations[id]?.createdAt ?? ""); return Number.isNaN(time) ? undefined : time; },
@@ -1820,7 +1838,7 @@ export default function ConversationGraphView({
       return { ...node, x: placed.x, y: placed.y, width: placed.width, height: placed.height };
     });
     return { ...clusterCache.current.layout, nodes };
-  }, [findsTopics, unfocusedScene.nodes, viewportSize, documentConnections, groupBySubject, jev?.enabled, topicEmbeddings.revision,
+  }, [findsTopics, unfocusedScene.nodes, layoutSize, documentConnections, groupBySubject, jev?.enabled, topicEmbeddings.revision,
     baseSubjects, subjectCategories.names, placesRevision, scope.kind, placesKey]);
   // Only Clusters lays cards out by its circles; the Map keeps its own boxes.
   const clusterLayout = isClustersMode ? topicLayout : null;
@@ -1840,8 +1858,8 @@ export default function ConversationGraphView({
   const libraryOwnIds = useMemo(() => libraryMap ? new Set(libraryMap.own.map((entry) => entry.id)) : null, [libraryMap]);
   const libraryWorkTitles = useMemo(() => new Map((libraryMap?.works ?? []).map((work) => [work.id, work.year ? `${work.title} (${work.year})` : work.title])), [libraryMap]);
   const landscapeLayout = useMemo(() => landscapeScene ? { nodes: landscapeScene.nodes,
-    viewport: fitNetworkMapViewport(landscapeScene.nodes, viewportSize.width && viewportSize.height ? viewportSize : { width: 1000, height: 700 }) } : null,
-  [landscapeScene, viewportSize]);
+    viewport: fitNetworkMapViewport(landscapeScene.nodes, layoutSize.width && layoutSize.height ? layoutSize : { width: 1000, height: 700 }) } : null,
+  [landscapeScene, layoutSize]);
   const landscapeRegionClusters = useMemo(() => (landscapeScene?.regions ?? []).map((region) => ({ ...region, hubId: region.hubId as string | null })), [landscapeScene]);
   const landscapeRegionLabels = useClusterLabels({ userId: jev?.userId ?? "", enabled: !!jev?.enabled,
     active: !!jev?.ready && isVisible && isLandscapeMode && !showingLibrary, clusters: landscapeRegionClusters as unknown as GravityCluster[], conversations });
@@ -1937,9 +1955,9 @@ export default function ConversationGraphView({
   }, [openedClusterId, clusterCircles, clusterLayout, isClustersMode, panelView, viewport, viewportSize]);
   const documentLayout = useMemo(() => forceLayout ? { ...forceLayout, arranged: true, centerNodeId: null }
     : documentsOnly ? layoutDocumentMap(unfocusedScene.nodes,
-    viewportSize.width && viewportSize.height ? viewportSize : { width: 1000, height: 700 },
+    layoutSize.width && layoutSize.height ? layoutSize : { width: 1000, height: 700 },
     { mode: documentLayoutMode, connections: documentConnections, centerNodeId: focusedNodeId ?? undefined, outerRingIds: meaningRingIds, family: documentFamily }) : null,
-  [forceLayout, documentsOnly, unfocusedScene.nodes, viewportSize, documentLayoutMode, documentConnections, focusedNodeId, meaningRingIds, documentFamily]);
+  [forceLayout, documentsOnly, unfocusedScene.nodes, layoutSize, documentLayoutMode, documentConnections, focusedNodeId, meaningRingIds, documentFamily]);
   const documentFootprint = useMemo(() => getDocumentNodeFootprint(viewport.scale), [viewport.scale]);
   const mapDocumentIds = useMemo(() => canvasMuse ? unfocusedScene.nodes.map((node) => node.conversationId) : EMPTY_IDS,
     [canvasMuse, unfocusedScene.nodes]);
@@ -1953,8 +1971,8 @@ export default function ConversationGraphView({
   const showCanvasGroupBoxes = isCanvasMode && !covered && !panelView && !documentsOnly && Object.keys(boxGroups).length > 0;
   // Boxes take the screen's shape: tall on a phone held upright, wide on a desktop, so Fit leaves room for titles.
   // The space Fit fills (see fitGraph), rounded so small resizes don't rearrange the boxes.
-  const boxScreenAspect = viewportSize.width && viewportSize.height
-    ? Math.round(10 * Math.max(240, viewportSize.width - 56) / Math.max(220, viewportSize.height - 48 - 40 - canvasFitBelow(viewportSize.width))) / 10 : undefined;
+  const boxScreenAspect = layoutSize.width && layoutSize.height
+    ? Math.round(10 * Math.max(240, layoutSize.width - 56) / Math.max(220, layoutSize.height - 48 - 40 - canvasFitBelow(layoutSize.width))) / 10 : undefined;
   const boxSimilarity = useMemo(() => showCanvasGroupBoxes ? documentSimilarity({ conversations: layoutConversations, connections: documentConnections,
     vectors: topicEmbeddings.vectors, neighbours: topicEmbeddings.neighbours }) : undefined,
   // eslint-disable-next-line react-hooks/exhaustive-deps -- revision says when vectors or neighbours changed in place
@@ -2227,7 +2245,9 @@ export default function ConversationGraphView({
   // other views keep the cards nearest the center, drawing the rest as dots.
   // Until the viewport is measured and fitted, large maps draw only a few
   // cards, since that first frame is thrown away right after.
-  const largeMap = scene.nodes.length > MAX_GRAPH_CARDS;
+  // The screen decides the most cards: a phone carries about a quarter of a desktop window's.
+  const cardLimit = getGraphCardLimit(viewportSize);
+  const largeMap = scene.nodes.length > cardLimit;
   // Canvas cards shrink with the camera, so only their count and a minimum
   // on-screen size limit them.
   const canvasCards = isCanvasMode && !panelView;
@@ -2236,8 +2256,8 @@ export default function ConversationGraphView({
     // Far out, the landscape's points are the map; cards come once there is room to read them.
     : isLandscapeMode && landscapePoints.length && viewport.scale < LANDSCAPE_CARD_SCALE ? 0
     : largeMap && (!viewportSize.width || !initialSceneFitted) ? PRE_FIT_GRAPH_CARDS
-    : viewport.scale >= 0.9 || !viewportSize.width || canvasCards ? MAX_GRAPH_CARDS
-    : Math.min(MAX_GRAPH_CARDS, Math.max(60, Math.round(3 * viewportSize.width * viewportSize.height / (180 * 96))));
+    : viewport.scale >= 0.9 || !viewportSize.width || canvasCards ? cardLimit
+    : Math.min(cardLimit, Math.max(60, Math.round(3 * viewportSize.width * viewportSize.height / (180 * 96))));
   const cardOverflow = nearbyNodePlacements.length > cardBudget;
   const showClusterDots = clusterDots || (isClustersMode && !panelView && cardOverflow);
   const stageHidden = showTerritories || showClusterDots || canvasGroupsCollapsed;
@@ -2560,9 +2580,20 @@ export default function ConversationGraphView({
   const showMinimap = scene.nodes.length > 4 && !focusedLayout?.arranged && !browsingGroups && !documentsOnly;
   // Styles follow the live camera, so a render in the middle of a pan never puts the stage back.
   const liveViewport = viewportStateRef.current;
-  const stageStyle = {
+  // The stage carries the camera and draws nothing itself, so it needs no size.
+  const stageStyle = { transform: stageTransform(liveViewport) } as CSSProperties;
+  // Its content is drawn at the size it has on screen: scaled by the zoom React
+  // last heard of, inside a layer that undoes exactly that scale. The two cancel,
+  // so cards and lines sit where they always did, but the browser keeps their
+  // picture in screen pixels (about a screen's worth) and not in map pixels,
+  // where a zoomed-out phone had to hold the whole map at full size. Between
+  // camera updates only the stage's own transform changes, so a pan still
+  // repaints nothing.
+  const drawnScale = Math.max(viewport.scale, Number.EPSILON);
+  const stageLayerStyle = { transform: `scale(${1 / drawnScale})` } as CSSProperties;
+  const stageContentStyle = {
     height: `${scene.height}px`,
-    transform: stageTransform(liveViewport),
+    transform: `scale(${drawnScale})`,
     width: `${scene.width}px`,
   } as CSSProperties;
   const gridLayerStyle = gridStyle(liveViewport) as CSSProperties;
@@ -2614,14 +2645,32 @@ export default function ConversationGraphView({
   // by hand away from it, far enough, puts it into Back once the camera rests.
   const cameraAnchorRef = useRef<GraphViewport>(viewport);
   const cameraSettleRef = useRef(0);
+  const cameraRestRef = useRef(0);
   const flightRef = useRef(0);
-  useEffect(() => () => { window.clearTimeout(cameraSettleRef.current); window.cancelAnimationFrame(flightRef.current); }, []);
+  useEffect(() => () => { window.clearTimeout(cameraSettleRef.current); window.clearTimeout(cameraRestRef.current); window.cancelAnimationFrame(flightRef.current); }, []);
+  /**
+   * Marks the canvas while the camera is in motion, by hand or in a flight;
+   * GraphFocusLayout.css switches card animations off under the mark. A zoom
+   * restyles every card at each camera update, and animating each step
+   * restarted hundreds of animations many times a second on a phone. Set on
+   * the element itself, like the camera, so a move costs no render. `restMs`
+   * takes the mark off again that long after the last call, so a motion that
+   * is cut short can never leave it on.
+   */
+  const markCameraMoving = useCallback((restMs: number) => {
+    window.clearTimeout(cameraRestRef.current);
+    const element = viewportRef.current;
+    if (!element) return;
+    element.toggleAttribute("data-camera-moving", restMs > 0);
+    if (restMs > 0) cameraRestRef.current = window.setTimeout(() => viewportRef.current?.removeAttribute("data-camera-moving"), restMs);
+  }, []);
   const applyViewport = useCallback((nextViewport: GraphViewport) => {
     setCamera(nextViewport);
     cameraAnchorRef.current = nextViewport;
   }, [setCamera]);
   const moveCameraByHand = useCallback((nextViewport: GraphViewport) => {
     window.cancelAnimationFrame(flightRef.current);
+    markCameraMoving(CAMERA_REST_MS);
     setCamera(nextViewport, true);
     window.clearTimeout(cameraSettleRef.current);
     cameraSettleRef.current = window.setTimeout(() => {
@@ -2630,7 +2679,7 @@ export default function ConversationGraphView({
       navigation.recordCamera(anchor);
       cameraAnchorRef.current = current;
     }, CAMERA_SETTLE_MS);
-  }, [setCamera, navigation.recordCamera]);
+  }, [setCamera, markCameraMoving, navigation.recordCamera]);
   /** Glides the camera to `target`; a long flight goes into Back like a long pan. */
   const flyTo = useCallback((target: GraphViewport, done?: () => void) => {
     const element = viewportRef.current;
@@ -2640,16 +2689,18 @@ export default function ConversationGraphView({
     const size = { width: element?.clientWidth ?? 0, height: element?.clientHeight ?? 0 };
     if (size.width && isBigCameraMove(cameraAnchorRef.current, target, size)) navigation.recordCamera(cameraAnchorRef.current);
     const still = typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (!size.width || still) { applyViewport(target); done?.(); return; }
+    if (!size.width || still) { markCameraMoving(0); applyViewport(target); done?.(); return; }
     const start = performance.now();
+    // Cards animate again once the flight lands, so what `done` rearranges still glides into place.
+    markCameraMoving(CAMERA_FLIGHT_MS + CAMERA_REST_MS);
     const step = (now: number) => {
-      const progress = Math.min(1, (now - start) / 420);
+      const progress = Math.min(1, (now - start) / CAMERA_FLIGHT_MS);
       applyViewport(progress < 1 ? interpolateViewport(from, target, size, progress) : target);
       if (progress < 1) flightRef.current = window.requestAnimationFrame(step);
-      else { flightRef.current = 0; done?.(); }
+      else { flightRef.current = 0; markCameraMoving(0); done?.(); }
     };
     flightRef.current = window.requestAnimationFrame(step);
-  }, [applyViewport, navigation.recordCamera]);
+  }, [applyViewport, markCameraMoving, navigation.recordCamera]);
   // Back and Forward land somewhere new; long moves are measured from there.
   useLayoutEffect(() => { cameraAnchorRef.current = viewportStateRef.current; }, [restoreRevision]);
   /** Landscape: a region's name flies the camera to frame the region. */
@@ -4916,6 +4967,8 @@ export default function ConversationGraphView({
             data-scene-node-count={scene.nodes.length}
             style={stageStyle}
           >
+            <div className="conversation-graph-stage-layer" style={stageLayerStyle}>
+            <div className="conversation-graph-stage-content" style={stageContentStyle}>
             {marqueeBounds ? (
               <div
                 aria-hidden="true"
@@ -5115,6 +5168,8 @@ export default function ConversationGraphView({
                 />
               ) : null;
             })}
+            </div>
+            </div>
           </div>
           {overlayContext ? renderMapOverlay!(overlayContext) : null}
 

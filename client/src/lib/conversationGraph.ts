@@ -214,6 +214,41 @@ function getSpatialCellKey(column: number, row: number) {
   return `${column}:${row}`;
 }
 
+/** Most document cards drawn at once, on any screen; more in view are drawn as dots. */
+export const MAX_GRAPH_CARDS = 400;
+/** Fewest cards a small screen still gets before the rest become dots. */
+const MIN_GRAPH_CARDS = 60;
+/** Screen area that earns one card. A 1440 by 800 window reaches MAX_GRAPH_CARDS; an upright phone gets about 100. */
+const GRAPH_CARD_SCREEN_AREA = 2_800;
+/** Screens narrower than this (on their short side) keep a smaller margin of cards around the view. */
+const GRAPH_FULL_OVERSCAN_SIDE = 720;
+
+/**
+ * The most cards the map draws at once, from the size of the map's own area
+ * on screen. Every card is a full element with its buttons, and a phone that
+ * carried as many as a desktop window ran out of memory (Dec 2026).
+ * Before the area is measured there is nothing to go by, so the cap applies.
+ */
+export function getGraphCardLimit(viewportSize: { height: number; width: number }) {
+  if (!viewportSize.width || !viewportSize.height) return MAX_GRAPH_CARDS;
+  const cards = Math.round(viewportSize.width * viewportSize.height / GRAPH_CARD_SCREEN_AREA);
+  return Math.min(MAX_GRAPH_CARDS, Math.max(MIN_GRAPH_CARDS, cards));
+}
+
+/**
+ * How far past each edge of the view cards are kept, in screen pixels, so a
+ * pan doesn't show empty space before the next cards arrive. A phone's finger
+ * travels fewer pixels than a pointer on a wide screen, and the same margin
+ * there held several screens of cards nobody saw: narrow views scale it down,
+ * to half at most.
+ */
+export function getConversationGraphOverscan(viewportSize: { height: number; width: number }) {
+  const longSide = Math.max(viewportSize.width, viewportSize.height);
+  const shortSide = Math.min(viewportSize.width, viewportSize.height);
+  const narrow = Math.max(0.5, Math.min(1, shortSide / GRAPH_FULL_OVERSCAN_SIDE));
+  return Math.max(360, Math.min(760, longSide * 0.65)) * narrow;
+}
+
 export function getConversationGraphViewportBounds(args: {
   overscan?: number;
   viewport: { scale: number; x: number; y: number };
@@ -225,7 +260,7 @@ export function getConversationGraphViewportBounds(args: {
     args.viewportSize.width || GRAPH_VIEWPORT_FALLBACK_WIDTH;
   const overscan =
     args.overscan ??
-    Math.max(360, Math.min(760, Math.max(viewportWidth, viewportHeight) * 0.65));
+    getConversationGraphOverscan({ height: viewportHeight, width: viewportWidth });
   const scale = Math.max(args.viewport.scale, Number.EPSILON);
 
   return {

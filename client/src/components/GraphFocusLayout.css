@@ -9,6 +9,12 @@
 .graph-map-exploration .is-moving-nodes .conversation-graph-node,
 .graph-map-exploration .is-moving-nodes .conversation-graph-group-hull,
 .graph-map-exploration .is-moving-nodes .conversation-graph-group-node { transition: none; }
+/* While the camera moves (a pan, a pinch, the wheel, a flight) the view marks itself.
+   A zoom restyles every card at each camera update; animating each step restarted
+   hundreds of animations many times a second, which a phone could not carry. */
+.graph-map-exploration [data-camera-moving] .conversation-graph-node,
+.graph-map-exploration [data-camera-moving] .conversation-graph-group-hull,
+.graph-map-exploration [data-camera-moving] .conversation-graph-group-node { transition: none; }
 @media (prefers-reduced-motion: reduce) {
   .graph-map-exploration .conversation-graph-node,
   .graph-map-exploration .conversation-graph-group-hull,
