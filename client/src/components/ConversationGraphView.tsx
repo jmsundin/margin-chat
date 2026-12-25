@@ -176,6 +176,13 @@ const LINK_LENS_RADIUS = 120;
 const CAMERA_COMMIT_MS = 64;
 /** How long the camera must rest before a long move goes into Back. */
 const CAMERA_SETTLE_MS = 700;
+/**
+ * Card animations stay off this long after the camera was last moved by hand,
+ * so the camera's last update reaches the cards before they animate again.
+ */
+const CAMERA_REST_MS = 200;
+/** How long a camera flight takes. */
+const CAMERA_FLIGHT_MS = 420;
 
 export type MapScopeChoice = "note" | "around" | "topic" | "all";
 // "Note" (just this note's family) is no longer offered: Around already starts at its family
@@ -2614,14 +2621,32 @@ export default function ConversationGraphView({
   // by hand away from it, far enough, puts it into Back once the camera rests.
   const cameraAnchorRef = useRef<GraphViewport>(viewport);
   const cameraSettleRef = useRef(0);
+  const cameraRestRef = useRef(0);
   const flightRef = useRef(0);
-  useEffect(() => () => { window.clearTimeout(cameraSettleRef.current); window.cancelAnimationFrame(flightRef.current); }, []);
+  useEffect(() => () => { window.clearTimeout(cameraSettleRef.current); window.clearTimeout(cameraRestRef.current); window.cancelAnimationFrame(flightRef.current); }, []);
+  /**
+   * Marks the canvas while the camera is in motion, by hand or in a flight;
+   * GraphFocusLayout.css switches card animations off under the mark. A zoom
+   * restyles every card at each camera update, and animating each step
+   * restarted hundreds of animations many times a second on a phone. Set on
+   * the element itself, like the camera, so a move costs no render. `restMs`
+   * takes the mark off again that long after the last call, so a motion that
+   * is cut short can never leave it on.
+   */
+  const markCameraMoving = useCallback((restMs: number) => {
+    window.clearTimeout(cameraRestRef.current);
+    const element = viewportRef.current;
+    if (!element) return;
+    element.toggleAttribute("data-camera-moving", restMs > 0);
+    if (restMs > 0) cameraRestRef.current = window.setTimeout(() => viewportRef.current?.removeAttribute("data-camera-moving"), restMs);
+  }, []);
   const applyViewport = useCallback((nextViewport: GraphViewport) => {
     setCamera(nextViewport);
     cameraAnchorRef.current = nextViewport;
   }, [setCamera]);
   const moveCameraByHand = useCallback((nextViewport: GraphViewport) => {
     window.cancelAnimationFrame(flightRef.current);
+    markCameraMoving(CAMERA_REST_MS);
     setCamera(nextViewport, true);
     window.clearTimeout(cameraSettleRef.current);
     cameraSettleRef.current = window.setTimeout(() => {
@@ -2630,7 +2655,7 @@ export default function ConversationGraphView({
       navigation.recordCamera(anchor);
       cameraAnchorRef.current = current;
     }, CAMERA_SETTLE_MS);
-  }, [setCamera, navigation.recordCamera]);
+  }, [setCamera, markCameraMoving, navigation.recordCamera]);
   /** Glides the camera to `target`; a long flight goes into Back like a long pan. */
   const flyTo = useCallback((target: GraphViewport, done?: () => void) => {
     const element = viewportRef.current;
@@ -2640,16 +2665,18 @@ export default function ConversationGraphView({
     const size = { width: element?.clientWidth ?? 0, height: element?.clientHeight ?? 0 };
     if (size.width && isBigCameraMove(cameraAnchorRef.current, target, size)) navigation.recordCamera(cameraAnchorRef.current);
     const still = typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (!size.width || still) { applyViewport(target); done?.(); return; }
+    if (!size.width || still) { markCameraMoving(0); applyViewport(target); done?.(); return; }
     const start = performance.now();
+    // Cards animate again once the flight lands, so what `done` rearranges still glides into place.
+    markCameraMoving(CAMERA_FLIGHT_MS + CAMERA_REST_MS);
     const step = (now: number) => {
-      const progress = Math.min(1, (now - start) / 420);
+      const progress = Math.min(1, (now - start) / CAMERA_FLIGHT_MS);
       applyViewport(progress < 1 ? interpolateViewport(from, target, size, progress) : target);
       if (progress < 1) flightRef.current = window.requestAnimationFrame(step);
-      else { flightRef.current = 0; done?.(); }
+      else { flightRef.current = 0; markCameraMoving(0); done?.(); }
     };
     flightRef.current = window.requestAnimationFrame(step);
-  }, [applyViewport, navigation.recordCamera]);
+  }, [applyViewport, markCameraMoving, navigation.recordCamera]);
   // Back and Forward land somewhere new; long moves are measured from there.
   useLayoutEffect(() => { cameraAnchorRef.current = viewportStateRef.current; }, [restoreRevision]);
   /** Landscape: a region's name flies the camera to frame the region. */
