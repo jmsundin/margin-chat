@@ -9538,6 +9538,27 @@ button {
   transition: none;
 }
 
+/* The stage carries the camera and draws nothing itself. Its content is drawn
+   in this layer at the size it has on screen: the content is scaled by the zoom
+   and the layer undoes that scale (ConversationGraphView sets both), so the
+   browser keeps the map's picture in screen pixels, about a screen's worth.
+   Drawn straight on the stage, the picture was in map pixels and grew as the
+   map zoomed out, until a phone ran out of memory. */
+.conversation-graph-stage-layer {
+  left: 0;
+  position: absolute;
+  top: 0;
+  transform-origin: 0 0;
+  will-change: transform;
+}
+
+.conversation-graph-stage-content {
+  left: 0;
+  position: absolute;
+  top: 0;
+  transform-origin: 0 0;
+}
+
 .conversation-graph-edges {
   inset: 0;
   overflow: visible;

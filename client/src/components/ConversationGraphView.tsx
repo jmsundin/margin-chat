@@ -2568,9 +2568,20 @@ export default function ConversationGraphView({
   const showMinimap = scene.nodes.length > 4 && !focusedLayout?.arranged && !browsingGroups && !documentsOnly;
   // Styles follow the live camera, so a render in the middle of a pan never puts the stage back.
   const liveViewport = viewportStateRef.current;
-  const stageStyle = {
+  // The stage carries the camera and draws nothing itself, so it needs no size.
+  const stageStyle = { transform: stageTransform(liveViewport) } as CSSProperties;
+  // Its content is drawn at the size it has on screen: scaled by the zoom React
+  // last heard of, inside a layer that undoes exactly that scale. The two cancel,
+  // so cards and lines sit where they always did, but the browser keeps their
+  // picture in screen pixels (about a screen's worth) and not in map pixels,
+  // where a zoomed-out phone had to hold the whole map at full size. Between
+  // camera updates only the stage's own transform changes, so a pan still
+  // repaints nothing.
+  const drawnScale = Math.max(viewport.scale, Number.EPSILON);
+  const stageLayerStyle = { transform: `scale(${1 / drawnScale})` } as CSSProperties;
+  const stageContentStyle = {
     height: `${scene.height}px`,
-    transform: stageTransform(liveViewport),
+    transform: `scale(${drawnScale})`,
     width: `${scene.width}px`,
   } as CSSProperties;
   const gridLayerStyle = gridStyle(liveViewport) as CSSProperties;
@@ -4944,6 +4955,8 @@ export default function ConversationGraphView({
             data-scene-node-count={scene.nodes.length}
             style={stageStyle}
           >
+            <div className="conversation-graph-stage-layer" style={stageLayerStyle}>
+            <div className="conversation-graph-stage-content" style={stageContentStyle}>
             {marqueeBounds ? (
               <div
                 aria-hidden="true"
@@ -5143,6 +5156,8 @@ export default function ConversationGraphView({
                 />
               ) : null;
             })}
+            </div>
+            </div>
           </div>
           {overlayContext ? renderMapOverlay!(overlayContext) : null}
 
