@@ -821,6 +821,8 @@ export default function ThreadSidebar({
           aria-expanded={sortMenuOpen} aria-controls={sortMenuOpen ? "sidebar-sort-menu" : undefined} aria-label={triggerLabel}
           title={filterCount ? `Sort: ${sortLabel} · ${filterCount} filter${filterCount === 1 ? "" : "s"}` : `Sort${filtering ? " and filter" : ""}: ${sortLabel}`}
           onClick={() => { setOpenMenuState(null); setSortMenuOpen((value) => !value); }}>
+          {/* Phones name the order beside the icon, since there is no hover title to say it. */}
+          <span className="sidebar-sort-name" aria-hidden="true">{sortLabel}</span>
           {filterCount ? <FilterIcon /> : <SortIcon />}
           {filterCount ? <span className="sidebar-sort-badge" aria-hidden="true">{filterCount}</span> : null}
         </button>
