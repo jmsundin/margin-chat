@@ -60,9 +60,9 @@ export function placePills(spots: { id: string; top: number | null }[], from: nu
 
 /**
  * Phones: the page's margin notes as pills over the page's right edge, each level with its passage, brought in by a
- * swipe left on the page (the title's swipe goes to side documents) or the Notes button. The page keeps its width
- * under them and stays in use. A tap on a pill opens its note under the page. A swipe right, the Notes button or
- * Escape puts them away.
+ * swipe left on the page (the title's swipe goes to side documents). The page keeps its width under them and stays
+ * in use. A tap on a pill opens its note under the page. A swipe right or Escape puts them away. (The Notes button
+ * opens the notes as a list instead: see PhoneNotesList.)
  */
 export default function PhoneNotePills({ bodyRef, entries, label, openId, onOpen, onClose }: {
   bodyRef: RefObject<HTMLDivElement | null>;
@@ -152,10 +152,13 @@ export default function PhoneNotePills({ bodyRef, entries, label, openId, onOpen
   </div>;
 }
 
-/** Phones: the button, bottom left, that brings the page's note pills in and puts them away. It leaves with the header on the way down a page. */
+/**
+ * Phones: the button, bottom left, that says how many notes the page has and opens them as a list (PhoneNotesList).
+ * `out` lights it while what it opens is showing. It leaves with the header on the way down a page.
+ */
 export function PhoneNotesButton({ count, out, onToggle }: { count: number; out: boolean; onToggle: () => void }) {
   return <button type="button" className={`phone-notes-button${out ? " is-out" : ""}`} aria-pressed={out}
-    aria-label={out ? "Hide the margin notes" : `Show the margin notes (${count})`} onClick={onToggle}>
+    aria-label={out ? "Hide the margin notes" : `List the margin notes (${count})`} onClick={onToggle}>
     {NOTE_ICON}<span>Notes · {count}</span>
   </button>;
 }

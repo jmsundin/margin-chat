@@ -44,6 +44,8 @@ body:has(.document-body.is-html-page[data-html-view="page"]):not(:has(.document-
 /* An open margin note's sheet is the note and the keyboard bar only: a tap in it brings the keyboard up
    by itself (MobileKeyboardDirect), and Ask AI and Talk are in the bar, so the stack would only cover it. */
 body:has(.note-sheet) .mobile-dock { visibility: hidden; }
+/* The list of a page's notes is a sheet too: the stack sat over the jump arrows down its right side. */
+body:has(.phone-notes-list) .mobile-dock { visibility: hidden; }
 /* Ask (⋯ → Ask…, and search's Ask) fills the screen with its own box and send button at the bottom,
    where the stack sat over the send button. */
 body:has(.note-chat) .mobile-dock { visibility: hidden; }

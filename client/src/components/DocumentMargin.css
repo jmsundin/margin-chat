@@ -149,6 +149,39 @@ button.document-margin-note-title.is-fold:focus-visible { outline: 2px solid var
 .document-margin-links.is-shown-links .is-linked path { stroke-width: 1.8; opacity: 1; }
 .document-margin-links.is-shown-links .is-linked circle { opacity: 1; }
 @media (prefers-reduced-motion: reduce) { .document-margin-links.is-shown-links :is(path, circle) { transition: none; } }
+/* A note resting as its title has a faint line too, which stays in the gutter between the page's text and the margin:
+   it starts level with the passage and ends at the title. Pointing at the title or its passage brings it out. */
+.document-margin-links.is-shown-links .is-resting path { stroke-width: 1; opacity: .34; }
+.document-margin-links.is-shown-links .is-resting.is-linked path { stroke-width: 1.3; opacity: .85; }
+/* The open note's line is solid. It crosses the gutter, then runs under the passage's first line (in the gap
+   between lines, never through words) to where the passage ends, with a small arrowhead there. */
+.document-margin-links.is-shown-links .is-open path { stroke-width: 1.4; opacity: .92; stroke-linejoin: round; }
+.document-margin-links.is-shown-links .is-open circle { opacity: .92; }
+.document-margin-links.is-shown-links .is-open.is-linked path { stroke-width: 1.8; opacity: 1; }
+.document-margin-links.is-shown-links .is-open.is-linked circle { opacity: 1; }
+/* ---- Jump to context ----
+   An arrow on the right of each note: the page scrolls to the note's passage, which lights, and the note shows
+   open beside it. The same button is on each row of the phone's list of notes. */
+.document-margin-jump { flex: none; display: grid; place-items: center; width: 22px; height: 22px; margin: 0; padding: 0; border: 0; border-radius: 6px;
+  background: transparent; color: var(--muted, var(--ink)); cursor: pointer; opacity: .7; transition: opacity .15s ease, background-color .15s ease; }
+.document-margin-jump svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.document-margin-jump:is(:hover, :focus-visible) { opacity: 1; color: var(--ink); background: color-mix(in srgb, var(--ink) 8%, transparent); }
+.document-margin-jump:focus-visible { outline: 2px solid var(--focus-ring, var(--accent)); outline-offset: 1px; }
+/* On an open note it sits at the right end of the name's row. */
+.document-margin-note-row { display: flex; align-items: flex-start; gap: 6px; min-width: 0; }
+.document-margin-note-row > .document-margin-note-title { flex: 0 1 auto; min-width: 0; }
+.document-margin-note-row > .document-margin-jump { margin: -2px 0 0 auto; }
+/* On a resting title it shows while you point at the title, over the end of its words, so titles at rest look as they did. */
+.document-margin-jump.is-on-title { position: absolute; top: -1px; right: 2px; z-index: 1; opacity: 0; background: var(--panel-bg, var(--bg)); }
+.document-margin-mark-slot:is(:hover, :focus-within) > .document-margin-jump.is-on-title { opacity: 1; }
+.document-margin-jump.is-on-title:is(:hover, :focus-visible) { background: color-mix(in srgb, var(--ink) 8%, var(--panel-bg, var(--bg))); }
+/* A touch screen has no pointing, so there the button always shows and the title keeps clear of it. */
+@media (hover: none) {
+  .document-margin-jump.is-on-title { opacity: .7; }
+  .document-margin.is-marks .document-margin-title:has(+ .document-margin-jump) { padding-right: 28px; }
+}
+@media (pointer: coarse) { .document-margin-jump { width: 32px; height: 32px; } .document-margin-jump svg { width: 16px; height: 16px; } }
+@media (prefers-reduced-motion: reduce) { .document-margin-jump { transition: none; } }
 /* No empty band under a shown note's last line: the next note can sit close below it. */
 .document-margin-mark-note.is-shown .live-document-editor { padding-bottom: 0; }
 .document-margin-mark-note.is-shown .document-body { padding-bottom: 2px; }
@@ -324,7 +357,8 @@ button.document-margin-note-title.is-fold:focus-visible { outline: 2px solid var
 /* ---- Phones: notes take no room beside the page ----
    A note on a passage is that passage: tinted, with a dotted underline in the note's ink, and tapping it opens the
    note's sheet. The tap area reaches above and below the words (the tint stays on the words).
-   A note about the whole page is a tab at the screen's right edge (below). */
+   Every note also has a tab at the screen's right edge (below): a note on a passage level with it, a note
+   about the whole page at the top. */
 .document-panel-content:has(> .document-margin.is-phone) > .document-body .message-anchor[data-annotation-branches] {
   --note-ink: var(--quiet-note-dot, var(--sage, #6f8f7a));
   background-color: color-mix(in srgb, var(--note-ink) 18%, transparent); background-clip: content-box;
@@ -363,6 +397,8 @@ button.document-margin-note-title.is-fold:focus-visible { outline: 2px solid var
 .document-margin.is-phone .document-margin-mark.is-tab.is-pending { animation: margin-bubble-thinking 1.2s ease-in-out infinite; }
 .document-margin.is-phone .document-margin-mark.is-tab:focus-visible { outline: 2px solid var(--focus-ring, var(--accent)); outline-offset: -3px; }
 .document-margin.is-phone .document-margin-mark-slot:not(.is-underlined) { width: auto; }
+/* While the title pills or the list of notes are out, the tabs make way for them. */
+.document-margin.is-phone.has-notes-out .document-margin-mark.is-tab { opacity: 0; pointer-events: none; }
 @media (prefers-reduced-motion: reduce) {
   .document-margin.is-phone .document-margin-mark.is-tab { transition: none; }
 }

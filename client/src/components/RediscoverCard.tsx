@@ -33,7 +33,7 @@ export function rediscoverInterrupts(now = Date.now(), lastActivity = lastActivi
  * One thing at a time: the card waits while a page tip, the phone's open sidebar, a note sheet,
  * search or a dialog is showing, so it never covers them (on a phone it would sit right over them).
  */
-export const REDISCOVER_WAITS_FOR = ".feature-hint, .workspace-mobile-backdrop, .note-sheet, .vault-search-backdrop, [role=dialog][aria-modal=true]";
+export const REDISCOVER_WAITS_FOR = ".feature-hint, .workspace-mobile-backdrop, .note-sheet, .phone-notes-list, .vault-search-backdrop, [role=dialog][aria-modal=true]";
 export function rediscoverShouldWait(root: ParentNode = document) {
   return !!root.querySelector(REDISCOVER_WAITS_FOR);
 }

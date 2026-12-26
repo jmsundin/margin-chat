@@ -8753,7 +8753,7 @@ function WorkspaceAppContent({
     const checked = ratchet.documents[conversation.id];
     if (!checked?.claims.length || hiddenClaims[conversation.id]) return [];
     return checked.claims.filter((claim) => checked.anchors[claim.id]?.state === "ok" && claim.verdict !== "insufficient-evidence").map((claim) => ({
-      id: claim.id, anchored: true, label: VERDICT_LABELS[claim.verdict], ai: true,
+      id: claim.id, anchored: true, label: VERDICT_LABELS[claim.verdict], ai: true, text: claim.claim,
       node: <button type="button" className="claim-margin-card" onClick={() => setClaimsView({ id: conversation.id, focus: claim.id })}
         aria-label={`${VERDICT_LABELS[claim.verdict]}: ${claim.claim}. Open the claims view.`}>
         <VerdictChip verdict={claim.verdict}/>
@@ -8774,10 +8774,13 @@ function WorkspaceAppContent({
     if (!showsMarginInPanel(conversation, view)) return undefined;
     const claims = view === "chat" ? getClaimMarginItems(conversation) : [];
     const noteTitle = (note: Conversation) => isPlaceholderDocumentTitle(note.title) || provisionalDocumentTitles.current.get(note.id) === note.title ? undefined : note.title;
+    // What a note's row shows in the phone's list of notes: its words, and the words of its passage (a note on a PDF page has none).
+    const listText = (note: Conversation) => { const text = getEditableDocumentText(note).trim(); return text.length > 12000 ? `${text.slice(0, 12000)}…` : text || undefined; };
+    const listQuote = (note: Conversation) => { const quote = note.branchAnchor?.quote?.trim(); return quote && !/^Page \d+$/u.test(quote) ? quote.slice(0, 400) : undefined; };
     const items = getMarginDocuments(conversation).map((note): DocumentMarginItem => {
       return { id: note.id, anchored: Boolean(note.branchAnchor), node: renderMarginWindow(note, view), foldable: true,
         label: getEditableDocumentText(note).trim().split(/\r?\n/)[0]?.slice(0, 80) || note.title,
-        title: noteTitle(note), createdAt: note.createdAt,
+        title: noteTitle(note), createdAt: note.createdAt, text: listText(note), quote: listQuote(note),
         // Dragging the open note's corner sets its own width (shown live while dragging).
         width: (() => { const size = marginResizePreviews[note.id] ?? note.document?.marginNote?.size; return size ? getMarginDocumentSize(size).width : undefined; })(),
         ai: Boolean(note.document?.blocks.length) && note.document!.blocks.every((block) => block.authorship === "ai" || !block.content.trim()),
@@ -8788,11 +8791,11 @@ function WorkspaceAppContent({
       const note = isCompactDocument(child);
       const open = () => handleOpenDocumentReference(conversation.id, child.id);
       if (child.id === side.beside?.id) return { id: child.id, anchored: Boolean(child.branchAnchor), node: null, kind: "document", beside: true,
-        title: child.title || "Untitled document", label: child.title, onOpenBeside: open };
+        title: child.title || "Untitled document", label: child.title, onOpenBeside: open, text: listText(child), quote: listQuote(child) };
       return { id: child.id, anchored: Boolean(child.branchAnchor), node: renderMarginWindow(child, view), foldable: true,
         ...(note ? {} : { kind: "document" as const, onOpenBeside: open }),
         label: note ? getEditableDocumentText(child).trim().split(/\r?\n/)[0]?.slice(0, 80) || child.title : child.title,
-        title: note ? noteTitle(child) : child.title || "Untitled document", createdAt: child.createdAt,
+        title: note ? noteTitle(child) : child.title || "Untitled document", createdAt: child.createdAt, text: listText(child), quote: listQuote(child),
         width: (() => { const size = marginResizePreviews[child.id] ?? child.document?.marginNote?.size; return size ? getMarginDocumentSize(size).width : undefined; })(),
         pending: Boolean(child.document?.generations.some((generation) => generation.status === "streaming")) };
     }) : [];
