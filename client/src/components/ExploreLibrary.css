@@ -81,6 +81,8 @@
 .explore-layout-menu > div button small { display: block; color: var(--muted); font-size: 12px; }
 @media (max-width: 560px) {
   .explore-layout-menu > summary .explore-layout-name { display: none; }
+  /* The map's own header row has room: keep the layout's name, so the button says what it shows and what it changes. */
+  :is(.graph-map-navigation, .explore-leading-docked, .public-graph-header) .explore-layout-menu > summary .explore-layout-name { display: inline; }
   /* A phone's map pane is narrow and short: names only, so the menu fits beside Learn | Explore and above the page. */
   .explore-layout-menu > div { width: max-content; max-width: calc(100vw - 32px); }
   .explore-layout-menu > div button { align-items: center; padding: 10px 12px 10px 8px; }
