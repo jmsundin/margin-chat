@@ -89,3 +89,9 @@
 .note-chat-answer-wrap:not(.is-latest) .note-chat-answer-action:not(.is-saved) { opacity: 0; transition: opacity .12s; }
 .note-chat-answer-wrap:not(.is-latest):hover .note-chat-answer-action, .note-chat-answer-wrap:not(.is-latest):focus-within .note-chat-answer-action { opacity: 1; }
 @media (hover: none) { .note-chat-answer-wrap:not(.is-latest) .note-chat-answer-action:not(.is-saved) { opacity: 1; } }
+/* A finger needs room: what to do with an answer (Insert, Add to end, Save as side doc, Graph, Copy) and closing Ask. */
+@media (pointer: coarse) {
+  .note-chat-answer-actions { gap: 8px; }
+  .note-chat-answer-action { min-height: 36px; padding: 6px 12px; }
+  .note-chat-close { min-width: 40px; min-height: 40px; margin: -6px -8px 0 0; }
+}
