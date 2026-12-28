@@ -59,6 +59,68 @@ export function aiChildren(state: MapExploration, parentId: string, answer: Priv
   });
 }
 
+/* ---------- AI sub-trees: how a topic is organized, with Wikipedia articles where they exist ---------- */
+
+/** One branch of an AI outline, as the server sends it (server/explore/subtopics.mjs). */
+export interface SubtopicBranch { label: string; description: string; children: Array<{ label: string; description: string }> }
+
+const QID = /^Q[1-9]\d*$/;
+/** Whether a topic stands for a Wikipedia article, so its links can be read and a walk can start from it. */
+export const hasWikipediaArticle = (topic: Pick<PublicTopic, "id">) => QID.test(topic.id);
+
+/** A short, stable id for a topic AI named that has no Wikipedia article: the same name is the same topic. */
+export function aiTopicId(label: string) {
+  let hash = 0x811c9dc5;
+  for (const char of label.normalize("NFKC").replace(/\s+/g, " ").trim().toLocaleLowerCase("en-US")) {
+    hash ^= char.codePointAt(0)!;
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return `ai-${hash.toString(36)}`;
+}
+
+/** The labels from the starting topic down to `id`, the topic itself last. */
+export function explorePath(state: MapExploration, id: string): string[] {
+  const path: string[] = [];
+  const seen = new Set<string>();
+  for (let current: ExploredItem | undefined = state.items[id]; current && !seen.has(current.id); current = current.parent?.kind === "item" ? state.items[current.parent.id] : undefined) {
+    seen.add(current.id); path.unshift(current.label);
+  }
+  return path;
+}
+
+/** Every name in an outline, for one Wikipedia lookup. */
+export const subtopicNames = (branches: readonly SubtopicBranch[]) => branches.flatMap((branch) => [branch.label, ...branch.children.map((child) => child.label)]);
+
+/**
+ * An AI outline as explore items: its branches under `parentId` and their children under each
+ * branch. A name with a Wikipedia article (`articles`, keyed by the name as AI gave it) carries
+ * that article, so it can be read and walked from; one without stays an AI topic. A name already on
+ * the map stays where it is, and the children of a branch that is already there go under it.
+ */
+export function aiTreeItems(state: MapExploration, parentId: string, branches: readonly SubtopicBranch[], articles: ReadonlyMap<string, PublicTopic>, batch: ExploredBatch, exploredAt: string): ExploredItem[] {
+  const items: ExploredItem[] = [];
+  const taken = new Set(Object.keys(state.items));
+  const base = Date.parse(exploredAt);
+  const place = (node: { label: string; description: string }, parent: string, relation: string): string => {
+    const article = articles.get(node.label);
+    const topic: PublicTopic = article
+      ? { ...article, label: node.label, description: node.description || article.description }
+      : { id: aiTopicId(node.label), aliases: [], label: node.label, description: node.description, wikidataUrl: "", retrievedAt: exploredAt };
+    const id = topicItemId(topic);
+    if (taken.has(id)) return id;
+    const at = Number.isFinite(base) ? new Date(base + items.length).toISOString() : exploredAt;
+    const via = article ? `AI · ${relation} · Wikipedia` : `AI · ${relation}`;
+    items.push(topicItem(topic, { parent: { kind: "item", id: parent }, batchId: batch.id, exploredAt: at }, { via, connection: { kind: "related", label: relation } }));
+    taken.add(id);
+    return id;
+  };
+  for (const branch of branches) {
+    const id = place(branch, parentId, "branch of");
+    for (const child of branch.children) place(child, id, "part of");
+  }
+  return items;
+}
+
 /** What to ask AI for the topics that best match a search, which can be a few words or a whole question. */
 export function aiSearchQuestion(query: string) {
   const wanted = query.replace(/\s+/g, " ").trim().slice(0, 300);

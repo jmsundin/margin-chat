@@ -13,6 +13,7 @@ describe("Explore API", () => {
   const calls: any[] = [];
   const walkCalls: any[] = [];
   const nearCalls: any[] = [];
+  const subtopicCalls: any[] = [];
   const near = { near: [{ id: "topic:Q1", similarity: 0.61, note: { id: "n1", title: "Sleep and memory", kind: "document", sourceKind: "conversation" } }], indexed: true };
   const walkId = "11111111-1111-4111-8111-111111111111", missingId = "22222222-2222-4222-8222-222222222222";
   const headers = { "Content-Type": "application/json", "X-Test-Signed-In": "1", "X-Margin-Vault-User": "owner" };
@@ -25,6 +26,7 @@ describe("Explore API", () => {
         if (args.payload.fail) throw Object.assign(new Error("No AI credit left."), { statusCode: 402 });
         return picks;
       } },
+      exploreSubtopicService: { outline: async (args: any) => { subtopicCalls.push(args); return { branches: [{ label: "Senescence", description: "", children: [] }] }; } },
       exploreNearNotesService: { near: async (args: any) => { nearCalls.push(args); return near; } },
       exploreWalksService: Object.fromEntries(["list", "read", "create", "update", "remove"].map((name) => [name, async (args: any) => {
         walkCalls.push({ name, ...args });
@@ -36,6 +38,18 @@ describe("Explore API", () => {
     origin = `http://127.0.0.1:${(server.address() as any).port}`;
   });
   afterAll(async () => { server.closeAllConnections(); await new Promise<void>((resolve) => server.close(() => resolve())); });
+
+  test("sub-topics go to the account's own service, and signed-out or cross-site requests never reach it", async () => {
+    const send = (extra: Record<string, string> = {}) => fetch(`${origin}/api/explore/subtopics`, { method: "POST", headers: { ...headers, ...extra }, body: JSON.stringify({ topic: { label: "Aging" } }) });
+    expect((await send({ "X-Test-Signed-In": "" })).status).toBe(401);
+    expect((await send({ "Sec-Fetch-Site": "cross-site" })).status).toBe(403);
+    expect(subtopicCalls).toHaveLength(0);
+    const response = await send();
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ branches: [{ label: "Senescence", description: "", children: [] }] });
+    expect(subtopicCalls[0].user).toBe(user);
+    expect(subtopicCalls[0].payload).toEqual({ topic: { label: "Aging" } });
+  });
 
   test("link picks refuse signed-out, stale-account and cross-site requests before any AI call", async () => {
     const before = calls.length;

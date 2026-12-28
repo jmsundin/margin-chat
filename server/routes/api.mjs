@@ -42,6 +42,7 @@ import { handlePublicMapRequest, handleWebSearchRequest } from "./publicMap.mjs"
 import { createPublicGraphService } from "../publicGraph/index.mjs";
 import { handlePublicGraphRequest, PUBLIC_GRAPH_ROUTES } from "./publicGraph.mjs";
 import { createExploreWalkService } from "../explore/walk.mjs";
+import { createExploreSubtopicService } from "../explore/subtopics.mjs";
 import { createExploreWalksService } from "../explore/walks.mjs";
 import { createExploreNearNotesService } from "../explore/nearNotes.mjs";
 import { EXPLORE_ROUTES, handleExploreRequest } from "./explore.mjs";
@@ -173,6 +174,7 @@ export function createApiHandler({
   publicMapService,
   publicGraphService,
   exploreWalkService,
+  exploreSubtopicService,
   exploreWalksService,
   exploreNearNotesService,
   publishedDocumentService,
@@ -219,6 +221,7 @@ export function createApiHandler({
   const publicMap = publicMapService ?? createPublicMapService({ database, executeChatReply });
   const publicGraph = publicGraphService ?? createPublicGraphService({ database, executeChatReply });
   const exploreWalk = exploreWalkService ?? createExploreWalkService({ database, executeChatReply });
+  const exploreSubtopics = exploreSubtopicService ?? createExploreSubtopicService({ database, executeChatReply });
   const exploreWalks = exploreWalksService ?? createExploreWalksService({ database });
   const exploreNearNotes = exploreNearNotesService ?? createExploreNearNotesService({ vaultPassages, createUsageContext: (context) => executeChatReply.createUsageContext(context), database });
   const webSearch = webSearchService ?? createWebSearchService({ env, billingService });
@@ -773,7 +776,7 @@ export function createApiHandler({
       }
 
       if (EXPLORE_ROUTES.includes(route?.id)) {
-        await handleExploreRequest({ route, request, response, user: authContext.user, exploreWalk, exploreWalks, exploreNearNotes, workspaceCredential });
+        await handleExploreRequest({ route, request, response, user: authContext.user, exploreWalk, exploreWalks, exploreNearNotes, exploreSubtopics, workspaceCredential });
         return;
       }
 

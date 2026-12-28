@@ -391,7 +391,8 @@ export default function PublicGraph({ leading, trailing, layoutMenu, browse, onS
             <button type="button" aria-label="Add to my vault" title="Add to my vault" onClick={() => addToVault(selectedNode)}>
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l4 4v14H6z" /><path d="M12 10v7M8.5 13.5h7" /></svg>
             </button>
-            {(["wikipedia", "wikidata", "ai"] as const).map((source) => {
+            {/* AI lays out how a topic is organized, so it comes first for those who can use it. */}
+            {(canExpandWithAI ? ["ai", "wikipedia", "wikidata"] as const : ["wikipedia", "wikidata", "ai"] as const).map((source) => {
               const unavailable = (source === "wikidata" && !selectedNode.wikidataId) || (source === "wikipedia" && selectedNode.source === "ai");
               if (unavailable) return null;
               const open = isOpen(scene, selectedNode.id, source);

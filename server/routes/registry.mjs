@@ -130,6 +130,8 @@ export const API_ROUTES = Object.freeze([
   // Explore's walks through Wikipedia (server/explore): AI picks which of an article's links to follow,
   // and each account's saved walks.
   { id: "exploreWalkPicks", methods: ["POST"], path: "/api/explore/walk/picks" },
+  // AI lays out how a topic is organized, two levels deep; the device looks each name up on Wikipedia.
+  { id: "exploreSubtopics", methods: ["POST"], path: "/api/explore/subtopics" },
   { id: "exploreWalks", methods: ["GET", "POST"], path: "/api/explore/walks" },
   { id: "exploreWalk", methods: ["GET", "PUT", "DELETE"], path: "/api/explore/walks/:id", parameters: { id: "[0-9a-f-]{36}" } },
   // Which topics on the explore map are near the account's notes: read only, names and descriptions in, note titles out.
