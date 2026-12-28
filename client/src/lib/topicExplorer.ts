@@ -162,6 +162,74 @@ export function liveExplorerLinks(state: MapExploration, links: ExplorerLinks): 
   return links.filter(([a, b]) => state.items[a] && state.items[b]);
 }
 
+/* ---------- Saved walks: one starting topic's tree, kept on the account ---------- */
+
+/** The starting topic of the tree an item is in. */
+export function rootOf(state: MapExploration, id: string): string | null {
+  if (!state.items[id]) return null;
+  const seen = new Set<string>();
+  let current = id;
+  for (;;) {
+    seen.add(current);
+    const parent = state.items[current].parent;
+    if (parent?.kind !== "item" || !state.items[parent.id] || seen.has(parent.id)) return current;
+    current = parent.id;
+  }
+}
+
+/** One starting topic with everything under it, as an exploration of its own: what a saved walk holds. */
+export function walkTree(state: MapExploration, rootId: string): MapExploration {
+  const ids = new Set(state.items[rootId] ? descendants(state, rootId) : []);
+  const items = Object.fromEntries([...ids].map((id) => [id, id === rootId ? { ...state.items[id], parent: null } : state.items[id]]));
+  const batchIds = new Set(Object.values(items).map((item) => item.batchId));
+  return {
+    version: 1, items, pages: {},
+    batches: Object.fromEntries(Object.entries(state.batches).filter(([id]) => batchIds.has(id))),
+    expansions: Object.fromEntries(Object.entries(state.expansions).filter(([key]) => ids.has(key.slice(key.indexOf(":") + 1)))),
+  };
+}
+
+/** How many steps the deepest topic of a tree is from its starting topic. */
+export function treeDepth(tree: MapExploration, rootId: string): number {
+  const { childrenOf } = childrenIndex(tree);
+  let depth = 0;
+  const seen = new Set<string>([rootId]);
+  for (let level = [rootId]; level.length; ) {
+    const next = level.flatMap((id) => childrenOf(id)).filter((id) => !seen.has(id) && Boolean(seen.add(id)));
+    if (next.length) depth += 1;
+    level = next;
+  }
+  return depth;
+}
+
+/** Changes whenever a tree gains or loses a topic or a link, so a saved walk knows it is out of date. */
+export function walkTreeSignature(tree: MapExploration, links: ExplorerLinks): string {
+  let hash = 2166136261;
+  for (const id of Object.keys(tree.items).sort()) {
+    for (let at = 0; at < id.length; at += 1) hash = Math.imul(hash ^ id.charCodeAt(at), 16777619);
+    hash = Math.imul(hash ^ 0x7c, 16777619);
+  }
+  return `${Object.keys(tree.items).length}:${(hash >>> 0).toString(36)}:${links.length}`;
+}
+
+/**
+ * Puts a saved walk's topics on the map. A topic already there stays where it is, so opening a
+ * walk never moves or removes anything. Returns the new map and how many topics were added.
+ */
+export function addSavedWalk(state: MapExploration, walk: MapExploration): { state: MapExploration; added: number } {
+  const fresh = Object.values(walk.items).filter((item) => !state.items[item.id] && item.source.kind === "topic");
+  if (!fresh.length) return { state, added: 0 };
+  let next = state;
+  const byBatch = new Map<string, ExploredItem[]>();
+  for (const item of fresh) byBatch.set(item.batchId, [...byBatch.get(item.batchId) ?? [], { ...item, onMap: true }]);
+  for (const [batchId, items] of byBatch) {
+    next = addExplored(next, walk.batches[batchId] ?? { id: batchId, title: "Walk", createdAt: items[0].exploredAt }, items);
+  }
+  const expansions = { ...next.expansions };
+  for (const [key, page] of Object.entries(walk.expansions)) if (!expansions[key] || expansions[key].nextOffset < page.nextOffset) expansions[key] = page;
+  return { state: { ...next, expansions }, added: fresh.length };
+}
+
 export function childrenIndex(state: MapExploration) {
   const children = new Map<string, string[]>();
   const roots: string[] = [];

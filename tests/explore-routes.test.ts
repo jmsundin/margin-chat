@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createServer } from "node:http";
 import { createApiHandler } from "../server/routes/api.mjs";
 import { WALK_PICK_BODY_LIMIT } from "../server/explore/walk.mjs";
+import { EXPLORE_WALK_BODY_LIMIT } from "../server/explore/walks.mjs";
 
 const user = { id: "owner", role: "member", billing: { hasAccess: true } };
 const picks = { picks: { Q1: ["Senescence"] }, cost: { amountMicros: 300, estimated: false } };
@@ -10,6 +11,8 @@ const payload = { start: "Aging", step: 1, steps: 3, perArticle: 5, articles: [{
 describe("Explore API", () => {
   let server: ReturnType<typeof createServer>, origin: string;
   const calls: any[] = [];
+  const walkCalls: any[] = [];
+  const walkId = "11111111-1111-4111-8111-111111111111", missingId = "22222222-2222-4222-8222-222222222222";
   const headers = { "Content-Type": "application/json", "X-Test-Signed-In": "1", "X-Margin-Vault-User": "owner" };
   beforeAll(async () => {
     server = createServer(createApiHandler({
@@ -20,6 +23,11 @@ describe("Explore API", () => {
         if (args.payload.fail) throw Object.assign(new Error("No AI credit left."), { statusCode: 402 });
         return picks;
       } },
+      exploreWalksService: Object.fromEntries(["list", "read", "create", "update", "remove"].map((name) => [name, async (args: any) => {
+        walkCalls.push({ name, ...args });
+        if (args.id === missingId) throw Object.assign(new Error("That walk is no longer in your walks."), { statusCode: 404 });
+        return { done: name };
+      }])),
     } as any));
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     origin = `http://127.0.0.1:${(server.address() as any).port}`;
@@ -51,5 +59,41 @@ describe("Explore API", () => {
     expect(refused.status).toBe(402);
     expect((await refused.json()).error).toBe("No AI credit left.");
     expect((await fetch(`${origin}/api/explore/walk/picks`, { headers })).status).toBe(404);
+  });
+
+  test("saved walks need a signed-in account, and changes come only from Margin Chat itself", async () => {
+    const before = walkCalls.length;
+    const body = JSON.stringify({ title: "Aging", walk: {} });
+    for (const [path, method, overrides, status] of [
+      ["/api/explore/walks", "GET", { "X-Test-Signed-In": "" }, 401], ["/api/explore/walks", "POST", { "X-Test-Signed-In": "" }, 401],
+      [`/api/explore/walks/${walkId}`, "GET", { "X-Margin-Vault-User": "other" }, 409], [`/api/explore/walks/${walkId}`, "DELETE", { "X-Margin-Vault-User": "other" }, 409],
+      ["/api/explore/walks", "POST", { "Sec-Fetch-Site": "cross-site" }, 403], [`/api/explore/walks/${walkId}`, "PUT", { "Sec-Fetch-Site": "cross-site" }, 403],
+      [`/api/explore/walks/${walkId}`, "DELETE", { "Sec-Fetch-Site": "cross-site" }, 403],
+      ["/api/explore/walks", "POST", { "Content-Type": "text/plain" }, 403], [`/api/explore/walks/${walkId}`, "PUT", { "Content-Type": "text/plain" }, 403],
+      ["/api/explore/walks/not-an-id", "GET", {}, 404],
+    ] as const) {
+      const response = await fetch(`${origin}${path}`, { method, headers: { ...headers, ...overrides }, ...(method === "GET" || method === "DELETE" ? {} : { body }) });
+      expect(`${method} ${path} ${response.status}`).toBe(`${method} ${path} ${status}`);
+    }
+    expect(walkCalls).toHaveLength(before);
+  });
+
+  test("saved walks list, save, open, save over and delete for the signed-in account", async () => {
+    const send = async (path: string, method: string, body?: unknown) => {
+      const response = await fetch(`${origin}${path}`, { method, headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+      expect(response.headers.get("cache-control")).toContain("private, no-store");
+      return { status: response.status, body: await response.json() };
+    };
+    expect(await send("/api/explore/walks", "GET")).toEqual({ status: 200, body: { done: "list" } });
+    expect(await send("/api/explore/walks", "POST", { title: "Aging", user: { id: "attacker" } })).toEqual({ status: 200, body: { done: "create" } });
+    expect(walkCalls.at(-1)).toMatchObject({ name: "create", user, body: { title: "Aging" } });
+    expect(await send(`/api/explore/walks/${walkId}`, "GET")).toEqual({ status: 200, body: { done: "read" } });
+    expect(walkCalls.at(-1)).toMatchObject({ name: "read", user, id: walkId });
+    expect(await send(`/api/explore/walks/${walkId}`, "PUT", { title: "Aging" })).toEqual({ status: 200, body: { done: "update" } });
+    expect(walkCalls.at(-1)).toMatchObject({ name: "update", id: walkId, body: { title: "Aging" } });
+    expect(await send(`/api/explore/walks/${walkId}`, "DELETE")).toEqual({ status: 200, body: { done: "remove" } });
+    expect((await send(`/api/explore/walks/${missingId}`, "GET")).status).toBe(404);
+    const tooBig = await fetch(`${origin}/api/explore/walks`, { method: "POST", headers, body: JSON.stringify({ title: "x".repeat(EXPLORE_WALK_BODY_LIMIT) }) });
+    expect(tooBig.status).toBe(413);
   });
 });

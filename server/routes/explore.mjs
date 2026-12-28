@@ -1,10 +1,11 @@
 import { readJsonBody, sendJson } from "../http/json.mjs";
 import { HttpError } from "../lib/errors.mjs";
 import { WALK_PICK_BODY_LIMIT } from "../explore/walk.mjs";
+import { EXPLORE_WALK_BODY_LIMIT } from "../explore/walks.mjs";
 import { createRequestAbortScope } from "./chat.mjs";
 
 /** Explore's own routes: walks through Wikipedia. All of them need a signed-in account. */
-export const EXPLORE_ROUTES = ["exploreWalkPicks"];
+export const EXPLORE_ROUTES = ["exploreWalkPicks", "exploreWalks", "exploreWalk"];
 
 const noStore = { "Cache-Control": "private, no-store" };
 
@@ -14,7 +15,22 @@ function requireWorkspaceJson(request, workspaceCredential) {
   }
 }
 
-export async function handleExploreRequest({ route, request, response, user, exploreWalk, workspaceCredential = false }) {
+export async function handleExploreRequest({ route, request, response, user, exploreWalk, exploreWalks, workspaceCredential = false }) {
+  // Saved walks: the account's own, on every device. Any signed-in account keeps them.
+  if (route.id === "exploreWalks") {
+    if (request.method === "GET") { sendJson(response, 200, await exploreWalks.list({ user }), noStore); return; }
+    requireWorkspaceJson(request, workspaceCredential);
+    sendJson(response, 200, await exploreWalks.create({ user, body: await readJsonBody(request, EXPLORE_WALK_BODY_LIMIT) }), noStore);
+    return;
+  }
+  if (route.id === "exploreWalk") {
+    const id = route.params.id;
+    if (request.method === "GET") { sendJson(response, 200, await exploreWalks.read({ user, id }), noStore); return; }
+    if (request.method === "DELETE") { sendJson(response, 200, await exploreWalks.remove({ user, id }), noStore); return; }
+    requireWorkspaceJson(request, workspaceCredential);
+    sendJson(response, 200, await exploreWalks.update({ user, id, body: await readJsonBody(request, EXPLORE_WALK_BODY_LIMIT) }), noStore);
+    return;
+  }
   if (route.id === "exploreWalkPicks") {
     requireWorkspaceJson(request, workspaceCredential);
     // Stopping the walk closes the request, which stops the AI call it was paying for.

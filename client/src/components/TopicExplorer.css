@@ -257,3 +257,15 @@
 .topic-explorer-menu-walk-focus { width: 100%; box-sizing: border-box; margin-top: 6px; min-height: 32px; padding: 5px 8px; border: 1px solid var(--line-strong); border-radius: 7px; background: var(--panel-bg); color: var(--ink); font: inherit; font-size: 12.5px; }
 .topic-explorer-menu-walk-focus:focus { outline: none; border-color: #a77bff; box-shadow: 0 0 0 3px color-mix(in srgb, #a77bff 22%, transparent); }
 @media (hover: none) { .topic-explorer-menu-walk-check { min-height: 40px; } .topic-explorer-menu-walk-check input { width: 20px; height: 20px; } .topic-explorer-menu-walk-focus { min-height: 40px; font-size: 16px; } }
+
+/* The list of saved walks. */
+.topic-explorer-walks .topic-explorer-documents-list > p { margin: 6px 4px; color: var(--muted); font-size: .78rem; line-height: 1.4; }
+.topic-explorer-walks-list { list-style: none; margin: 0; padding: 0; max-height: min(320px, 60vh); overflow: auto; overscroll-behavior: contain; }
+.topic-explorer-walks-list li { display: flex; align-items: stretch; gap: 2px; }
+.topic-explorer-walks-list li > button:first-child { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; min-height: 44px; padding: 6px 8px; border: 0; border-radius: 6px; background: transparent; color: var(--ink); text-align: left; cursor: pointer; }
+.topic-explorer-walks-list li > button:first-child:hover, .topic-explorer-walks-list li > button:first-child:focus-visible { background: var(--accent-soft); }
+.topic-explorer-walks-list strong { font-size: .82rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.topic-explorer-walks-list small { color: var(--muted); font-size: .72rem; }
+.topic-explorer-walks-delete { flex: none; display: grid; place-items: center; width: 40px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); cursor: pointer; }
+.topic-explorer-walks-delete:hover, .topic-explorer-walks-delete:focus-visible { background: var(--accent-soft); color: var(--ink); }
+.topic-explorer-walks-delete svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }

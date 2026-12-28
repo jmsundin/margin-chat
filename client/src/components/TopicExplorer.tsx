@@ -8,11 +8,13 @@ import { askAboutNote, type PrivateAnswer } from "../lib/publicMapApi";
 import { expandWikipediaTopic, resolveWikipediaTitles, searchWikipediaTopics, wikipediaArticleOutline, wikipediaTitle, wikipediaTitleForTopic } from "../lib/wikipedia";
 import { estimateWalk, runWalk, walkSettings, walkSummary, WALK_ARTICLE_CHOICES, WALK_LIMITS, type WalkProgress, type WalkResult, type WalkSettings } from "../lib/exploreWalk";
 import { aiWalkPicker, estimateWalkPickCost, formatWalkEstimate, walkPickSummary } from "../lib/exploreWalkApi";
+import { deleteSavedWalk, listSavedWalks, readSavedWalk, saveWalk, savedWalkLine, type SavedWalkMeta } from "../lib/exploreWalksApi";
+import { askConfirm } from "./ConfirmDialog";
 import { ApiError } from "../lib/apiError";
 import { addExplored, publicTopicFromAnswer, setExpansion, topicItem, type ExploredBatch, type MapExploration } from "../lib/mapExploration";
 import {
   addExplorerLinks, addRoot, aiChildren, aiSearchQuestion, aiSubgraphContext, aiSubtopicQuestion, arrange, ARRANGEMENTS, boundsOf, childrenIndex, clampScale, descendants, expansionKey, explorerLinksKey, explorerStorageKey, fitView,
-  isArrangement, liveExplorerLinks, readExplorer, readExplorerLinks, removeBranch, SUGGESTED_TOPICS, walkItems, walkKnown, walkLinkPairs, wikipediaChildren,
+  addSavedWalk, isArrangement, liveExplorerLinks, readExplorer, readExplorerLinks, removeBranch, rootOf, SUGGESTED_TOPICS, treeDepth, walkItems, walkKnown, walkLinkPairs, walkTree, walkTreeSignature, wikipediaChildren,
   type ExplorerArrangement, type ExplorerLinks, type ExplorerSource, type ExplorerView,
 } from "../lib/topicExplorer";
 import { githubRepoFromText, readRepoMemory } from "../lib/repoGraph";
@@ -36,6 +38,14 @@ const WALK_SETTINGS_KEY = "margin-topic-explorer-walk";
 interface WalkOptions { ai: boolean; focus: string }
 type WalkFormMemory = Partial<WalkSettings> & { ai?: boolean };
 const isWalkSettings = (value: unknown): value is WalkFormMemory => value !== null && typeof value === "object" && !Array.isArray(value);
+/**
+ * Which saved walk each starting topic on this map belongs to, and what its tree looked like when
+ * it was last saved, so a tree that changed is saved again and one that did not is left alone.
+ */
+type SavedWalkIds = Record<string, { id: string; signature: string; ai?: boolean }>;
+const isSavedWalkIds = (value: unknown): value is SavedWalkIds => value !== null && typeof value === "object" && !Array.isArray(value)
+  && Object.values(value).every((entry) => entry && typeof entry === "object" && typeof (entry as { id: unknown }).id === "string" && typeof (entry as { signature: unknown }).signature === "string");
+const walksKey = (workspaceKey: string) => `${explorerStorageKey(workspaceKey)}:walks`;
 const walkProgressText = (label: string, progress: WalkProgress) =>
   `Walking from ${label} · step ${progress.step} of ${progress.steps} · ${progress.found} of up to ${progress.maxArticles} articles${progress.reading ? ` · reading ${progress.reading}` : ""}`;
 
@@ -106,11 +116,20 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
   latest.current = { state, view, size };
   const linksRef = useRef(links);
   linksRef.current = links;
+  /** Saved walks on the account that the trees on this map belong to. */
+  const [savedWalks, setSavedWalks] = useState<SavedWalkIds>(() => readJson(walksKey(workspaceKey), isSavedWalkIds, {}));
+  const savedWalksRef = useRef(savedWalks);
+  savedWalksRef.current = savedWalks;
+  const savingWalks = useRef(new Set<string>());
+  const saveRefused = useRef(false);
+  /** Bumped when a walk is saved, so an open list of walks reads again. */
+  const [walksChanged, setWalksChanged] = useState(0);
 
   useEffect(() => {
     setState(readExplorer(browserStorage(), workspaceKey)); setSelectedId(null);
     setPositions(readJson(`${explorerStorageKey(workspaceKey)}:canvas`, isPositions, {}));
     setLinks(readExplorerLinks(browserStorage(), workspaceKey));
+    setSavedWalks(readJson(walksKey(workspaceKey), isSavedWalkIds, {}));
   }, [workspaceKey]);
   useEffect(() => {
     try { browserStorage()?.setItem(explorerLinksKey(workspaceKey), JSON.stringify(links)); } catch { /* Links between topics are optional. */ }
@@ -330,13 +349,13 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
         const result = await runWalk({ start: topic, startTitle, known: walkKnown(latest.current.state), settings,
           sources: { outline: wikipediaArticleOutline, resolve: resolveWikipediaTitles, ...(ai ? { pick: ai.pick } : {}) },
           signal, onProgress: (step) => progress(walkProgressText(topic.label, step)) });
-        addWalk(id, topic.label, result, ai ? walkPickSummary(ai.tally) : "");
+        addWalk(id, topic.label, result, ai ? walkPickSummary(ai.tally) : "", Boolean(ai?.tally.requests));
       } finally { if (ai?.tally.requests) account?.onBillingRefresh?.(); }
     }, { stop: true });
   }
 
   /** Puts a walk's articles on the map in one go, and saves them at once so a stop or a closed tab loses nothing. */
-  function addWalk(id: string, label: string, result: WalkResult, aiNote = "") {
+  function addWalk(id: string, label: string, result: WalkResult, aiNote = "", usedAi = false) {
     const current = latest.current.state;
     const start = current.items[id];
     // The starting topic was removed while the walk ran, so its branches have nowhere to hang.
@@ -357,6 +376,115 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
     const added = new Set(items.map((child) => child.id));
     const summary = walkSummary(label, { ...result, articles: result.articles.filter((article) => added.has(`topic:${article.topic.id}`)) });
     setMessage({ text: aiNote ? `${summary} ${aiNote}` : summary, error: result.end === "failed" });
+    const root = rootOf(latest.current.state, id);
+    if (items.length && root) void saveTree(root, { ai: usedAi, announce: true });
+  }
+
+  function rememberSavedWalks(change: (current: SavedWalkIds) => SavedWalkIds) {
+    const next = change(savedWalksRef.current);
+    savedWalksRef.current = next;
+    setSavedWalks(next);
+    try { browserStorage()?.setItem(walksKey(workspaceKey), JSON.stringify(next)); } catch { /* The walk is saved again from scratch next time. */ }
+  }
+
+  /**
+   * Saves a starting topic's tree to the account's walks: over the saved walk this tree belongs
+   * to, or as a new one. Signed out, a walk stays on this device as before.
+   */
+  async function saveTree(rootId: string, options: { ai?: boolean; announce?: boolean } = {}) {
+    if (!account?.userId || savingWalks.current.has(rootId)) return;
+    const current = latest.current.state;
+    const root = current.items[rootId];
+    if (!root || root.source.kind !== "topic") return;
+    const tree = walkTree(current, rootId);
+    const count = Object.keys(tree.items).length;
+    // A starting topic with nothing under it is not a walk yet.
+    if (count < 2) return;
+    const treeLinks = liveExplorerLinks(tree, linksRef.current);
+    const signature = walkTreeSignature(tree, treeLinks);
+    const known = savedWalksRef.current[rootId];
+    const ai = Boolean(options.ai || known?.ai);
+    const input = { title: root.label, summary: { startId: rootId, startLabel: root.label, steps: treeDepth(tree, rootId), articles: count, ai }, exploration: tree, links: treeLinks };
+    savingWalks.current.add(rootId);
+    try {
+      let saved: SavedWalkMeta;
+      try { saved = await saveWalk(account.userId, input, known?.id); }
+      catch (error) {
+        // The saved walk was deleted on another device: this tree becomes a new one.
+        if (!known || !(error instanceof ApiError) || error.statusCode !== 404) throw error;
+        saved = await saveWalk(account.userId, input);
+      }
+      rememberSavedWalks((ids) => ({ ...ids, [rootId]: { id: saved.id, signature, ...(ai ? { ai: true } : {}) } }));
+      saveRefused.current = false;
+      setWalksChanged((count) => count + 1);
+      if (options.announce) setMessage((shown) => shown && !shown.error ? { ...shown, text: `${shown.text} Saved to your walks.` } : shown);
+    } catch (error) {
+      if (error instanceof ApiError && error.statusCode === 401) account.onAuthExpired?.();
+      // Said once, not after every change, until a save works again.
+      if (!saveRefused.current || options.announce) {
+        const reason = errorMessage(error, "The walk could not be saved to your account.");
+        const onDevice = error instanceof ApiError && error.statusCode === 409 ? "" : " It is still on this device.";
+        setMessage((shown) => ({ text: `${shown && !shown.error ? `${shown.text} ` : ""}${reason}${onDevice}`, error: true }));
+      }
+      saveRefused.current = true;
+    } finally { savingWalks.current.delete(rootId); }
+  }
+
+  // A tree that belongs to a saved walk is saved again a moment after it changes, by a walk or by hand.
+  useEffect(() => {
+    if (!account?.userId || !Object.keys(savedWalks).length) return;
+    const timer = window.setTimeout(() => {
+      const current = latest.current.state;
+      const gone: string[] = [];
+      for (const [rootId, saved] of Object.entries(savedWalksRef.current)) {
+        // Removed from this map, or now a branch of another topic: the saved walk stays on the account as it was.
+        if (rootOf(current, rootId) !== rootId) { gone.push(rootId); continue; }
+        const tree = walkTree(current, rootId);
+        if (walkTreeSignature(tree, liveExplorerLinks(tree, linksRef.current)) !== saved.signature) void saveTree(rootId);
+      }
+      if (gone.length) rememberSavedWalks((ids) => Object.fromEntries(Object.entries(ids).filter(([rootId]) => !gone.includes(rootId))));
+    }, 2500);
+    return () => window.clearTimeout(timer);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state, links, savedWalks, account?.userId]);
+
+  /** Puts a saved walk on this map. Topics already here stay where they are; nothing is removed. */
+  function openSavedWalk(walk: SavedWalkMeta) {
+    if (!account?.userId) return;
+    const userId = account.userId;
+    void run(null, `Opening ${walk.title}…`, async (signal) => {
+      const saved = await readSavedWalk(userId, walk.id, signal);
+      signal.throwIfAborted();
+      const { state: next, added } = addSavedWalk(latest.current.state, saved.exploration);
+      const pairs = saved.links.filter(([a, b]) => next.items[a] && next.items[b]);
+      const nextLinks = addExplorerLinks(liveExplorerLinks(next, linksRef.current), pairs);
+      if (added) {
+        latest.current.state = next;
+        setState(next);
+        try { browserStorage()?.setItem(explorerStorageKey(workspaceKey), JSON.stringify(next)); } catch { /* It is still on the map for this visit. */ }
+      }
+      if (nextLinks !== linksRef.current) {
+        linksRef.current = nextLinks;
+        setLinks(nextLinks);
+        try { browserStorage()?.setItem(explorerLinksKey(workspaceKey), JSON.stringify(nextLinks)); } catch { /* Links between topics are optional. */ }
+      }
+      const rootId = next.items[saved.summary.startId] ? saved.summary.startId : Object.values(saved.exploration.items).find((item) => item.parent === null)?.id;
+      if (rootId && next.items[rootId]) {
+        // Further changes to this tree go to the walk it was opened from.
+        if (rootOf(next, rootId) === rootId && !savedWalksRef.current[rootId]) {
+          const tree = walkTree(next, rootId);
+          rememberSavedWalks((ids) => ({ ...ids, [rootId]: { id: saved.id, signature: walkTreeSignature(tree, liveExplorerLinks(tree, nextLinks)), ...(saved.summary.ai ? { ai: true } : {}) } }));
+        }
+        setSelectedId(null); setFocusId(rootId);
+        reveal([rootId, ...childrenIndex(next).childrenOf(rootId)]);
+      }
+      setMessage({ text: added ? `Opened ${saved.title}: ${added} ${added === 1 ? "topic" : "topics"} added to this map. Nothing was added to your vault.`
+        : `Everything in ${saved.title} is already on this map.`, error: false });
+    });
+  }
+
+  function forgetSavedWalk(id: string) {
+    rememberSavedWalks((ids) => Object.fromEntries(Object.entries(ids).filter(([, saved]) => saved.id !== id)));
   }
 
   /** The explore node an article belongs to: the topic it was opened from, or one with its title. */
@@ -556,6 +684,7 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
           {ARRANGEMENTS.map((item) => <option key={item.id} value={item.id} title={item.hint}>{item.label}</option>)}
         </select>
       </label> : null}
+      {account?.userId ? <WalksMenu account={account} changed={walksChanged} onOpen={openSavedWalk} onDeleted={forgetSavedWalk} /> : null}
       {renderDocument && documents.length ? <DocumentPicker documents={documents} openId={documentId} onOpen={openDocument} /> : null}
       {!empty ? <button type="button" className="topic-explorer-reset" onClick={startOver} title="Clear this exploration. Saved notes stay in your map.">Start over</button> : null}
     </header>
@@ -837,6 +966,64 @@ function DocumentPicker({ documents, openId, onOpen }: { documents: Array<{ id: 
         {shown.map((item) => <button type="button" key={item.id} aria-pressed={item.id === openId} onClick={() => { onOpen(item.id); setOpen(false); setQuery(""); }}>{item.title || "Untitled"}</button>)}
         {!shown.length ? <p>No document matches.</p> : null}
       </div>
+    </div> : null}
+  </div>;
+}
+
+/** The account's saved walks: open one on this map, or delete it. */
+function WalksMenu({ account, changed, onOpen, onDeleted }: { account: PublicMapAccount; changed: number; onOpen(walk: SavedWalkMeta): void; onDeleted(id: string): void }) {
+  const [open, setOpen] = useState(false);
+  const [walks, setWalks] = useState<SavedWalkMeta[] | null>(null);
+  const [limit, setLimit] = useState(50);
+  const [error, setError] = useState("");
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (event: PointerEvent) => { if (!ref.current?.contains(event.target as Node)) setOpen(false); };
+    document.addEventListener("pointerdown", onDown);
+    return () => document.removeEventListener("pointerdown", onDown);
+  }, [open]);
+  useEffect(() => {
+    if (!open) return;
+    const controller = new AbortController();
+    setError("");
+    listSavedWalks(account.userId, controller.signal)
+      .then((found) => { if (!controller.signal.aborted) { setWalks(found.walks); setLimit(found.limit); } })
+      .catch((reason) => {
+        if (controller.signal.aborted) return;
+        if (reason instanceof ApiError && reason.statusCode === 401) account.onAuthExpired?.();
+        setError(errorMessage(reason, "Your walks could not be loaded."));
+      });
+    return () => controller.abort();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, changed, account.userId]);
+  async function remove(walk: SavedWalkMeta) {
+    if (!await askConfirm({ title: `Delete the walk “${walk.title}”?`, message: "It is removed from your walks on every device. Topics on this map and the notes in your vault stay as they are.", confirmLabel: "Delete walk", danger: true })) return;
+    try {
+      await deleteSavedWalk(account.userId, walk.id);
+      setWalks((current) => current?.filter((item) => item.id !== walk.id) ?? null);
+      onDeleted(walk.id);
+    } catch (reason) { setError(errorMessage(reason, "That walk could not be deleted.")); }
+  }
+  return <div className="topic-explorer-documents topic-explorer-walks" ref={ref} onKeyDown={(event) => { if (event.key === "Escape" && open) { event.stopPropagation(); setOpen(false); } }}>
+    <button type="button" aria-expanded={open} aria-haspopup="dialog" title="Walks you made, saved on your account" onClick={() => setOpen(!open)}>
+      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4ZM18 9a2 2 0 1 0 0-4 2 2 0 0 0 0 4ZM8 17h6a3 3 0 0 0 0-6h-4a3 3 0 0 1 0-6h6" /></svg><span>Walks</span>
+    </button>
+    {open ? <div className="topic-explorer-documents-list" role="dialog" aria-label="Your walks">
+      {error ? <p role="alert">{error}</p> : null}
+      {walks === null && !error ? <p>Loading your walks…</p> : null}
+      {walks && !walks.length ? <p>Walks you make are saved here, on your account, so they open on every device. They are never part of your vault.</p> : null}
+      {walks?.length ? <ul className="topic-explorer-walks-list">
+        {walks.map((walk) => <li key={walk.id}>
+          <button type="button" title="Put this walk on the map. Topics already here stay where they are." onClick={() => { onOpen(walk); setOpen(false); }}>
+            <strong>{walk.title}</strong><small>{savedWalkLine(walk)}</small>
+          </button>
+          <button type="button" className="topic-explorer-walks-delete" aria-label={`Delete the walk ${walk.title}`} title="Delete this walk" onClick={() => void remove(walk)}>
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12" /></svg>
+          </button>
+        </li>)}
+      </ul> : null}
+      {walks && walks.length >= limit ? <p>You have {walks.length} saved walks, the most an account keeps. Delete one to save another.</p> : null}
     </div> : null}
   </div>;
 }

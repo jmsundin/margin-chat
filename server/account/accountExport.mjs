@@ -64,6 +64,10 @@ export async function buildAccountExport({ database, user, now = () => new Date(
   const languageCourses = typeof database?.exportLanguageCourses === "function"
     ? await part("languageCourses", () => database.exportLanguageCourses({ userId })) : null;
 
+  // Walks through Wikipedia made in Explore, with their maps: they live on the account, not in the vault.
+  const exploreWalks = typeof database?.exportExploreWalks === "function"
+    ? await part("exploreWalks", () => database.exportExploreWalks({ userId })) : null;
+
   return {
     schemaVersion: 1,
     exportedAt: now().toISOString(),
@@ -74,6 +78,7 @@ export async function buildAccountExport({ database, user, now = () => new Date(
     flashcards,
     languageTerms,
     ...(languageCourses ? { languageCourses } : {}),
+    ...(exploreWalks ? { exploreWalks } : {}),
     ...(missing.length ? { missing } : {}),
   };
 }

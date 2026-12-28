@@ -215,6 +215,11 @@
       "id": "0043_app_checks_model_ids",
       "file": "0043_app_checks_model_ids.sql",
       "transaction": true
+    },
+    {
+      "id": "0044_explore_walks",
+      "file": "0044_explore_walks.sql",
+      "transaction": true
     }
   ]
 }

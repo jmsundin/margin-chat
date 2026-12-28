@@ -127,8 +127,11 @@ export const API_ROUTES = Object.freeze([
   { id: "publicGraphRoadmapHide", methods: ["POST"], path: "/api/public-graph/roadmaps/:id/hide", parameters: { id: "[0-9a-f-]{36}" } },
   { id: "publicGraphLesson", methods: ["GET"], path: "/api/public-graph/topics/:id/lesson", parameters: { id: "[0-9a-f-]{36}" } },
   { id: "publicGraphLessonWrite", methods: ["POST"], path: "/api/public-graph/topics/:id/lesson", parameters: { id: "[0-9a-f-]{36}" } },
-  // Explore's walks through Wikipedia (server/explore): AI picks which of an article's links to follow.
+  // Explore's walks through Wikipedia (server/explore): AI picks which of an article's links to follow,
+  // and each account's saved walks.
   { id: "exploreWalkPicks", methods: ["POST"], path: "/api/explore/walk/picks" },
+  { id: "exploreWalks", methods: ["GET", "POST"], path: "/api/explore/walks" },
+  { id: "exploreWalk", methods: ["GET", "PUT", "DELETE"], path: "/api/explore/walks/:id", parameters: { id: "[0-9a-f-]{36}" } },
   // Publish to web: the owner's switch, and the page anyone with the link reads and edits (server/publishedDocuments).
   { id: "documentPublish", methods: ["GET", "POST", "DELETE"], path: "/api/publish" },
   { id: "publishedRead", methods: ["GET"], path: "/api/published/:id", parameters: { id: "[A-Za-z0-9_-]{22,64}" } },
