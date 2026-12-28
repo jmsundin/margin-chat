@@ -1,6 +1,6 @@
 import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
-import { DOCUMENT_MODE_HINTS, DOCUMENT_MODE_LABELS, type DocumentMode } from "../lib/documentModes";
+import { DOCUMENT_MODE_HINTS, DOCUMENT_MODE_LABELS, offeredDocumentModes, type DocumentMode } from "../lib/documentModes";
 import { useOutsideDismiss } from "../lib/useOutsideDismiss";
 import type { AIBehaviour, AIStance } from "../lib/notebookPrefs";
 import "./DocumentModeSwitch.css";
@@ -99,7 +99,7 @@ export default function DocumentModeSwitch({ title, mode, offered, onPick, onLea
     items[next]?.focus();
   }
 
-  const modes: DocumentMode[] = ["write", "read", ...(offered.code || mode === "code" ? ["code" as const] : []), ...(offered.language || mode === "language" ? ["language" as const] : []), ...(mode === "board" ? ["board" as const] : [])];
+  const modes = offeredDocumentModes(mode, offered);
   const thinks = ai?.behaviour === "thinks";
 
   return <div className="document-mode-switch">

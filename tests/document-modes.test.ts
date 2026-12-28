@@ -1,5 +1,5 @@
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
-import { automaticModeReason, clearDocumentModePick, codeShareOf, documentModeOf, editorViewFor, readDocumentModePicks, saveDocumentModePick } from "../client/src/lib/documentModes";
+import { automaticModeReason, clearDocumentModePick, codeShareOf, documentModeOf, editorViewFor, offeredDocumentModes, readDocumentModePicks, saveDocumentModePick } from "../client/src/lib/documentModes";
 import { guessTextLanguage } from "../client/src/lib/languageLearning";
 import { FEATURES, FEATURE_PRESETS, parseFeatures } from "../client/src/lib/features";
 
@@ -104,5 +104,16 @@ describe("guessing a page's language for the Language hint", () => {
   test("stays quiet on short or mixed text", () => {
     expect(guessTextLanguage("Hola, ¿qué tal?")).toBeNull();
     expect(guessTextLanguage("")).toBeNull();
+  });
+});
+
+describe("the modes a document's switch lists", () => {
+  test("Write and Read always; Code and Language when offered or in use; Board only on a board", () => {
+    expect(offeredDocumentModes("write", { code: false, language: false })).toEqual(["write", "read"]);
+    expect(offeredDocumentModes("read", { code: true, language: true })).toEqual(["write", "read", "code", "language"]);
+    // A document in a mode keeps that mode in its list, even where the feature is off.
+    expect(offeredDocumentModes("language", { code: false, language: false })).toEqual(["write", "read", "language"]);
+    expect(offeredDocumentModes("code", { code: false, language: false })).toEqual(["write", "read", "code"]);
+    expect(offeredDocumentModes("board", { code: false, language: true })).toEqual(["write", "read", "language", "board"]);
   });
 });

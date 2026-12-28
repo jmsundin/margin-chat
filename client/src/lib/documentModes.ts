@@ -24,6 +24,14 @@ export const DOCUMENT_MODE_HINTS: Readonly<Record<DocumentMode, string>> = {
   board: "The page as one full-size canvas",
 };
 
+/**
+ * The modes a document's switch lists, in order. Write and Read are always there; Code and Language when the
+ * document offers them or is in one; Board only on a board.
+ */
+export function offeredDocumentModes(mode: DocumentMode, offered: { code: boolean; language: boolean }): DocumentMode[] {
+  return ["write", "read", ...(offered.code || mode === "code" ? ["code" as const] : []), ...(offered.language || mode === "language" ? ["language" as const] : []), ...(mode === "board" ? ["board" as const] : [])];
+}
+
 const PICKS_KEY = "margin-chat:document-modes";
 const listeners = new Set<() => void>();
 let cached: { raw: string | null; picks: Readonly<Record<string, PickedMode>> } | null = null;

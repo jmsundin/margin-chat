@@ -218,6 +218,9 @@
 .document-header-details-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .document-header-details-title strong { flex: 1; min-width: 0; overflow: hidden; font-size: 16px; white-space: nowrap; text-overflow: ellipsis; }
 .document-header-rename { display: grid; place-items: center; flex: 0 0 40px; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 9px; background: var(--button-surface); color: var(--muted); cursor: pointer; }
+/* A phone's top row: Map, the mode button, Ask AI and ⋯ sat 2px apart and were easy to mis-tap (Jon 12-28). With the
+   map up the mode button is put away (it is in ⋯ as View mode), which gives the title the room back. */
+@media (max-width: 560px) { .document-workspace-actions { gap: 8px; } }
 @media (max-width: 900px) {
   .app-shell.is-document-maximized .conversation-canvas.is-tree-browser.is-document-workspace { padding: 0 0 10px; }
   .document-full-screen-button { flex-basis: 40px; width: 40px; height: 40px; padding: 11px; }

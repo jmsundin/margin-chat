@@ -11,6 +11,23 @@
 .topic-explorer-back svg { width: 16px; height: 16px; }
 .topic-explorer-title { flex: 1; font-size: .85rem; font-weight: 600; }
 .topic-explorer-reset { color: var(--muted) !important; }
+/* The bar's tools. On a computer they sit in the bar itself, and More holds only Clear this map. */
+.topic-explorer-tools, .topic-explorer-tools-panel, .topic-explorer-tools-inline { display: contents; }
+.topic-explorer-more { order: 9; flex: 0 0 auto; display: inline-flex; align-items: center; min-height: 34px; padding: 5px 12px; border: 1px solid var(--line); border-radius: 7px; background: var(--panel-bg); font-size: .78rem; white-space: nowrap; }
+.topic-explorer-more:hover, .topic-explorer-more[aria-expanded="true"] { background: var(--accent-soft); }
+.topic-explorer-tools:not(.has-menu) > .topic-explorer-more { display: none; }
+.topic-explorer-tools-word { display: none; }
+.topic-explorer-tools-menu { display: none; position: absolute; right: 10px; top: calc(100% - 2px); z-index: 30; min-width: 190px; padding: 6px; border: 1px solid var(--line); border-radius: 10px; background: linear-gradient(var(--panel-strong, var(--panel-bg)), var(--panel-strong, var(--panel-bg))), var(--bg); box-shadow: 0 8px 24px #0003; }
+.topic-explorer-tools.is-open .topic-explorer-tools-menu { display: block; }
+.topic-explorer-clear { display: flex; align-items: center; gap: 9px; width: 100%; min-height: 36px; padding: 6px 10px; border: 0; border-radius: 7px; background: transparent; font-size: .82rem; text-align: left; white-space: nowrap; }
+.topic-explorer-clear:hover { background: var(--accent-soft); }
+.topic-explorer-clear svg { flex: none; width: 16px; height: 16px; color: var(--muted); }
+/* The bar's search as one button, and its Cancel: both only on a phone. */
+.topic-explorer-bar > .topic-explorer-search-open, .topic-explorer-search-cancel { display: none; }
+/* The map's tabs at the start of the bar keep their own look here (this file's button reset would flatten them). */
+.topic-explorer-bar .map-mode-switch button { color: var(--muted); font-size: 12.5px; font-weight: 600; }
+.topic-explorer-bar .map-mode-switch button:hover { color: var(--ink); }
+.topic-explorer-bar .map-mode-switch button[aria-pressed="true"] { color: var(--panel-bg, #fff); }
 .topic-explorer-status { position: absolute; top: 49px; left: 50%; transform: translateX(-50%); z-index: 19; display: flex; flex-direction: column; gap: 6px; width: min(560px, calc(100% - 24px)); }
 .topic-explorer-status .map-workspace-notice { border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 6px 18px #0002; }
 .topic-explorer-status .map-workspace-notice > span:not(.map-explore-spinner) { flex: 1; min-width: 0; }
@@ -105,7 +122,28 @@
 
 @media (max-width: 560px) {
   .topic-explorer-back span { display: none; }
+  /* A phone's bar: the tabs, search and More, each a full-height target with room between them. The bar is not
+     positioned here, so the search that opens from it covers the whole of Explore, not just the bar. */
   .topic-explorer-bar { gap: 6px; padding: 6px 8px; }
+  .topic-explorer:not(.repo-explorer) > .topic-explorer-bar { position: static; gap: 8px; padding: 8px 10px; }
+  .topic-explorer:not(.repo-explorer) > .topic-explorer-bar.has-tabs { padding: 8px 15px; }
+  .topic-explorer-bar.has-tabs ~ .topic-explorer-status { top: 62px; }
+  .topic-explorer-bar > .topic-explorer-search-open { flex: 0 0 40px; display: grid; place-items: center; width: 40px; height: 40px; min-height: 0; padding: 0; border: 1px solid var(--line); border-radius: 9px; background: var(--panel-bg); color: var(--muted); }
+  .topic-explorer-search-open svg { width: 18px; height: 18px; }
+  /* Only the topic search does this; a repository's search keeps its field. */
+  .topic-explorer-search.can-expand { display: none; }
+  .topic-explorer-search.can-expand.is-expanded { position: absolute; inset: 0; z-index: 40; display: flex; flex-direction: column; gap: 8px; width: auto; max-width: none; padding: 8px 10px 0; box-sizing: border-box; background: var(--graph-canvas-bg, var(--bg)); }
+  .topic-explorer-search.can-expand.is-expanded .topic-explorer-search-field { flex: 0 0 auto; display: flex; align-items: center; gap: 4px; }
+  .topic-explorer-search.can-expand.is-expanded .topic-explorer-search-field label { flex: 1; min-width: 0; }
+  /* 16px keeps an iPhone from zooming the page when the field takes focus. */
+  .topic-explorer-search.can-expand.is-expanded input { min-height: 42px; font-size: 16px; }
+  .topic-explorer-search.can-expand.is-expanded .topic-explorer-search-cancel { flex: 0 0 auto; display: block; min-height: 42px; padding: 0 10px; border: 0; background: transparent; color: var(--accent); font-size: .95rem; }
+  /* Room under the last result, so it can be scrolled clear of the phone's keyboard. */
+  .topic-explorer-search.can-expand.is-expanded .topic-explorer-results { position: static; flex: 1 1 0%; min-height: 0; max-height: none; min-width: 0; margin: 0; padding: 0 0 45vh; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+  .topic-explorer-search.can-expand.is-expanded .topic-explorer-results-group > button { min-height: 46px; }
+  .topic-explorer-search.can-expand.is-expanded .topic-explorer-results-group > button strong { font-size: 15px; }
+  .topic-explorer-search.can-expand.is-expanded .topic-explorer-results-group > button span { font-size: 12.5px; }
+  .topic-explorer-search.can-expand.is-expanded .topic-explorer-suggestions button { min-height: 38px; font-size: 14px; }
 }
 
 /* Arrangements: the same topics as a tree, radial clusters, a network, a grid, a focus view or a free canvas. */
@@ -214,9 +252,23 @@
   .topic-explorer-stage.is-dock-bottom > .topic-explorer-pane { border-bottom: 0; border-top: 1px solid var(--line); }
   /* One reading pane at a time on a phone: the article hides the map's note. */
   .topic-explorer-body.has-panes > .topic-explorer-pane ~ .topic-explorer-stage > .topic-explorer-pane { display: none; }
-  .topic-explorer-documents > button span { display: none; }
   .topic-explorer-documents-list > div button { min-height: 40px; font-size: .88rem; }
   .topic-explorer-documents-list input { font-size: 16px; }
+  /* More's list: Layout, Saved walks, Open a note beside and Clear this map, each a row with its name. Saved walks
+     and the notes open in place, inside the list, so nothing runs off the side of the screen. */
+  .topic-explorer-tools { position: relative; display: block; flex: 0 0 auto; }
+  .topic-explorer-more, .topic-explorer-tools:not(.has-menu) > .topic-explorer-more { display: inline-flex; order: 0; min-height: 40px; padding: 5px 14px; border-radius: 9px; font-size: .85rem; }
+  .topic-explorer-tools-panel { display: none; }
+  .topic-explorer-tools.is-open > .topic-explorer-tools-panel { position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; display: flex; flex-direction: column; gap: 2px; box-sizing: border-box; width: min(320px, calc(100vw - 30px)); max-height: min(70vh, 540px); overflow-y: auto; overscroll-behavior: contain; padding: 6px;
+    border: 1px solid var(--line); border-radius: 12px; background: linear-gradient(var(--panel-strong, var(--panel-bg)), var(--panel-strong, var(--panel-bg))), var(--bg); box-shadow: 0 8px 24px #0003; }
+  .topic-explorer-tools-inline { display: flex; flex-direction: column; gap: 2px; }
+  .topic-explorer-tools-menu, .topic-explorer-tools.is-open .topic-explorer-tools-menu { position: static; display: block; min-width: 0; margin-top: 4px; padding: 4px 0 0; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; box-shadow: none; }
+  .topic-explorer-tools-panel .topic-explorer-arrangement, .topic-explorer-tools-panel .topic-explorer-documents > button, .topic-explorer-clear { display: flex; align-items: center; justify-content: flex-start; gap: 10px; box-sizing: border-box; width: 100%; min-height: 46px; padding: 0 10px; border: 0; border-radius: 8px; background: transparent; font-size: .92rem; }
+  .topic-explorer-tools-panel .topic-explorer-arrangement svg, .topic-explorer-tools-panel .topic-explorer-documents > button svg, .topic-explorer-clear svg { display: block; flex: none; width: 18px; height: 18px; color: var(--muted); }
+  .topic-explorer-tools-word { display: block; flex: 1; }
+  .topic-explorer-tools-panel .topic-explorer-arrangement select { font-size: 16px; text-align: right; }
+  .topic-explorer-tools-panel .topic-explorer-documents { position: static; }
+  .topic-explorer-tools-panel .topic-explorer-documents-list { position: static; width: auto; margin: 0 0 6px; box-shadow: none; }
   .wikipedia-selection-toolbar .selection-toolbar-button:not(.is-ai) span { display: none; }
 }
 
@@ -251,6 +303,25 @@
 .topic-explorer-menu-row > :last-child[data-tip]:hover::after, .topic-explorer-menu-row > :last-child[data-tip]:focus-visible::after { left: auto; right: 0; transform: none; }
 .topic-explorer-menu.is-bar .topic-explorer-menu-prompt { margin: 4px 8px 6px 0; width: 280px; max-width: 100%; }
 @media (hover: none) { .topic-explorer-menu-icon { width: 38px; height: 38px; } }
+/* A choice's words: hidden beside the icons, shown where the choices are a list. */
+.topic-explorer-menu-word { display: none; }
+@media (max-width: 560px) {
+  /* On a phone a topic's choices are a list along the bottom of the map, each with its name. Icons alone say
+     nothing there, because their names are tooltips and a phone has no hover (Jon 12-28). */
+  .topic-explorer-menu.is-bar { left: 0 !important; right: 0; top: auto !important; bottom: 0; z-index: 25; max-width: none !important; max-height: 100%; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y;
+    padding: 6px 8px calc(10px + env(safe-area-inset-bottom)); border-width: 1px 0 0; border-radius: 16px 16px 0 0; }
+  .topic-explorer-menu.is-bar .topic-explorer-menu-row { position: relative; flex-direction: column; align-items: stretch; gap: 2px; }
+  .topic-explorer-menu.is-bar .topic-explorer-menu-row strong { max-width: none; margin: 0; padding: 10px 48px 8px 8px; font-size: 16px; white-space: normal; }
+  .topic-explorer-menu.is-bar .topic-explorer-menu-gap { display: none; }
+  .topic-explorer-menu.is-bar .topic-explorer-menu-icon { display: flex; align-items: center; justify-content: flex-start; gap: 12px; width: auto; height: auto; min-height: 46px; padding: 5px 10px; font-size: 15px; text-align: left; }
+  .topic-explorer-menu.is-bar .topic-explorer-menu-icon svg { flex: none; width: 19px; height: 19px; }
+  .topic-explorer-menu.is-bar .topic-explorer-menu-word { display: block; flex: 1; min-width: 0; line-height: 1.25; }
+  .topic-explorer-menu.is-bar .topic-explorer-menu-word small { display: block; margin-top: 1px; color: var(--muted); font-size: 12px; }
+  .topic-explorer-menu.is-bar .topic-explorer-menu-close { position: absolute; top: 0; right: 0; justify-content: center; width: 44px; height: 44px; min-height: 0; padding: 0; font-size: 22px; }
+  .topic-explorer-menu.is-bar .topic-explorer-menu-icon[data-tip]::after { content: none; }
+  .topic-explorer-menu.is-bar .topic-explorer-menu-near { width: 100%; }
+  .topic-explorer-menu.is-bar .topic-explorer-menu-prompt { width: auto; margin: 4px 2px 6px; }
+}
 
 /* The walk form: how far to follow Wikipedia's links from a topic. */
 .topic-explorer-menu-walk-size { display: flex; align-items: flex-end; gap: 10px; margin-top: 0 !important; }

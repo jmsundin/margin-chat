@@ -109,7 +109,7 @@ import DocumentMenu, { RenameDocumentDialog } from "./components/DocumentMenu";
 import { MenuIcon } from "./components/menuIcons";
 import DocumentModeSwitch from "./components/DocumentModeSwitch";
 import ReadAloudPlayer from "./components/ReadAloudPlayer";
-import { DOCUMENT_MODE_LABELS, automaticModeReason, clearDocumentModePick, codeShareOf, documentModeOf, saveDocumentModePick, useDocumentModePicks, type DocumentMode } from "./lib/documentModes";
+import { DOCUMENT_MODE_LABELS, automaticModeReason, clearDocumentModePick, codeShareOf, documentModeOf, offeredDocumentModes, saveDocumentModePick, useDocumentModePicks, type DocumentMode } from "./lib/documentModes";
 import { runAllCells } from "./lib/codeRunner/codeCellScope";
 import { restartPython } from "./lib/codeRunner/runner";
 import { readDocumentViewMode, subscribeDocumentEditorPreference } from "./lib/documentEditorPreference";
@@ -8301,6 +8301,12 @@ function WorkspaceAppContent({
         readingAloud={readAloudId === conversation.id}
         pageView={quietPage && !conversation.vaultFile && !isCompactDocument(conversation) && conversation.nodeType !== "board"}
         onPickWritingView={hasDocumentModes(conversation) ? () => handlePickDocumentMode(conversation, "write") : undefined}
+        // On a phone with the map up, the header's mode button is put away and its modes are listed here.
+        viewModes={isMobileViewport && shownSheet.mode !== "page" && hasDocumentModes(conversation) ? (() => {
+          const mode = documentModeFor(conversation);
+          return { current: mode, offered: offeredDocumentModes(mode, { code: codeShareOf(getEditableDocument(conversation).blocks).cells > 0, language: features.language }),
+            onPick: (picked: DocumentMode) => handlePickDocumentMode(conversation, picked) };
+        })() : undefined}
         languageLearning={quietPage && !hasDocumentModes(conversation) && !conversation.vaultFile && !isCompactDocument(conversation) && conversation.nodeType !== "board" ? {
           on: Boolean(conversation.languageLearning),
           onToggle: (on) => {
@@ -9497,7 +9503,8 @@ function WorkspaceAppContent({
                       {showSpaceStart || !isMobileViewport ? null : <DocumentMapButton open={shownSheet.mode !== "page"} onToggle={handleToggleDocumentMap} />}
                       {/* On a phone a page's Play and page controls sit in this row, beside its title. */}
                       {isMobileViewport && isPlayPage(headerConversation) ? <span className="html-page-header-slot" ref={setHtmlHeaderSlot} /> : null}
-                      {isMobileViewport && !showSpaceStart ? renderDocumentModeSwitch(headerConversation) : null}
+                      {/* With the map up the row keeps Map, Ask AI and ⋯: the mode button waits in ⋯ (View mode) until the page is back. */}
+                      {isMobileViewport && !showSpaceStart && shownSheet.mode === "page" ? renderDocumentModeSwitch(headerConversation) : null}
                       {isMobileViewport && !showSpaceStart ? renderDocumentHeaderActions(headerConversation)
                         : isMobileViewport && maximizedDocument ? renderFullScreenButton() : null}
                       {/* Ask AI is in search (⌘K), with nothing typed or with a question, so it needs no button of its own. */}

@@ -34,6 +34,8 @@ const NO_TOPIC_GROUPS: readonly string[] = [];
 const errorMessage = (error: unknown, fallback: string) => error instanceof Error ? error.message : fallback;
 const browserStorage = () => { try { return window.localStorage; } catch { return undefined; } };
 const MENU_WIDTH = 248;
+/** A walk: steps that lead on from one topic to the next. Used for Walk from here and for the list of saved walks. */
+const WALK_ICON = <><circle cx="4.5" cy="18.5" r="1.8" /><circle cx="11" cy="12.5" r="1.8" /><path d="M6 17.2 9.6 13.8M12.6 11.2 18.5 5.5M14 5.5h4.5V10" /></>;
 type DockSide = "left" | "right" | "top" | "bottom";
 const DOCK_SIDES: DockSide[] = ["left", "right", "top", "bottom"];
 const DOCK_SIDE_KEY = "margin-chat:topic-explorer-dock-side";
@@ -84,7 +86,7 @@ const isPositions = (value: unknown): value is Positions => value !== null && ty
  * node, and grow a subgraph from Wikipedia or AI. Nothing reaches the
  * person's own map until they save a node.
  */
-export default function TopicExplorer({ workspaceKey, account, savedTopics, mapTitles, documents, renderDocument, onCreateDocument, onKeep, onOpenDocument, onClose, startTitle, topicGroups = NO_TOPIC_GROUPS, isOpenNote, sidebar, showRequest }: {
+export default function TopicExplorer({ workspaceKey, account, savedTopics, mapTitles, documents, renderDocument, onCreateDocument, onKeep, onOpenDocument, onClose, leading, startTitle, topicGroups = NO_TOPIC_GROUPS, isOpenNote, sidebar, showRequest }: {
   workspaceKey: string;
   account?: PublicMapAccount;
   /** Wikidata ids already in the vault, to the document each became. */
@@ -95,6 +97,11 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
   onKeep(exploration: MapExploration, ids: string[]): Record<string, string>;
   onOpenDocument(id: string): void;
   onClose(): void;
+  /**
+   * The map's My notes | Explore | Public tabs, drawn at the start of the bar. With them Explore is one of the
+   * map's spaces: there is no button back to the map, and Escape does not leave.
+   */
+  leading?: ReactNode;
   /** Documents that can open in a pane beside the explore map. */
   documents: Array<{ id: string; title: string }>;
   /** The full document editor, for a document opened beside. */
@@ -123,8 +130,22 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
   const [busy, setBusy] = useState<{ id: string | null; label: string; progress: string; controller: AbortController; stop?: boolean } | null>(null);
   /** Links between topics beyond the parent lines, found by walks. On this device, beside the map. */
   const [links, setLinks] = useState<ExplorerLinks>(() => readExplorerLinks(browserStorage(), workspaceKey));
-  /** `tidy` offers the Tidy button beside a walk's closing line, while the map is still held as the walk left it. */
-  const [message, setMessage] = useState<{ text: string; error: boolean; tidy?: boolean } | null>(null);
+  /**
+   * `tidy` offers the Tidy button beside a walk's closing line, while the map is still held as the walk left it.
+   * `undo` offers Undo beside the line that says the map was cleared.
+   */
+  const [message, setMessage] = useState<{ text: string; error: boolean; tidy?: boolean; undo?: boolean } | null>(null);
+  /** What Clear this map took away, kept until the next change to the map so Undo can put it back. */
+  const cleared = useRef<{ state: MapExploration; positions: Positions; links: ExplorerLinks; near: NearNotes; passageNotes: PassageNote[]; focusId: string | null; savedWalks: SavedWalkIds } | null>(null);
+  /** On a phone the bar keeps the tabs, search and More; this is More's list, open or not. */
+  const [toolsOpen, setToolsOpen] = useState(false);
+  const toolsRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!toolsOpen) return;
+    const onDown = (event: PointerEvent) => { if (!toolsRef.current?.contains(event.target as Node)) setToolsOpen(false); };
+    document.addEventListener("pointerdown", onDown);
+    return () => document.removeEventListener("pointerdown", onDown);
+  }, [toolsOpen]);
   const [revealIds, setRevealIds] = useState<{ ids: string[]; request: number } | null>(null);
   const [arrangement, setArrangement] = useState<ExplorerArrangement>(() => readJson(ARRANGEMENT_KEY, isArrangement, "tree"));
   /** A landscape drawn in place of the map arrangement, or null for the map. */
@@ -806,13 +827,30 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
     setSelectedId(null);
   }
 
-  function startOver() {
+  /** Empties this map. Saved notes and saved walks stay, and Undo puts every topic back where it was. */
+  function clearMap() {
     busyRef.current?.controller.abort();
+    cleared.current = { state: latest.current.state, positions, links: linksRef.current, near: nearRef.current, passageNotes, focusId, savedWalks: savedWalksRef.current };
     setPositions({}); setHold(null); setFocusId(null); setPassageNotes([]); setArticleTitle(null); setLinks([]); setNear({});
     try { browserStorage()?.removeItem(nearNotesKey(explorerStorageKey(workspaceKey))); } catch { /* Nothing was stored. */ }
     latest.current.state = { ...latest.current.state, items: {}, batches: {}, expansions: {} };
     setState((current) => ({ ...current, items: {}, batches: {}, expansions: {} }));
-    setSelectedId(null); setMessage(null);
+    setSelectedId(null); setToolsOpen(false);
+    setMessage({ text: "Map cleared. Saved notes and saved walks stay.", error: false, undo: true });
+    fitted.current = false;
+  }
+  function undoClear() {
+    const before = cleared.current;
+    cleared.current = null;
+    setMessage(null);
+    // Only an empty map is put back: a topic explored since the clear is kept, and the clear stands.
+    if (!before || Object.keys(latest.current.state.items).length) return;
+    latest.current.state = before.state;
+    setState(before.state); setPositions(before.positions); setLinks(before.links); setPassageNotes(before.passageNotes); setFocusId(before.focusId);
+    setNear(before.near);
+    try { browserStorage()?.setItem(nearNotesKey(explorerStorageKey(workspaceKey)), JSON.stringify(before.near)); } catch { /* The marks still show for this visit. */ }
+    // A tree that belonged to a saved walk belongs to it again.
+    rememberSavedWalks((ids) => ({ ...before.savedWalks, ...ids }));
     fitted.current = false;
   }
 
@@ -872,7 +910,9 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
     if (event.key !== "Escape" || event.defaultPrevented) return;
     event.stopPropagation();
     if (selectedId) setSelectedId(null);
-    else onClose();
+    else if (toolsOpen) setToolsOpen(false);
+    // As one of the map's tabs, Explore is left by picking another tab, not by Escape.
+    else if (!leading) onClose();
   }
 
   const selected = selectedId ? state.items[selectedId] : undefined;
@@ -914,33 +954,50 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
           onRemove={() => remove(selected.id)}
           onClose={() => setSelectedId(null)} />;
 
+  const hasTools = !empty || Boolean(account?.userId) || Boolean(renderDocument && documents.length);
+
   if (repoUrl !== null) return <>{sidebarList}<Suspense fallback={<section className="topic-explorer" aria-busy="true" />}>
-    <RepoExplorer initialUrl={repoUrl} account={account} onBack={() => setRepoUrl(null)} onClose={onClose}
+    <RepoExplorer initialUrl={repoUrl} account={account} onBack={() => setRepoUrl(null)} onClose={onClose} tabbed={Boolean(leading)}
       onSaveNote={onCreateDocument ? (note) => Boolean(onCreateDocument(note)) : undefined} />
   </Suspense></>;
 
   return <section className="topic-explorer" aria-label="Explore any topic" onKeyDown={onKeyDown}>
-    <header className="topic-explorer-bar">
-      <button type="button" className="topic-explorer-back" onClick={onClose} aria-label="Back to my map" title="Back to my map">
+    <header className={`topic-explorer-bar${leading ? " has-tabs" : ""}`}>
+      {leading ?? <button type="button" className="topic-explorer-back" onClick={onClose} aria-label="Back to my map" title="Back to my map">
         <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6" /></svg><span>My map</span>
-      </button>
-      {empty ? <strong className="topic-explorer-title">Explore</strong> : <TopicSearch compact account={account} onPick={startFrom} onPickTitle={startFromTitle} onPickRepo={setRepoUrl} mapTitles={mapTitles} />}
-      {!empty ? <label className="topic-explorer-arrangement" title={landscape ? LANDSCAPES.find((item) => item.id === landscape)?.hint : ARRANGEMENTS.find((item) => item.id === arrangement)?.hint}>
-        <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" /></svg>
-        <select aria-label="Arrange topics as" value={landscape ?? arrangement} onChange={(event) => chooseView(event.target.value)}>
-          <optgroup label="Map">{ARRANGEMENTS.map((item) => <option key={item.id} value={item.id} title={item.hint}>{item.label}</option>)}</optgroup>
-          <optgroup label="Landscape: grouped by links">{LANDSCAPES.map((item) => <option key={item.id} value={item.id} title={item.hint}>{item.label}</option>)}</optgroup>
-        </select>
-      </label> : null}
-      {account?.userId ? <WalksMenu account={account} changed={walksChanged} onOpen={openSavedWalk} onDeleted={forgetSavedWalk} /> : null}
-      {renderDocument && documents.length ? <DocumentPicker documents={documents} openId={documentId} onOpen={openDocument} /> : null}
-      {!empty ? <button type="button" className="topic-explorer-reset" onClick={startOver} title="Clear this exploration. Saved notes stay in your map.">Start over</button> : null}
+      </button>}
+      {empty ? (leading ? null : <strong className="topic-explorer-title">Explore</strong>) : <TopicSearch compact account={account} onPick={startFrom} onPickTitle={startFromTitle} onPickRepo={setRepoUrl} mapTitles={mapTitles} />}
+      {/* The bar's tools. On a computer they sit in the bar, with Clear this map under More. On a phone the bar keeps
+          the tabs, search and More, and every tool is a named row in More's list (Jon 12-28). */}
+      {hasTools ? <div ref={toolsRef} className={`topic-explorer-tools${toolsOpen ? " is-open" : ""}${empty ? "" : " has-menu"}`}>
+        <button type="button" className="topic-explorer-more" aria-expanded={toolsOpen} aria-haspopup="true" title="More for this map" onClick={() => setToolsOpen(!toolsOpen)}>More</button>
+        <div className="topic-explorer-tools-panel">
+          <div className="topic-explorer-tools-inline">
+            {!empty ? <label className="topic-explorer-arrangement" title={landscape ? LANDSCAPES.find((item) => item.id === landscape)?.hint : ARRANGEMENTS.find((item) => item.id === arrangement)?.hint}>
+              <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" /></svg>
+              <span className="topic-explorer-tools-word" aria-hidden="true">Layout</span>
+              <select aria-label="Arrange topics as" value={landscape ?? arrangement} onChange={(event) => { chooseView(event.target.value); setToolsOpen(false); }}>
+                <optgroup label="Map">{ARRANGEMENTS.map((item) => <option key={item.id} value={item.id} title={item.hint}>{item.label}</option>)}</optgroup>
+                <optgroup label="Landscape: grouped by links">{LANDSCAPES.map((item) => <option key={item.id} value={item.id} title={item.hint}>{item.label}</option>)}</optgroup>
+              </select>
+            </label> : null}
+            {account?.userId ? <WalksMenu account={account} changed={walksChanged} onOpen={(walk) => { setToolsOpen(false); openSavedWalk(walk); }} onDeleted={forgetSavedWalk} /> : null}
+            {renderDocument && documents.length ? <DocumentPicker documents={documents} openId={documentId} onOpen={(id) => { setToolsOpen(false); openDocument(id); }} /> : null}
+          </div>
+          {!empty ? <div className="topic-explorer-tools-menu">
+            <button type="button" className="topic-explorer-clear" title="Empties this map. Saved notes and saved walks stay, and Undo puts it back." onClick={clearMap}>
+              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12" /></svg><span>Clear this map</span>
+            </button>
+          </div> : null}
+        </div>
+      </div> : null}
     </header>
     {busy || message ? <div className="topic-explorer-status" aria-live="polite">
       {busy ? <div className="map-workspace-notice" role="status"><span className="map-explore-spinner" aria-hidden="true" /><span>{busy.progress || busy.label}</span>
         <button type="button" title={busy.stop ? "Stop the walk and keep what it found" : undefined} onClick={() => busy.controller.abort()}>{busy.stop ? "Stop" : "Cancel"}</button></div> : null}
       {message ? <div className={`map-workspace-notice${message.error ? " is-error" : ""}`} role={message.error ? "alert" : "status"}><span>{message.text}</span>
         {message.tidy && hold && !landscape ? <button type="button" title="Lay the topics out again in this arrangement" onClick={tidy}>Tidy</button> : null}
+        {message.undo ? <button type="button" title="Put every topic back where it was" onClick={undoClear}>Undo</button> : null}
         <button type="button" onClick={() => setMessage(null)}>Dismiss</button></div> : null}
     </div> : null}
     <div className={`topic-explorer-body${articleTitle || documentId ? " has-panes" : ""}`}>
@@ -1067,10 +1124,12 @@ function NodeMenu({ box, canvas, label, detail, url, savedAs, branchCount, wikip
   const wikipediaDone = Boolean(wikipedia && !wikipedia.hasMore);
   const branches = `${branchCount} ${branchCount === 1 ? "branch" : "branches"}`;
   /** An icon button; a choice that can't be used now still shows its tooltip saying why. */
-  const icon = (tip: string, path: ReactElement, onClick: () => void, options: { off?: boolean; className?: string; expanded?: boolean } = {}) =>
+  /** On a phone the icons are a list, where each shows `name` (or its tooltip) and a line under it. A phone has no hover, so a tooltip never shows there. */
+  const words = (name: string, hint?: string) => <span className="topic-explorer-menu-word" aria-hidden="true">{name}{hint ? <small>{hint}</small> : null}</span>;
+  const icon = (tip: string, path: ReactElement, onClick: () => void, options: { off?: boolean; className?: string; expanded?: boolean; name?: string; hint?: string } = {}) =>
     <button type="button" role="menuitem" className={`topic-explorer-menu-icon${options.className ? ` ${options.className}` : ""}`} data-tip={tip} aria-label={tip}
       aria-disabled={options.off || undefined} aria-expanded={options.expanded} onClick={() => { if (!options.off) onClick(); }}>
-      <svg aria-hidden="true" viewBox="0 0 24 24">{path}</svg>
+      <svg aria-hidden="true" viewBox="0 0 24 24">{path}</svg>{words(options.name ?? tip, options.hint)}
     </button>;
   return <div ref={ref} tabIndex={-1} className="topic-explorer-menu is-bar" role="menu" aria-label={`${label} options`} style={{ left, top, maxWidth: canvas.width - 16 }}
     onKeyDown={(event) => {
@@ -1085,20 +1144,22 @@ function NodeMenu({ box, canvas, label, detail, url, savedAs, branchCount, wikip
     <div className="topic-explorer-menu-row">
       <strong title={detail ? `${label}: ${detail}` : label}>{label}</strong>
       {icon(wikipediaDone ? "Every Wikipedia link is shown" : wikipedia ? "More topics from Wikipedia" : "Add linked topics from Wikipedia",
-        <path d="M3 5l4.5 14L12 8l4.5 11L21 5" />, () => onExpand("wikipedia"), { off: busy || wikipediaDone })}
+        <path d="M3 5l4.5 14L12 8l4.5 11L21 5" />, () => onExpand("wikipedia"), { off: busy || wikipediaDone,
+          ...(wikipediaDone ? {} : { name: wikipedia ? "More linked topics" : "Add linked topics", hint: "From this article on Wikipedia" }) })}
       {icon(!canAsk ? "AI sub-topics need a membership with AI turned on" : aiAsked ? "More sub-topics from AI (uses AI credit)" : "Sub-topics from AI (uses AI credit)",
         <path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3ZM18.5 15.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8.8-2.2Z" />,
-        () => { setPrompting(!prompting); setWalking(false); }, { off: busy || !canAsk, className: "is-ai", expanded: canAsk ? prompting : undefined })}
+        () => { setPrompting(!prompting); setWalking(false); }, { off: busy || !canAsk, className: "is-ai", expanded: canAsk ? prompting : undefined,
+          name: aiAsked ? "More sub-topics from AI" : "Sub-topics from AI", hint: canAsk ? "Uses AI credit" : "Needs a membership with AI turned on" })}
       {icon(walked ? "Walk further from here: follow Wikipedia links for a few steps" : "Walk from here: follow Wikipedia links for a few steps",
-        <path d="M6 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4ZM18 9a2 2 0 1 0 0-4 2 2 0 0 0 0 4ZM8 17h6a3 3 0 0 0 0-6h-4a3 3 0 0 1 0-6h6" />,
-        () => { setWalking(!walking); setPrompting(false); }, { off: busy, expanded: walking })}
+        WALK_ICON, () => { setWalking(!walking); setPrompting(false); }, { off: busy, expanded: walking,
+          name: walked ? "Walk further from here" : "Walk from here", hint: "Follows Wikipedia links for a few steps" })}
       <span className="topic-explorer-menu-gap" aria-hidden="true" />
       {savedAs ? icon(openLabel, <path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" />, () => onOpen(savedAs))
-        : icon("Save to my map", <path d="M6 4h12v16l-6-4-6 4V4ZM12 8v5M9.5 10.5h5" />, () => onSave(false))}
+        : icon("Save to my map", <path d="M6 4h12v16l-6-4-6 4V4ZM12 8v5M9.5 10.5h5" />, () => onSave(false), { hint: "Adds a note to your vault" })}
       {branchCount ? icon(`Save with its ${branches}`, <path d="M5 5h6v6H5zM13 13h6v6h-6zM8 11v5h5" />, () => onSave(true)) : null}
       {onRead ? icon("Read on Wikipedia", <path d="M4 5.5C6.5 4.5 9.5 4.5 12 6c2.5-1.5 5.5-1.5 8-.5V19c-2.5-1-5.5-1-8 .5-2.5-1.5-5.5-1.5-8-.5V5.5ZM12 6v13.5" />, onRead)
         : url ? <a role="menuitem" className="topic-explorer-menu-icon" href={url} target="_blank" rel="noreferrer noopener" data-tip="Read on Wikipedia" aria-label="Read on Wikipedia">
-          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 5.5C6.5 4.5 9.5 4.5 12 6c2.5-1.5 5.5-1.5 8-.5V19c-2.5-1-5.5-1-8 .5-2.5-1.5-5.5-1.5-8-.5V5.5ZM12 6v13.5" /></svg></a> : null}
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 5.5C6.5 4.5 9.5 4.5 12 6c2.5-1.5 5.5-1.5 8-.5V19c-2.5-1-5.5-1-8 .5-2.5-1.5-5.5-1.5-8-.5V5.5ZM12 6v13.5" /></svg>{words("Read on Wikipedia")}</a> : null}
       {icon(branchCount ? `Remove with its ${branches}` : "Remove from this map", <path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12" />, onRemove, { className: "is-quiet" })}
       <button type="button" className="topic-explorer-menu-icon topic-explorer-menu-close" data-tip="Close (Esc)" aria-label="Close" onClick={onClose}>×</button>
     </div>
@@ -1221,14 +1282,14 @@ function DocumentPicker({ documents, openId, onOpen }: { documents: Array<{ id: 
   const shown = (words ? documents.filter((item) => item.title.toLowerCase().includes(words)) : documents).slice(0, 40);
   return <div className="topic-explorer-documents" ref={ref} onKeyDown={(event) => { if (event.key === "Escape" && open) { event.stopPropagation(); setOpen(false); } }}>
     <button type="button" aria-expanded={open} aria-haspopup="dialog" title="Open one of your documents beside the explore map" onClick={() => setOpen(!open)}>
-      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M14 3H6v18h12V7l-4-4ZM14 3v4h4M9 12h6M9 16h6" /></svg><span>Document</span>
+      <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M13 5v14M15.5 9h3M15.5 12h3" /></svg><span>Open a note beside</span>
     </button>
-    {open ? <div className="topic-explorer-documents-list" role="dialog" aria-label="Open a document beside">
-      <input autoFocus type="search" value={query} placeholder="Find a document…" aria-label="Find a document" onChange={(event) => setQuery(event.target.value)}
+    {open ? <div className="topic-explorer-documents-list" role="dialog" aria-label="Open a note beside the map">
+      <input autoFocus type="search" value={query} placeholder="Find a note…" aria-label="Find a note to open beside the map" onChange={(event) => setQuery(event.target.value)}
         onKeyDown={(event) => { if (event.key === "Enter" && shown[0]) { onOpen(shown[0].id); setOpen(false); } }} />
       <div>
         {shown.map((item) => <button type="button" key={item.id} aria-pressed={item.id === openId} onClick={() => { onOpen(item.id); setOpen(false); setQuery(""); }}>{item.title || "Untitled"}</button>)}
-        {!shown.length ? <p>No document matches.</p> : null}
+        {!shown.length ? <p>No note matches.</p> : null}
       </div>
     </div> : null}
   </div>;
@@ -1271,7 +1332,7 @@ function WalksMenu({ account, changed, onOpen, onDeleted }: { account: PublicMap
   }
   return <div className="topic-explorer-documents topic-explorer-walks" ref={ref} onKeyDown={(event) => { if (event.key === "Escape" && open) { event.stopPropagation(); setOpen(false); } }}>
     <button type="button" aria-expanded={open} aria-haspopup="dialog" title="Walks you made, saved on your account" onClick={() => setOpen(!open)}>
-      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4ZM18 9a2 2 0 1 0 0-4 2 2 0 0 0 0 4ZM8 17h6a3 3 0 0 0 0-6h-4a3 3 0 0 1 0-6h6" /></svg><span>Walks</span>
+      <svg aria-hidden="true" viewBox="0 0 24 24">{WALK_ICON}</svg><span>Saved walks</span>
     </button>
     {open ? <div className="topic-explorer-documents-list" role="dialog" aria-label="Your walks">
       {error ? <p role="alert">{error}</p> : null}
@@ -1308,6 +1369,14 @@ function TopicSearch({ compact = false, autoFocus = false, showSuggestions = fal
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<PublicTopic[]>([]);
   const [open, setOpen] = useState(false);
+  /**
+   * On a phone the bar's search is one button, and tapping it opens the search over the whole map, so there is
+   * room to see what is typed (Jon 12-28). Wider screens keep the field in the bar and never use this.
+   */
+  const [expanded, setExpanded] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+  // In the same tap that opened it, so a phone brings up its keyboard.
+  useLayoutEffect(() => { if (expanded) inputRef.current?.focus(); }, [expanded]);
   const [error, setError] = useState("");
   const [searching, setSearching] = useState(false);
   const [ai, setAi] = useState<{ query: string; topics: PublicTopic[]; asking: boolean; error: string }>({ query: "", topics: [], asking: false, error: "" });
@@ -1362,18 +1431,19 @@ function TopicSearch({ compact = false, autoFocus = false, showSuggestions = fal
   }, [query, canAsk]);
 
   useEffect(() => {
-    if (!open || !compact) return;
+    if (!open || !compact || expanded) return;
     const onDown = (event: PointerEvent) => { if (!formRef.current?.contains(event.target as Node)) setOpen(false); };
     document.addEventListener("pointerdown", onDown);
     return () => document.removeEventListener("pointerdown", onDown);
-  }, [open, compact]);
+  }, [open, compact, expanded]);
 
-  function pick(topic: PublicTopic) { onPick(topic); setQuery(""); setResults([]); setOpen(false); }
-  function pickTitle(title: string) { onPickTitle(title); setQuery(""); setResults([]); setOpen(false); }
+  function pick(topic: PublicTopic) { onPick(topic); setQuery(""); setResults([]); setOpen(false); setExpanded(false); }
+  function pickTitle(title: string) { onPickTitle(title); setQuery(""); setResults([]); setOpen(false); setExpanded(false); }
+  function cancel() { setQuery(""); setResults([]); setOpen(false); setExpanded(false); }
   function submit(event: FormEvent) {
     event.preventDefault();
     const repo = githubRepoFromText(query);
-    if (repo && onPickRepo) { onPickRepo(repo); setQuery(""); setOpen(false); return; }
+    if (repo && onPickRepo) { onPickRepo(repo); setQuery(""); setOpen(false); setExpanded(false); return; }
     const first = (ai.query === query.trim() ? ai.topics[0] : undefined) ?? results[0];
     if (first) pick(first);
     else if (query.trim().length >= 2) pickTitle(query.trim());
@@ -1390,17 +1460,30 @@ function TopicSearch({ compact = false, autoFocus = false, showSuggestions = fal
   const aiTopics = new Set(ai.topics.flatMap((topic) => [topic.id, topic.label.toLowerCase()]));
   const wikipedia = showAi ? results.filter((topic) => !aiTopics.has(topic.id) && !aiTopics.has(topic.label.toLowerCase())) : results;
 
-  return <form ref={formRef} className={`topic-explorer-search${compact ? " is-compact" : ""}`} role="search" onSubmit={submit}
-    onKeyDown={(event) => { if (event.key === "Escape" && open) { event.stopPropagation(); setOpen(false); } }}>
+  const searchLabel = canAsk ? "Ask AI or search Wikipedia for a topic to explore" : "Search Wikipedia for a topic to explore";
+  return <>
+    {compact ? <button type="button" className="topic-explorer-search-open" aria-label={searchLabel} title={searchLabel} aria-expanded={expanded}
+      onClick={() => { setExpanded(true); setOpen(true); }}>
+      <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5" /><path d="m15.5 15.5 5 5" /></svg>
+    </button> : null}
+    <form ref={formRef} className={`topic-explorer-search${compact ? " is-compact can-expand" : ""}${expanded ? " is-expanded" : ""}`} role="search" onSubmit={submit}
+    onKeyDown={(event) => {
+      if (event.key !== "Escape" || !(open || expanded)) return;
+      event.stopPropagation();
+      if (expanded) cancel(); else setOpen(false);
+    }}>
+    <div className="topic-explorer-search-field">
     <label>
       <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5" /><path d="m15.5 15.5 5 5" /></svg>
-      <input type="search" value={query} autoFocus={autoFocus} placeholder={compact ? "Explore another topic…" : canAsk ? "Ask AI or search Wikipedia for any topic…" : "Search Wikipedia for any topic…"}
-        aria-label={canAsk ? "Ask AI or search Wikipedia for a topic to explore" : "Search Wikipedia for a topic to explore"}
+      <input ref={inputRef} type="search" value={query} autoFocus={autoFocus} placeholder={compact ? "Explore another topic…" : canAsk ? "Ask AI or search Wikipedia for any topic…" : "Search Wikipedia for any topic…"}
+        aria-label={searchLabel}
         onFocus={() => setOpen(true)} onChange={(event) => { setQuery(event.target.value); setOpen(true); }} />
     </label>
+    {compact ? <button type="button" className="topic-explorer-search-cancel" onClick={cancel}>Cancel</button> : null}
+    </div>
     {listed && (query.trim().length >= 2 || (compact && open)) ? <div className="topic-explorer-results">
       {query.trim().length >= 2 ? <>
-        {onPickRepo && githubRepoFromText(query) ? <button type="button" onClick={() => { onPickRepo(githubRepoFromText(query)!); setQuery(""); setOpen(false); }}>
+        {onPickRepo && githubRepoFromText(query) ? <button type="button" onClick={() => { onPickRepo(githubRepoFromText(query)!); setQuery(""); setOpen(false); setExpanded(false); }}>
           <strong>Map this GitHub repository</strong><span>{githubRepoFromText(query)!.replace(/^https:\/\//u, "")}</span>
         </button> : null}
         {showAi ? <section className="topic-explorer-results-group is-ai" aria-label="AI suggestions">
@@ -1418,5 +1501,6 @@ function TopicSearch({ compact = false, autoFocus = false, showSuggestions = fal
       </> : suggestions}
     </div> : null}
     {showSuggestions && query.trim().length < 2 ? suggestions : null}
-  </form>;
+  </form>
+  </>;
 }

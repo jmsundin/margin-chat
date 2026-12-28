@@ -68,6 +68,10 @@
 .map-mode-switch button { min-height: 28px; padding: 3px 11px; border: 0; border-radius: 7px; background: transparent; color: var(--muted); font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; }
 .map-mode-switch button:hover { color: var(--ink); }
 .map-mode-switch button[aria-pressed="true"] { background: var(--ink); color: var(--panel-bg, #fff); }
+/* My notes | Explore | Public on a phone: three tabs share the row with Layout and search, so each is a little narrower. */
+@media (max-width: 560px) { .map-space-switch button { padding: 3px 8px; white-space: nowrap; } }
+/* The narrowest phones: the Layout menu keeps its name and drops its icon, so the three tabs, Layout and search still fit one row. */
+@media (max-width: 380px) { .explore-leading-docked .explore-layout-menu > summary > svg { display: none; } }
 @media (max-width: 760px) {
   .map-course { top: calc(var(--map-header-bottom, 56px)); bottom: 116px; padding-bottom: 24px; }
   .map-course-legend { display: none; }
