@@ -19,6 +19,9 @@ import { useMapExploration } from "../lib/useMapExploration";
 import { MapExploredHistory, MapPreviewDetails, MapPreviewLayer, MapSearchLookFurther, looksLikeQuestion } from "./MapPreviews";
 import { getStandaloneNote } from "../lib/standaloneNotes";
 import TopicExplorer from "./TopicExplorer";
+import { createPortal } from "react-dom";
+import { StoredExploreSidebar } from "./ExploreSidebar";
+import type { SavedWalkMeta } from "../lib/exploreWalksApi";
 import { sameNames, topicGroupNames, type MapTopicGroup } from "../lib/walkSteering";
 import { type TopicVia } from "./ExploreTopicSearch";
 import MapSearchButton from "./MapSearchButton";
@@ -123,6 +126,11 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
   const [exploring, setExploring] = useState(false);
   /** The Wikipedia article the topic graph starts from, when Canvas was picked on a public source. */
   const [exploringFrom, setExploringFrom] = useState<string | undefined>(undefined);
+  /** A topic or a saved walk picked in the sidebar's Explore tab while Explore was closed: Explore opens on it. */
+  const [exploreShow, setExploreShow] = useState<{ topicId?: string; walk?: SavedWalkMeta; request: number } | null>(null);
+  const exploreShowCount = useRef(0);
+  // Once Explore closes the pick is spent, so opening Explore again another way starts where it was left.
+  useEffect(() => { if (!exploring) setExploreShow(null); }, [exploring]);
   /** A topic picked from "Explore any topic…" in a layout without its own search: walked over the map until closed. */
   const [topicWalk, setTopicWalk] = useState<{ topic: PublicTopic; via: TopicVia; requestId: number } | null>(null);
   const [busy, setBusy] = useState<{ label: string; progress: string; controller: AbortController } | null>(null);
@@ -702,6 +710,19 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
   // Beside a document on a phone (or in a narrow margin) the map's bar is hidden, and its ⋯ menu with it, so Explore
   // rides in the row that stays. Like the menu's entry, it comes with More map tools.
   const exploreDocked = mapTools ? <MapExploreButton onOpen={openExplore} /> : null;
+  // The sidebar's Explore tab lists Explore's topics while Explore is closed too; a pick there opens Explore on it.
+  const showInExplore = (pick: { topicId?: string; walk?: SavedWalkMeta }) => {
+    openExplore();
+    setExploreShow({ ...pick, request: ++exploreShowCount.current });
+    personalProps.onFocusCanvas?.();
+  };
+  const showInExploreRef = useRef(showInExplore);
+  showInExploreRef.current = showInExplore;
+  const pickExploredTopic = useCallback((topicId: string) => showInExploreRef.current({ topicId }), []);
+  const pickSavedWalk = useCallback((walk: SavedWalkMeta, topicId?: string) => showInExploreRef.current({ walk, topicId }), []);
+  const authExpiredRef = useRef(publicMapAccount?.onAuthExpired);
+  authExpiredRef.current = publicMapAccount?.onAuthExpired;
+  const exploreAuthExpired = useCallback(() => authExpiredRef.current?.(), []);
   // On a phone beside a document the map's bar is hidden, so the course's own row carries the same controls.
   const learnLeading = onOpenSearch ? <span className="explore-leading-docked">{spaceSwitch}{roadmapLayoutMenu}{exploreDocked}{searchButton}</span>
     : <><span className="explore-leading-docked">{spaceSwitch}</span>{roadmapLayoutMenu}{exploreDocked ? <span className="explore-leading-docked">{exploreDocked}</span> : null}</>;
@@ -826,7 +847,10 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
         documents={documentList} onCreateDocument={onCreateExploreDocument}
         renderDocument={personalProps.renderDockedConversation ? (id, dock) => personalProps.renderDockedConversation!(id, undefined, dock) : undefined}
         onOpenDocument={(id) => { setExploring(false); focusDocument(id); }}
+        sidebar={{ container: personalProps.explorerContainer ?? null, onPicked: personalProps.onFocusCanvas }} showRequest={exploreShow}
         onClose={() => { setExploring(false); setExploringFrom(undefined); }} /> : null}
+      {!exploring && mapTools && personalProps.explorerContainer ? createPortal(<StoredExploreSidebar workspaceKey={personalProps.workspaceKey ?? "workspace"}
+        userId={publicMapAccount?.userId} onAuthExpired={exploreAuthExpired} onPickTopic={pickExploredTopic} onOpenWalk={pickSavedWalk} />, personalProps.explorerContainer) : null}
       {!exploring && (busy || exploreMessage) ? <div className="map-explore-status" aria-live="polite">
         {busy ? <div className="map-workspace-notice" role="status"><span className="map-explore-spinner" aria-hidden="true" /><span>{busy.progress || busy.label}</span><button type="button" onClick={() => busy.controller.abort()}>Cancel</button></div> : null}
         {exploreMessage ? <div className={`map-workspace-notice${exploreMessage.error ? " is-error" : ""}`} role={exploreMessage.error ? "alert" : "status"}><span>{exploreMessage.text}</span><button type="button" onClick={() => setExploreMessage(null)}>Dismiss</button></div> : null}

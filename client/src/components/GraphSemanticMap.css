@@ -31,7 +31,8 @@
 .map-sidebar-tabs { display: flex; gap: 4px; padding: 8px 12px; flex-shrink: 0; }
 .map-sidebar-tabs button { flex: 1; border: 1px solid transparent; border-radius: 7px; padding: 8px 4px; font: inherit; font-size: 12px; color: var(--muted); background: transparent; cursor: pointer; }
 .map-sidebar-tabs button[aria-pressed="true"] { color: var(--ink); background: var(--button-active-surface); border-color: var(--line); }
-.map-sidebar-explorer { display: flex; flex: 1 1 0%; min-height: 0; overflow: hidden; }
+/* A column: Explore's own list of topics (ExploreSidebar) sits above the notes map's panel, or fills the tab while Explore is open. */
+.map-sidebar-explorer { display: flex; flex-direction: column; flex: 1 1 0%; min-height: 0; overflow: hidden; }
 .map-sidebar-explorer > [hidden] { display: none !important; }
 .map-sidebar-explorer .graph-exploration-heading { padding-top: 8px; }
 .map-sidebar-explorer .graph-exploration-heading p { display: none; }

@@ -1,0 +1,47 @@
+/* The sidebar's Explore tab: Explore's topics as a list. It fills the tab while Explore is open,
+   and sits folded above the notes map's own panel while it is closed. */
+.explore-sidebar { display: flex; flex-direction: column; flex: 1 1 0%; min-width: 0; min-height: 0; overflow: hidden; color: var(--ink); }
+.explore-sidebar *, .explore-sidebar *::before, .explore-sidebar *::after { box-sizing: border-box; }
+.explore-sidebar.is-folded { flex: 0 0 auto; order: -1; border-bottom: 1px solid var(--line); }
+.explore-sidebar.is-folded.is-unfolded { flex: 0 1 auto; max-height: 55%; }
+.explore-sidebar button { font: inherit; color: inherit; cursor: pointer; }
+.explore-sidebar button:focus-visible, .explore-sidebar input:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.explore-sidebar svg { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; transition: transform .12s ease; }
+.explore-sidebar [aria-expanded="true"] > svg { transform: rotate(90deg); }
+
+.explore-sidebar-heading { flex: none; padding: 8px 16px 6px; }
+.explore-sidebar-heading h2 { margin: 0; font-size: 15px; font-weight: 650; line-height: 1.3; }
+.explore-sidebar-heading p { margin: 3px 0 0; color: var(--muted); font-size: 12px; line-height: 1.4; }
+.explore-sidebar-toggle { flex: none; display: flex; align-items: center; gap: 8px; width: 100%; min-height: 40px; padding: 8px 16px; border: 0; background: transparent; text-align: left; font-size: 13px; }
+.explore-sidebar-toggle:hover { background: var(--accent-soft); }
+.explore-sidebar-toggle svg { color: var(--muted); }
+.explore-sidebar-toggle strong { font-weight: 600; }
+.explore-sidebar-toggle small { margin-left: auto; color: var(--muted); font-size: 12px; }
+
+.explore-sidebar-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 8px 14px; }
+.explore-sidebar-filter { display: block; width: 100%; min-height: 36px; margin: 4px 0 2px; padding: 7px 10px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--bg); color: var(--ink); font: inherit; font-size: 13px; }
+.explore-sidebar-filter::placeholder { color: var(--muted); opacity: .8; }
+.explore-sidebar-label { margin: 12px 8px 4px; color: var(--muted); font-size: 10px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; }
+.explore-sidebar-note { margin: 6px 8px; color: var(--muted); font-size: 12px; line-height: 1.5; }
+.explore-sidebar-list, .explore-sidebar-branch { list-style: none; margin: 0; padding: 0; }
+.explore-sidebar-root { display: flex; align-items: stretch; gap: 2px; }
+.explore-sidebar-fold { flex: none; display: grid; place-items: center; width: 28px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); }
+button.explore-sidebar-fold:hover { background: var(--accent-soft); color: var(--ink); }
+.explore-sidebar-topic { display: block; flex: 1 1 auto; width: 100%; min-width: 0; min-height: 32px; padding: 6px 8px 6px calc(38px + var(--depth, 0) * 12px); border: 0; border-radius: 6px; background: transparent; text-align: left; font-size: 13px; line-height: 1.35; }
+.explore-sidebar-topic > span, .explore-sidebar-topic > strong, .explore-sidebar-topic > small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.explore-sidebar-topic > strong { font-weight: 600; }
+.explore-sidebar-topic > small { color: var(--muted); font-size: 11px; }
+.explore-sidebar-topic.is-root, .explore-sidebar-topic.is-match { padding-left: 8px; }
+.explore-sidebar-topic:hover { background: var(--accent-soft); }
+.explore-sidebar-topic[aria-current="true"] { background: var(--button-active-surface, var(--accent-soft)); box-shadow: inset 2px 0 0 var(--accent); }
+
+@media (pointer: coarse), (max-width: 760px) {
+  .explore-sidebar-toggle { min-height: 44px; }
+  .explore-sidebar-topic { min-height: 40px; padding-top: 9px; padding-bottom: 9px; font-size: 14px; }
+  .explore-sidebar-fold { width: 36px; }
+  .explore-sidebar-topic { padding-left: calc(46px + var(--depth, 0) * 12px); }
+  .explore-sidebar-topic.is-root, .explore-sidebar-topic.is-match { padding-left: 8px; }
+  /* 16px keeps iOS from zooming the page when the field is tapped. */
+  .explore-sidebar-filter { min-height: 40px; font-size: 16px; }
+}
+@media (prefers-reduced-motion: reduce) { .explore-sidebar svg { transition: none; } }

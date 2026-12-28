@@ -24,6 +24,8 @@ when the person saves one, the same as any other topic in Explore.
   unchanged. Picking a topic in a landscape gives the same menu as on the map.
 - **Walks** in Explore's header lists the walks saved to the account. Opening one adds it to the map
   without moving or removing what is there.
+- The sidebar's **Explore** tab lists every topic on the Explore map and the saved walks. See "The
+  sidebar's Explore tab" below.
 
 ## How a walk runs (`client/src/lib/exploreWalk.ts`)
 
@@ -62,6 +64,27 @@ walks are in the account export and are deleted with the account. Signed out, a 
 device only.
 
 The table arrives with migration `0044_explore_walks.sql`.
+
+## The sidebar's Explore tab (`client/src/lib/exploreSidebar.ts`, `ExploreSidebar.tsx`)
+
+The left panel's Explore tab lists what Explore holds, outside the vault:
+
+- **On this map**: every topic on the device's Explore map, as one tree per starting topic, newest
+  starting topic first. This includes topics explored by hand. Each starting topic says whether its
+  tree is saved to the account's walks or is on this device only. A map of eight or more topics gets
+  a search field.
+- **Saved walks** (signed in): the account's walks. One whose starting topic is on the map shows
+  that topic; another is put on the map when picked, and its topics can be unfolded first (read from
+  the account then).
+
+Picking a topic chooses it in Explore, with its menu, and brings it into view only if it was out of
+sight; in a landscape the group it is in opens. On a phone the sidebar closes. Nothing here writes
+to the vault.
+
+While Explore is open, `TopicExplorer` draws the list into the tab. While it is closed (and More map
+tools is on), `KnowledgeGraphWorkspace` draws the same list from what Explore keeps on the device,
+folded under one **Explored topics** row above the notes map's own panel; it reads nothing until the
+row is on screen, and picking a topic there opens Explore on it.
 
 ## The landscape (`client/src/lib/walkLibrary.ts`)
 
