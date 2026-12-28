@@ -1,0 +1,21 @@
+/* The bar along the top of a phone sheet: minimize (left), a grip to drag the sheet to any height, maximize
+   (right). A note's sheet over the page and the document's sheet under the map both use it. The whole bar is
+   the drag target, and it takes the touch itself so a pull never scrolls or drags the page behind it. */
+.note-sheet-top {
+  flex: 0 0 auto; display: flex; align-items: center; height: 36px; padding: 0 8px;
+  touch-action: none; -webkit-user-select: none; user-select: none; cursor: ns-resize;
+}
+.note-sheet-size {
+  flex: 0 0 auto; display: grid; place-items: center; width: 36px; height: 36px; padding: 0;
+  border: 0; border-radius: 8px; background: transparent; color: var(--muted, var(--ink)); cursor: pointer;
+}
+.note-sheet-size svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.note-sheet-size:active { background: color-mix(in srgb, var(--ink) 8%, transparent); }
+.note-sheet-size:focus-visible { outline: 2px solid var(--focus-ring, var(--accent)); outline-offset: -2px; }
+.note-sheet-handle {
+  flex: 1 1 auto; display: flex; justify-content: center; align-items: center; min-width: 0; height: 100%;
+  padding: 0; border: 0; background: transparent; cursor: ns-resize; touch-action: none;
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+}
+.note-sheet-handle span { width: 40px; height: 5px; border-radius: 3px; background: color-mix(in srgb, var(--ink) 22%, transparent); }
+.note-sheet-handle:focus-visible { outline: 2px solid var(--focus-ring, var(--accent)); outline-offset: -4px; }

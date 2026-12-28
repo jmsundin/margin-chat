@@ -73,7 +73,8 @@ import { SpaceMenuContext, SpaceStartPanel, SpaceSwitcher, SpaceTiles, type Spac
 import DocumentTabs from "./components/DocumentTabs";
 import { DocumentRelatedReading } from "./components/RelatedReading";
 import { DocumentCompass, DocumentKeepReading, DocumentMapButton, DocumentNavigationSwitcher, DocumentTopicOutline, type NeighborRelation } from "./components/DocumentNavigator";
-import { PAGE_SHEET, SHEET_NARROW_MAP, fitDocumentSheet, getDefaultDocumentSheet, getDocumentSheetStops, getDocumentSheetEdge, getDocumentSheetMapBox, loadLastDocumentSheet, saveLastDocumentSheet, settleDocumentSheet, type DocumentSheet, type DocumentSheetEdge } from "./lib/documentSheet";
+import { PAGE_SHEET, SHEET_BAR, SHEET_NARROW_MAP, fitDocumentSheet, getDefaultDocumentSheet, getDocumentSheetStops, getDocumentSheetEdge, getDocumentSheetMapBox, getReopenedDocumentSheet, loadLastDocumentSheet, saveLastDocumentSheet, settleDocumentSheet, type DocumentSheet, type DocumentSheetEdge } from "./lib/documentSheet";
+import SheetBar, { isSheetBarButton } from "./components/SheetBar";
 import { getDocumentNeighbors, loadDocumentNavigationStyle, saveDocumentNavigationStyle, type DocumentNavigationStyle } from "./lib/documentNeighbors";
 import { loadDocumentHeaderOpen, saveDocumentHeaderOpen } from "./lib/documentHeader";
 import { useFloatingHeaderClearance } from "./lib/floatingHeader";
@@ -1004,6 +1005,10 @@ function WorkspaceAppContent({
   // The document area's box inside the canvas section, which the map and the sheet's handle are placed in.
   const [sheetArea, setSheetArea] = useState<{ top: number; left: number; width: number; height: number } | null>(null);
   const sheetRestRef = useRef<DocumentSheet>(PAGE_SHEET);
+  /** Set when a drag of the sheet's bar ends, so the click that follows is not taken for a tap. */
+  const sheetDraggedRef = useRef(false);
+  /** Where the map puts what was picked on it while the document's sheet is out on a phone: over the document, under the sheet's bar. */
+  const [sheetGuest, setSheetGuest] = useState<HTMLDivElement | null>(null);
   /** A roadmap to turn on in the map beside the document. */
   const [pathRequest, setPathRequest] = useState<{ id: string; requestId: number } | null>(null);
   const [tileTab, setTileTabState] = useState<TileTab>(readTileTab);
@@ -2737,6 +2742,19 @@ function WorkspaceAppContent({
     ? { top: sheetArea.top + sheetMapBox.top, left: sheetArea.left + sheetMapBox.left, width: sheetMapBox.width, height: sheetMapBox.height } : null;
   const sheetDocked = showMapModal && shownSheet.mode === "docked";
   const sheetNarrowMap = sheetDocked && sheetEdge === "left" && shownSheet.size < SHEET_NARROW_MAP;
+  // An upright phone: the document is a sheet under the map, with the same bar as a note's sheet.
+  const sheetPhone = showMapModal && sheetEdge === "top";
+
+  // While that sheet is out, a pull that runs past it must not drag the whole app (iOS rubber-bands the page).
+  // Put away, its bar lies along the bottom, so the floating buttons there move up clear of it.
+  const sheetPhonePutAway = sheetPhone && shownSheet.mode === "map";
+  useEffect(() => {
+    if (!sheetPhone) return;
+    const root = document.documentElement;
+    root.classList.add("has-phone-sheet");
+    root.classList.toggle("has-phone-sheet-put-away", sheetPhonePutAway);
+    return () => root.classList.remove("has-phone-sheet", "has-phone-sheet-put-away");
+  }, [sheetPhone, sheetPhonePutAway]);
 
   useEffect(() => {
     if (mainViewMode !== "graph" && !showMapModal) {
@@ -6949,21 +6967,29 @@ function WorkspaceAppContent({
     if (shownSheet.mode !== "page") { restSheet(PAGE_SHEET); return; }
     const width = sheetArea?.width ?? window.innerWidth;
     const height = sheetArea?.height ?? window.innerHeight;
-    restSheet(fitDocumentSheet(loadLastDocumentSheet() ?? getDefaultDocumentSheet(sheetEdge, width, height), sheetEdge, width, height));
+    restSheet(getReopenedDocumentSheet(loadLastDocumentSheet(), sheetEdge, width, height));
   }
 
-  /** Drag the sheet's edge: the left edge with a mouse, the top edge on an upright phone. */
-  function handleDragSheet(event: ReactPointerEvent<HTMLDivElement>) {
+  /** Drag the sheet's edge: the left edge with a mouse, the bar along its top on an upright phone. */
+  function handleDragSheet(event: ReactPointerEvent<HTMLElement>) {
     const area = documentAreaRef.current?.getBoundingClientRect();
     if (!area) return;
+    // The bar's minimize and maximize buttons are plain taps.
+    if (isSheetBarButton(event.target)) return;
     event.preventDefault();
     const handle = event.currentTarget;
-    handle.setPointerCapture(event.pointerId);
+    try { handle.setPointerCapture(event.pointerId); } catch { /* the pointer may already be gone */ }
     const edge = sheetEdge;
-    const limit = edge === "top" ? area.height - 40 : area.width - 120;
-    const at = (pointer: { clientX: number; clientY: number }) => Math.max(0, Math.min(limit, edge === "top" ? pointer.clientY - area.top : pointer.clientX - area.left));
-    let size = shownSheet.mode === "docked" ? shownSheet.size : 0;
+    // The bar stays on screen however far down it is pulled.
+    const limit = edge === "top" ? area.height - SHEET_BAR : area.width - 120;
+    // The bar is taken hold of anywhere along its height, and moves with the finger from there.
+    const grab = edge === "top" ? event.clientY - handle.getBoundingClientRect().top : 0;
+    const at = (pointer: { clientX: number; clientY: number }) => Math.max(0, Math.min(limit, edge === "top" ? pointer.clientY - area.top - grab : pointer.clientX - area.left));
+    let size = shownSheet.mode === "docked" ? shownSheet.size : edge === "top" && shownSheet.mode === "map" ? limit : 0;
     let moved = false;
+    // iOS: the drag is this bar's alone, so the page behind never scrolls or stretches with it.
+    const holdPage = (touch: TouchEvent) => { if (touch.cancelable) touch.preventDefault(); };
+    handle.addEventListener("touchmove", holdPage, { passive: false });
     const move = (moveEvent: PointerEvent) => {
       const next = at(moveEvent);
       if (!moved && Math.abs(next - size) < 3) return;
@@ -6975,7 +7001,11 @@ function WorkspaceAppContent({
       handle.removeEventListener("pointermove", move);
       handle.removeEventListener("pointerup", end);
       handle.removeEventListener("pointercancel", end);
+      handle.removeEventListener("touchmove", holdPage);
       if (!moved) return;
+      // The click the browser sends after a drag is not a tap on the bar.
+      sheetDraggedRef.current = true;
+      window.setTimeout(() => { sheetDraggedRef.current = false; }, 400);
       setSheetDragging(false);
       restSheet(settleDocumentSheet(edge, size, area.width, area.height));
     };
@@ -7031,7 +7061,12 @@ function WorkspaceAppContent({
   function handleExpandSheet() {
     const width = sheetArea?.width ?? window.innerWidth;
     const height = sheetArea?.height ?? window.innerHeight;
-    restSheet(fitDocumentSheet(loadLastDocumentSheet() ?? getDefaultDocumentSheet(sheetEdge, width, height), sheetEdge, width, height));
+    restSheet(getReopenedDocumentSheet(loadLastDocumentSheet(), sheetEdge, width, height));
+  }
+
+  /** The map has something to show in the phone sheet (an article, a note): a sheet put away or down at its peek comes up for it. */
+  function showSheetForMap() {
+    if (shownSheet.mode === "map") handleExpandSheet(); else raisePeekedSheet();
   }
 
   /** Scrolling panes, pinned panes and the margin notes shown beside them. */
@@ -9320,16 +9355,33 @@ function WorkspaceAppContent({
                     onRemoveDocument={handleToggleSpaceDocument} /> }}
                 />
               </WorkspaceView>
-              {/* The sheet's edge: always there on a computer, so the page itself can be dragged aside to show the map. */}
-              {mainViewMode === "chat" && sheetArea && !showSpaceStart && shownSheet.mode !== "map" && (sheetEdge === "left" ? !isMobileViewport || sheetDocked : sheetDocked)
-                ? <div className={`document-sheet-handle is-${sheetEdge}${sheetDragging ? " is-dragging" : ""}${sheetDocked ? "" : " is-page"}`} role="separator"
-                  aria-orientation={sheetEdge === "top" ? "horizontal" : "vertical"} aria-label="Drag to show more or less of the map"
-                  title={sheetDocked ? (sheetEdge === "left" ? "Drag to resize the map and document (double-click to split evenly)" : "Drag to show more or less of the map") : "Drag to show the map"}
-                  style={sheetEdge === "top"
-                    ? { top: sheetArea.top + (sheetDocked ? shownSheet.size : 0), left: sheetArea.left, width: sheetArea.width }
-                    : { left: sheetArea.left + (sheetDocked ? shownSheet.size : 0), top: sheetArea.top, height: sheetArea.height }}
+              {/* On an upright phone the sheet has the bar a note's sheet has: minimize (left) puts the document away and leaves only the bar,
+                  the grip drags it to any height, maximize (right) gives the document the whole screen. */}
+              {sheetPhone && sheetArea && !showSpaceStart
+                ? <SheetBar className={`document-sheet-bar${sheetDragging ? " is-dragging" : ""}${shownSheet.mode === "map" ? " is-put-away" : ""}`}
+                  style={{ top: sheetArea.top + (sheetDocked ? Math.min(shownSheet.size, sheetArea.height - SHEET_BAR) : sheetArea.height - SHEET_BAR), left: sheetArea.left, width: sheetArea.width }}
+                  full={false} minimized={shownSheet.mode === "map"}
+                  minimizeLabel="Minimize the document, show only the map" restoreLabel="Show the document"
+                  onMinimize={() => { if (shownSheet.mode === "map") handleExpandSheet(); else restSheet({ mode: "map", size: 0 }); }}
+                  maximizeLabel="Maximize the document" maximizeTitle="Maximize" onMaximize={() => restSheet(PAGE_SHEET)}
+                  handleLabel={shownSheet.mode === "map" ? "Show the document (or drag up)" : "Drag to show more or less of the map"}
                   onPointerDown={handleDragSheet}
-                  onDoubleClick={sheetDocked && sheetEdge === "left" ? () => restSheet(getDefaultDocumentSheet(sheetEdge, sheetArea.width, sheetArea.height)) : undefined} /> : null}
+                  onTap={() => {
+                    if (sheetDraggedRef.current) { sheetDraggedRef.current = false; return; }
+                    if (shownSheet.mode === "map") handleExpandSheet();
+                  }} /> : null}
+              {/* What was picked on the map and is not the open document (a Wikipedia article, topic details) shows here, over the document. */}
+              {sheetPhone && sheetDocked && sheetArea && !showSpaceStart
+                ? <div className="document-sheet-guest" ref={setSheetGuest}
+                  style={{ top: sheetArea.top + shownSheet.size + SHEET_BAR, left: sheetArea.left, width: sheetArea.width, height: Math.max(0, sheetArea.height - shownSheet.size - SHEET_BAR) }} /> : null}
+              {/* The sheet's edge: always there on a computer, so the page itself can be dragged aside to show the map. */}
+              {mainViewMode === "chat" && sheetArea && !showSpaceStart && shownSheet.mode !== "map" && sheetEdge === "left" && (!isMobileViewport || sheetDocked)
+                ? <div className={`document-sheet-handle is-left${sheetDragging ? " is-dragging" : ""}${sheetDocked ? "" : " is-page"}`} role="separator"
+                  aria-orientation="vertical" aria-label="Drag to show more or less of the map"
+                  title={sheetDocked ? "Drag to resize the map and document (double-click to split evenly)" : "Drag to show the map"}
+                  style={{ left: sheetArea.left + (sheetDocked ? shownSheet.size : 0), top: sheetArea.top, height: sheetArea.height }}
+                  onPointerDown={handleDragSheet}
+                  onDoubleClick={sheetDocked ? () => restSheet(getDefaultDocumentSheet("left", sheetArea.width, sheetArea.height)) : undefined} /> : null}
               {/* Closing the document beside the map leaves the map alone; the map's bar then has a button to bring it back.
                   It sits at the pane's own top left corner, by the divider, clear of the document's header buttons (which have their own ×). */}
               {mainViewMode === "chat" && sheetArea && sheetDocked && sheetEdge === "left" && !isMobileViewport
@@ -9367,6 +9419,7 @@ function WorkspaceAppContent({
                       onBillingRefresh: () => { void onRefreshBilling(); }, onAuthExpired }}
                     onSavePublicTopic={handleSavePublicTopic}
                     onShowPublicSpace={showMapModal ? lowerSheetForPublicGraph : undefined}
+                    sheetPane={sheetPhone ? { container: sheetGuest, onShow: showSheetForMap, onOpenDocument: (conversationId) => { handleSelectConversation(conversationId, { nextViewMode: "chat" }); showSheetForMap(); } } : undefined}
                     publicTopicRequest={publicTopicRequest}
                     topicRequest={mapTopicRequest}
                     onOpenSearch={() => handleOpenSearch()}
@@ -9534,7 +9587,7 @@ function WorkspaceAppContent({
                     onBringChats={() => setHistoryImportOpen(true)}
                     onNewDocument={() => handleCreateMainConversation()} /> : null}
                   <div className={`document-workspace-with-search${showMapModal ? ` is-sheet-${shownSheet.mode} is-sheet-edge-${sheetEdge}` : ""}${sheetDragging ? " is-sheet-dragging" : ""}`} ref={documentAreaRef}
-                    style={sheetDocked ? (sheetEdge === "top" ? { paddingTop: shownSheet.size + 20 } : { paddingLeft: shownSheet.size })
+                    style={sheetDocked ? (sheetEdge === "top" ? { paddingTop: shownSheet.size + SHEET_BAR } : { paddingLeft: shownSheet.size })
                       : undefined}>
                   
                   {searchPanel ? <SearchResultsPanel initialQuery={searchPanel.query} initialScope={searchPanel.scope} provider={vaultSearchProvider}

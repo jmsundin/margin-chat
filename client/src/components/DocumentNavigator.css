@@ -43,10 +43,8 @@
 .document-workspace-with-search[class*="is-sheet-"] { box-sizing: border-box; }
 .document-sheet-handle { position: absolute; z-index: 62; display: grid; place-items: center; touch-action: none; }
 .document-sheet-handle.is-left { width: 14px; margin-left: -7px; cursor: col-resize; }
-.document-sheet-handle.is-top { height: 20px; cursor: row-resize; background: var(--bg); border-radius: 14px 14px 0 0; box-shadow: 0 -6px 14px -8px #0003; }
 .document-sheet-handle::after { content: ""; border-radius: 3px; background: var(--line-strong); transition: background .15s, height .15s, opacity .15s; }
 .document-sheet-handle.is-left::after { width: 4px; height: 44px; }
-.document-sheet-handle.is-top::after { width: 40px; height: 4px; }
 /* On the page the edge keeps out of the way until the pointer comes near. */
 .document-sheet-handle.is-page { margin-left: 0; width: 10px; }
 .document-sheet-handle.is-page::after { opacity: .45; height: 36px; }
@@ -54,6 +52,20 @@
 /* Pointing anywhere on the edge lights the whole edge: all of it can be dragged, not just the grip. */
 .document-sheet-handle.is-left:hover::after, .document-sheet-handle.is-left.is-dragging::after { height: 100%; width: 2px; }
 .document-workspace-with-search.is-sheet-docked.is-sheet-edge-left > :last-child { border-left: 1px solid var(--line-strong); box-shadow: -10px 0 24px -18px #0004; }
+
+/* An upright phone: the sheet's top edge is the bar a note's sheet has (SheetBar): minimize, a grip, maximize.
+   Put away, only the bar stays, along the bottom, and brings the document back. */
+.note-sheet-top.document-sheet-bar { position: absolute; z-index: 62; background: var(--bg); border-radius: 14px 14px 0 0; box-shadow: 0 -6px 14px -8px #0003; }
+.note-sheet-top.document-sheet-bar.is-dragging .note-sheet-handle span { background: var(--accent); }
+/* What was picked on the map and is not the open document (a Wikipedia article, topic details) lies over the document, under the bar. */
+.document-sheet-guest { position: absolute; z-index: 61; display: flex; flex-direction: column; overflow: hidden; background: var(--bg); }
+.document-sheet-guest:empty { display: none; }
+.canvas-section > .document-sheet-guest > .topic-explorer-pane { position: relative; inset: auto; order: 0; flex: 1 1 0%; width: auto; max-width: none; height: auto; min-height: 0; border: 0; resize: none; }
+.document-sheet-guest .topic-explorer-pane-scroll { overscroll-behavior: contain; }
+/* While the sheet is out, a pull that runs off its end must not drag or bounce the whole app (iOS). */
+html.has-phone-sheet, html.has-phone-sheet body { overscroll-behavior: none; }
+/* Put away, the bar lies along the bottom of the screen: the floating buttons (+, microphone, keyboard) sit above it. */
+html.has-phone-sheet-put-away .mobile-dock { margin-bottom: 36px; }
 
 /* Put away: the document keeps its place and state, out of sight; the header's Document button or Esc brings it back. */
 .document-workspace-with-search.is-sheet-map > * { visibility: hidden; }

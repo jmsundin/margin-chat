@@ -2,6 +2,7 @@ import OpenBesideIcon from "./OpenBesideIcon";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import "./DocumentMargin.css";
+import SheetBar, { isSheetBarButton } from "./SheetBar";
 import { MobileKeyboardDirect, useMobileKeyboard } from "./MobileKeyboard";
 import PhoneNotePills, { PAGE_NOTES_SWIPE_EVENT, PhoneNotesButton, pageSwipeDirection, scrollsSidewaysFirst } from "./PhoneNotePills";
 import { DEFAULT_NOTEBOOK_PREFS, readNotebookPrefs, subscribeNotebookPrefs } from "../lib/notebookPrefs";
@@ -356,7 +357,7 @@ export default function DocumentMargin({ bodyRef, documentId, label, items, widt
   useEffect(() => { if (!openId) { setSheetMode("free"); setSheetShare(NOTE_SHEET_DEFAULT); setSheetDrag(null); } }, [openId]);
   const sheetHandleDown = (event: ReactPointerEvent<HTMLElement>) => {
     if (event.button !== 0 || !sheetRef.current) return;
-    if ((event.target as Element | null)?.closest?.(".note-sheet-size")) return; // minimize / maximize buttons are plain taps
+    if (isSheetBarButton(event.target)) return; // minimize / maximize buttons are plain taps
     sheetDragStart.current = { pointer: event.pointerId, y: event.clientY, height: sheetRef.current.getBoundingClientRect().height, moved: false };
     try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* the pointer may already be gone */ }
   };
@@ -384,7 +385,7 @@ export default function DocumentMargin({ bodyRef, documentId, label, items, widt
     setSheetMode(rest.mode);
     if (rest.mode === "free") setSheetShare(rest.share);
   };
-  /** A drag ends without a click; only a plain tap on the handle toggles full screen. */
+  /** A drag ends without a click; only a plain tap on the handle toggles full screen. (Minimizing takes the note off the screen; its passage or the margin opens it again.) */
   const sheetHandleClick = (_event: ReactMouseEvent<HTMLElement>) => {
     if (sheetDragged.current) { sheetDragged.current = false; return; }
     setSheetMode((mode) => mode === "full" ? "free" : "full");
@@ -893,21 +894,13 @@ export default function DocumentMargin({ bodyRef, documentId, label, items, widt
               <button type="button" className="note-sheet-size" aria-label="Close the note" title="Close" onClick={() => setOpenId(null)}>
                 <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3l5 5-5 5" /></svg>
               </button>
-            </div> : <div className="note-sheet-top" onPointerDown={sheetHandleDown} onPointerMove={sheetHandleMove} onPointerUp={sheetHandleEnd} onPointerCancel={sheetHandleEnd}
-              onClick={sheetHandleClick}>
-              {/* Minimizing takes the note off the screen; its passage (or the margin) opens it again. */}
-              <button type="button" className="note-sheet-size is-min-button" aria-label="Minimize the note" title="Minimize"
-                onClick={(event) => { event.stopPropagation(); setOpenId(null); }}>
-                <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 8h8" /></svg>
-              </button>
-              <button type="button" className="note-sheet-handle" aria-expanded={sheetFull}
-                aria-label={sheetFull ? "Show the page above the note (or drag to resize)" : "Make the note full screen (or drag to resize)"}
-><span aria-hidden="true" /></button>
-              <button type="button" className="note-sheet-size is-max-button" aria-label={sheetFull ? "Restore the note" : "Maximize the note"} title={sheetFull ? "Restore" : "Maximize"}
-                onClick={(event) => { event.stopPropagation(); setSheetMode((mode) => mode === "full" ? "free" : "full"); }}>
-                <svg viewBox="0 0 16 16" aria-hidden="true">{sheetFull ? <path d="M6 3v3H3M10 3v3h3M6 13v-3H3M10 13v-3h3" /> : <path d="M3 6V3h3M13 6V3h-3M3 10v3h3M13 10v3h-3" />}</svg>
-              </button>
-            </div>}
+            </div> : <SheetBar full={sheetFull}
+              minimizeLabel="Minimize the note" onMinimize={() => setOpenId(null)}
+              maximizeLabel={sheetFull ? "Restore the note" : "Maximize the note"} maximizeTitle={sheetFull ? "Restore" : "Maximize"}
+              onMaximize={() => setSheetMode((mode) => mode === "full" ? "free" : "full")}
+              handleLabel={sheetFull ? "Show the page above the note (or drag to resize)" : "Make the note full screen (or drag to resize)"}
+              onPointerDown={sheetHandleDown} onPointerMove={sheetHandleMove} onPointerUp={sheetHandleEnd} onPointerCancel={sheetHandleEnd}
+              onTap={sheetHandleClick} />}
             {sheetFull && !sideSheet ? <button type="button" className="note-sheet-back" onClick={() => setOpenId(null)}>‹ {label.replace(/^Notes for /, "")}</button> : null}
             <NoteStackStrips item={item} />
             <NoteHead item={item} />

@@ -1,6 +1,8 @@
 import { useFeature } from "../lib/features";
 import DismissibleDetails from "./DismissibleDetails";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import type { MapSheetPane } from "../lib/documentSheet";
 import ConversationGraphView, { type ConversationGraphViewProps } from "./ConversationGraphView";
 import { requestUrlMap, type UrlMapAIOptions } from "../lib/urlMap";
 import type { PublicExpansion, PublicTopic } from "../lib/publicKnowledge";
@@ -101,13 +103,15 @@ interface Props extends ConversationGraphViewProps {
   onShowAllRoadmaps?: () => void;
   /** Document, Tile and Map, shown beside the sidebar's button while the sidebar is closed. */
   viewToggle?: ReactNode;
+  /** On an upright phone: the document's sheet under the map, where an article, Topic details or a picked topic shows. */
+  sheetPane?: MapSheetPane;
 }
 
 const errorMessage = (error: unknown, fallback: string) => error instanceof Error ? error.message : fallback;
 const hostname = (url: string) => { try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return url; } };
 const editable = (target: EventTarget | null) => target instanceof HTMLElement && (target.isContentEditable || Boolean(target.closest("input, textarea, select, [contenteditable]:not([contenteditable='false'])")));
 
-export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSidebar, sidebarOpen, urlMapAIOptions, onSavePublicTopic, publicMapAccount, onCreateMapNote, onSetMapConnection, onRemoveMapNote, onUndoMapEdit, onDismissMapEdit, mapEditMessage, canUndoMapEdit, onAddChildNote, onExpandTopicWithAI, onCancelTopicExpansion, expandingTopicId, topicExpansionProgress, topicExpansionError, onDismissTopicExpansionError, onAddTopicConnections, onSavePrivateAnswer, onKeepExplored, onCreateExploreDocument, onOpenAskAI, onOpenSearch, topicRequest, paths: pathActions, pathRequest, onMoreFeatures, onShowAllRoadmaps, viewToggle, onShowPublicSpace, publicTopicRequest, ...personalProps }: Props) {
+export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSidebar, sidebarOpen, urlMapAIOptions, onSavePublicTopic, publicMapAccount, onCreateMapNote, onSetMapConnection, onRemoveMapNote, onUndoMapEdit, onDismissMapEdit, mapEditMessage, canUndoMapEdit, onAddChildNote, onExpandTopicWithAI, onCancelTopicExpansion, expandingTopicId, topicExpansionProgress, topicExpansionError, onDismissTopicExpansionError, onAddTopicConnections, onSavePrivateAnswer, onKeepExplored, onCreateExploreDocument, onOpenAskAI, onOpenSearch, topicRequest, paths: pathActions, pathRequest, onMoreFeatures, onShowAllRoadmaps, viewToggle, onShowPublicSpace, publicTopicRequest, sheetPane, ...personalProps }: Props) {
   const mapTools = useFeature("mapTools");
   const [sourcesFor, setSourcesFor] = useState<string | "add" | null>(null);
   const [addedTopicId, setAddedTopicId] = useState<string | null>(null);
@@ -361,6 +365,10 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
   // Beside Tiles or Clusters: a Wikipedia article, Topic details, or a note you made from a topic.
   const [sidePane, setSidePane] = useState<{ kind: "wikipedia"; title: string } | { kind: "details"; node: BrowseNode } | { kind: "document"; id: string } | null>(null);
   const setReaderTitle = (title: string | null) => setSidePane(title ? { kind: "wikipedia", title } : null);
+  // On a phone the reader opens in the document's sheet, so a sheet that is put away or down at its peek comes up for it.
+  const sheetPaneRef = useRef(sheetPane);
+  sheetPaneRef.current = sheetPane;
+  useEffect(() => { if (sidePane) sheetPaneRef.current?.onShow(); }, [sidePane]);
   const passagesKey = `${explorerStorageKey(personalProps.workspaceKey ?? "workspace")}:passages`;
   const [passageNotes, setPassageNotesState] = useState<PassageNote[]>(() => {
     try { const value = JSON.parse(window.localStorage.getItem(passagesKey) ?? "[]"); return Array.isArray(value) ? value.filter(isPassageNote) : []; }
@@ -412,7 +420,7 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
     if (!id) return "That note could not be made. Try again.";
     // On a phone the new note already opens in the document sheet under the map; a second copy
     // beside Explore would cover the map with the same note.
-    if (phoneScreen()) setSidePane(null); else setSidePane({ kind: "document", id });
+    if (sheetPane || phoneScreen()) setSidePane(null); else setSidePane({ kind: "document", id });
     return null;
   }
   const newPublicNote = (node: BrowseNode) => notePublic(node.label,
@@ -767,8 +775,10 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
                   onClose: () => setSidePane(null), onOpenDocument: (id) => setSidePane({ kind: "document", id }) })}
               </div> : <p className="topic-explorer-pane-message" role="status">Opening your note…</p>}
             </aside> : undefined;
-  // Wider or narrower by its divider, like a document beside the map.
-  const readerPane = readerContent ? <><ExploreReaderResize key="resize" />{readerContent}</> : undefined;
+  // Wider or narrower by its divider, like a document beside the map. On an upright phone it goes in the document's
+  // sheet under the map instead (below), so the map keeps its room.
+  const readerPane = readerContent && !sheetPane ? <><ExploreReaderResize key="resize" />{readerContent}</> : undefined;
+  const readerInSheet = sheetPane?.container && readerContent && !exploring && (publicSpace || topicWalk) ? createPortal(readerContent, sheetPane.container) : null;
   return <section ref={sectionRef} className="knowledge-graph-workspace" aria-label="Knowledge maps"
     onDragOver={(event) => { if (!event.defaultPrevented && event.dataTransfer.types.includes("text/uri-list")) { event.preventDefault(); event.dataTransfer.dropEffect = "link"; } }}
     onDrop={(event) => { if (event.defaultPrevented) return; const url = droppedLink(event); if (!url) return; event.preventDefault(); setSearchRequest({ query: url, requestId: ++counter.current }); }}>
@@ -789,6 +799,7 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
       {onDismissMapEdit ? <button type="button" className="map-workspace-notice-close" aria-label="Dismiss" title="Dismiss" onClick={onDismissMapEdit}>×</button> : null}</div> : null}
     {expandingTopicId ? <div className="map-workspace-notice" role="status" aria-live="polite"><span>{topicExpansionProgress || "Building an AI subgraph…"} · {conversations[expandingTopicId]?.title}</span><button type="button" onClick={onCancelTopicExpansion}>Cancel expansion</button></div> : null}
     {topicExpansionError ? <div className="map-workspace-notice is-error" role="alert"><span>{topicExpansionError.message}</span>{conversations[topicExpansionError.conversationId] ? <button type="button" disabled={Boolean(expandingTopicId)} onClick={() => onExpandTopicWithAI?.(topicExpansionError.conversationId)}>Retry AI expansion</button> : null}<button type="button" onClick={onDismissTopicExpansionError}>Dismiss</button></div> : null}
+    {readerInSheet}
     <div className={`knowledge-map-panel${exploring || publicSpace ? " is-exploring" : ""}`} ref={panelRef}>
       {publicSpace && !exploring ? <PublicGraph leading={<>{sidebarToggle}{sidebarToggle ? viewToggle : null}{spaceSwitch}</>} onAskAI={onOpenAskAI} request={publicRequest}
         trailing={onOpenSearch ? <><span className="public-graph-spacer" />{publicLayoutMenu}{searchButton}</> : undefined}
@@ -825,7 +836,7 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
         onKeep={(state, ids) => onKeepExplored?.(state, ids) ?? {}}
         documents={documentList} onCreateDocument={onCreateExploreDocument}
         renderDocument={personalProps.renderDockedConversation ? (id, dock) => personalProps.renderDockedConversation!(id, undefined, dock) : undefined}
-        onOpenDocument={(id) => { setExploring(false); focusDocument(id); }}
+        onOpenDocument={(id) => { setExploring(false); focusDocument(id); }} sheetPane={sheetPane}
         onClose={() => { setExploring(false); setExploringFrom(undefined); }} /> : null}
       {!exploring && (busy || exploreMessage) ? <div className="map-explore-status" aria-live="polite">
         {busy ? <div className="map-workspace-notice" role="status"><span className="map-explore-spinner" aria-hidden="true" /><span>{busy.progress || busy.label}</span><button type="button" onClick={() => busy.controller.abort()}>Cancel</button></div> : null}
