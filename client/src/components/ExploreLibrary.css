@@ -332,6 +332,8 @@
 .explore-layout-float.is-docked-only { display: none; }
 .workspace-view.is-docked.is-narrow .explore-layout-float.is-docked-only { display: flex; }
 @media (max-width: 900px) { .workspace-view.is-docked .explore-layout-float.is-docked-only { display: flex; } }
+/* In a narrow margin the same row wraps rather than running past the map's edge, as it does on a phone. */
+.workspace-view.is-docked.is-narrow .explore-layout-float { flex-wrap: wrap; }
 .explore-around-bar.is-docked-only { display: none; }
 .workspace-view.is-docked.is-narrow .explore-around-bar.is-docked-only { display: flex; }
 @media (max-width: 900px) { .workspace-view.is-docked .explore-around-bar.is-docked-only { display: flex; } }
