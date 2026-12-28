@@ -1,9 +1,7 @@
 import { useFeature } from "../lib/features";
 import DismissibleDetails from "./DismissibleDetails";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
-import { useContext } from "react";
-import { createPortal } from "react-dom";
-import { MapSheetPaneContext } from "../lib/mapSheetPane";
+import { drawInMapSheet, useMapSheetPane } from "../lib/mapSheetPane";
 import ConversationGraphView, { type ConversationGraphViewProps } from "./ConversationGraphView";
 import { requestUrlMap, type UrlMapAIOptions } from "../lib/urlMap";
 import type { PublicExpansion, PublicTopic } from "../lib/publicKnowledge";
@@ -366,7 +364,7 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
   const setReaderTitle = (title: string | null) => setSidePane(title ? { kind: "wikipedia", title } : null);
   // On an upright phone the reader (an article, Topic details) opens in the document's sheet under the map,
   // so a sheet that is put away or down at its peek comes up for it.
-  const sheetPane = useContext(MapSheetPaneContext);
+  const sheetPane = useMapSheetPane();
   const sheetPaneRef = useRef(sheetPane);
   sheetPaneRef.current = sheetPane;
   useEffect(() => { if (sidePane) sheetPaneRef.current?.onShow(); }, [sidePane]);
@@ -779,7 +777,7 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
   // Wider or narrower by its divider, like a document beside the map. On an upright phone it goes in the document's
   // sheet under the map instead (below), so the map keeps its room.
   const readerPane = readerContent && !sheetPane ? <><ExploreReaderResize key="resize" />{readerContent}</> : undefined;
-  const readerInSheet = sheetPane?.container && readerContent && !exploring && (publicSpace || topicWalk) ? createPortal(readerContent, sheetPane.container) : null;
+  const readerInSheet = sheetPane && readerContent && !exploring && (publicSpace || topicWalk) ? drawInMapSheet(sheetPane, readerContent) : null;
   return <section ref={sectionRef} className="knowledge-graph-workspace" aria-label="Knowledge maps"
     onDragOver={(event) => { if (!event.defaultPrevented && event.dataTransfer.types.includes("text/uri-list")) { event.preventDefault(); event.dataTransfer.dropEffect = "link"; } }}
     onDrop={(event) => { if (event.defaultPrevented) return; const url = droppedLink(event); if (!url) return; event.preventDefault(); setSearchRequest({ query: url, requestId: ++counter.current }); }}>

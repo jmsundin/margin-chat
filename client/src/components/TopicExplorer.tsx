@@ -1,6 +1,4 @@
-import { useContext } from "react";
-import { createPortal } from "react-dom";
-import { MapSheetPaneContext } from "../lib/mapSheetPane";
+import { drawInMapSheet, useMapSheetPane } from "../lib/mapSheetPane";
 import { exploreSheetTarget } from "../lib/exploreSheet";
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactElement, type ReactNode } from "react";
 import type { GraphDockControls } from "./ConversationGraphView";
@@ -612,7 +610,7 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
    * was open before: its note when the topic is already in the vault, else its Wikipedia article to read.
    * Nothing is made or saved for it.
    */
-  const sheetPane = useContext(MapSheetPaneContext);
+  const sheetPane = useMapSheetPane();
   function showInSheet(id: string) {
     const target = sheetPane ? exploreSheetTarget(state.items[id], savedTopics) : null;
     if (!sheetPane || !target) return;
@@ -820,7 +818,7 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
       {message ? <div className={`map-workspace-notice${message.error ? " is-error" : ""}`} role={message.error ? "alert" : "status"}><span>{message.text}</span><button type="button" onClick={() => setMessage(null)}>Dismiss</button></div> : null}
     </div> : null}
     <div className={`topic-explorer-body${(articleTitle && !sheetPane) || documentId ? " has-panes" : ""}`}>
-    {articlePane && sheetPane ? sheetPane.container ? createPortal(articlePane, sheetPane.container) : null : articlePane}
+    {articlePane && sheetPane ? drawInMapSheet(sheetPane, articlePane) : articlePane}
     <div ref={stageRef} className={`topic-explorer-stage is-dock-${dockSide}`}>
     {documentId && renderDocument && documents.some((item) => item.id === documentId) ? <aside className="topic-explorer-pane is-document" aria-label="Document beside the explore map">
       <div className="conversation-graph-dock-body">
