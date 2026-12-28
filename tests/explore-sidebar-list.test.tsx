@@ -61,4 +61,14 @@ describe("the Explore tab's list of topics", () => {
     expect(stored).toContain("<strong>Explored topics</strong>");
     expect(stored).not.toContain("<small>");
   });
+
+  test("a topic with topics under it folds, and the starting topic can fold every branch at once", () => {
+    const markup = renderToStaticMarkup(<ExploreSidebar state={explored()} savedRoots={{}} onPickTopic={nothing} onOpenWalk={nothing} />);
+    expect(markup).toContain('aria-label="Fold the topics under Non-functional requirement"');
+    // Topics with nothing under them get no fold button.
+    expect(markup).not.toContain("topics under Business requirements");
+    expect(markup).toContain('aria-label="Fold every branch under Requirements analysis"');
+    // A starting topic whose topics have nothing under them has no branches to fold.
+    expect(markup).not.toContain("every branch under Protein folding");
+  });
 });

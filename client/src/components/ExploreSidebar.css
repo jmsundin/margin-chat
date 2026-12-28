@@ -24,10 +24,14 @@
 .explore-sidebar-label { margin: 12px 8px 4px; color: var(--muted); font-size: 10px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; }
 .explore-sidebar-note { margin: 6px 8px; color: var(--muted); font-size: 12px; line-height: 1.5; }
 .explore-sidebar-list, .explore-sidebar-branch { list-style: none; margin: 0; padding: 0; }
-.explore-sidebar-root { display: flex; align-items: stretch; gap: 2px; }
+.explore-sidebar-root, .explore-sidebar-row { display: flex; align-items: stretch; gap: 2px; }
+/* A topic under a starting topic: its own fold button, stepped in by depth. */
+.explore-sidebar-row { padding-left: calc(var(--depth, 0) * 12px); }
 .explore-sidebar-fold { flex: none; display: grid; place-items: center; width: 28px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); }
-button.explore-sidebar-fold:hover { background: var(--accent-soft); color: var(--ink); }
-.explore-sidebar-topic { display: block; flex: 1 1 auto; width: 100%; min-width: 0; min-height: 32px; padding: 6px 8px 6px calc(38px + var(--depth, 0) * 12px); border: 0; border-radius: 6px; background: transparent; text-align: left; font-size: 13px; line-height: 1.35; }
+button.explore-sidebar-fold:hover, .explore-sidebar-fold-all:hover { background: var(--accent-soft); color: var(--ink); }
+.explore-sidebar-fold-all { flex: none; display: grid; place-items: center; width: 32px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); }
+.explore-sidebar .explore-sidebar-fold-all svg { width: 16px; height: 16px; transform: none; }
+.explore-sidebar-topic { display: block; flex: 1 1 auto; width: 100%; min-width: 0; min-height: 32px; padding: 6px 8px; border: 0; border-radius: 6px; background: transparent; text-align: left; font-size: 13px; line-height: 1.35; }
 .explore-sidebar-topic > span, .explore-sidebar-topic > strong, .explore-sidebar-topic > small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .explore-sidebar-topic > strong { font-weight: 600; }
 .explore-sidebar-topic > small { color: var(--muted); font-size: 11px; }
@@ -39,8 +43,7 @@ button.explore-sidebar-fold:hover { background: var(--accent-soft); color: var(-
   .explore-sidebar-toggle { min-height: 44px; }
   .explore-sidebar-topic { min-height: 40px; padding-top: 9px; padding-bottom: 9px; font-size: 14px; }
   .explore-sidebar-fold { width: 36px; }
-  .explore-sidebar-topic { padding-left: calc(46px + var(--depth, 0) * 12px); }
-  .explore-sidebar-topic.is-root, .explore-sidebar-topic.is-match { padding-left: 8px; }
+  .explore-sidebar-fold-all { width: 44px; }
   /* 16px keeps iOS from zooming the page when the field is tapped. */
   .explore-sidebar-filter { min-height: 40px; font-size: 16px; }
 }

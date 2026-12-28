@@ -3,8 +3,8 @@ import { ApiError } from "../lib/apiError";
 import type { MapExploration } from "../lib/mapExploration";
 import { listSavedWalks, readSavedWalk, savedWalkLine, type SavedWalkMeta } from "../lib/exploreWalksApi";
 import {
-  exploreSidebarCount, exploreSidebarTrees, openTreeIds, readSavedWalkRoots, searchExploreSidebar, topicCount,
-  type ExploreSidebarRow, type SavedWalkRoots,
+  branchRowIds, exploreSidebarCount, exploreSidebarTrees, openTreeIds, readSavedWalkRoots, searchExploreSidebar, shownSidebarRows,
+  sidebarAncestorIds, topicCount, type ExploreSidebarRow, type ExploreSidebarTree, type SavedWalkRoots,
 } from "../lib/exploreSidebar";
 import { readExplorer } from "../lib/topicExplorer";
 import { emptyExploration } from "../lib/mapExploration";
@@ -16,6 +16,13 @@ const browserStorage = () => { try { return window.localStorage; } catch { retur
 const MAX_INDENT = 6;
 const indent = (depth: number) => ({ "--depth": Math.min(depth, MAX_INDENT) } as CSSProperties);
 const Chevron = () => <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6" /></svg>;
+/** Arrows pointing in (fold every branch) or out (unfold them). */
+const FoldAllIcon = ({ unfold }: { unfold: boolean }) => <svg aria-hidden="true" viewBox="0 0 24 24">
+  {unfold ? <path d="M8 9l4-4 4 4M8 15l4 4 4-4" /> : <path d="M8 5l4 4 4-4M8 19l4-4 4 4" />}
+</svg>;
+type Folded = Record<string, boolean>;
+/** Branches under the starting topic, the ones "fold every branch" folds. */
+const innerBranchIds = (tree: ExploreSidebarTree) => branchRowIds(tree.rows.slice(1));
 
 export interface ExploreSidebarProps {
   /** Explore's map: every topic on it is listed, under its starting topic. */
@@ -49,6 +56,8 @@ function ExploreSidebar({ state, selectedId, savedRoots, userId, onAuthExpired, 
   const [query, setQuery] = useState("");
   /** Trees folded or unfolded by hand, or unfolded because a topic in them was chosen; the rest follow `openTreeIds`. */
   const [toggled, setToggled] = useState<Record<string, boolean>>({});
+  /** Topics under a starting topic whose own branch is folded by hand. */
+  const [foldedRows, setFoldedRows] = useState<Folded>({});
   const trees = useMemo(() => exploreSidebarTrees(state), [state]);
   const total = useMemo(() => exploreSidebarCount(trees), [trees]);
   const openByDefault = useMemo(() => openTreeIds(trees, null), [trees]);
@@ -75,6 +84,13 @@ function ExploreSidebar({ state, selectedId, savedRoots, userId, onAuthExpired, 
   useEffect(() => {
     if (selectedRoot) setToggled((current) => current[selectedRoot] === undefined ? { ...current, [selectedRoot]: true } : current);
   }, [selectedRoot]);
+  // A topic chosen on the map inside a folded branch unfolds the branches above it, so it can be seen.
+  useEffect(() => {
+    const tree = selectedId ? trees.find((candidate) => candidate.rootId === selectedRoot) : undefined;
+    if (!tree || !selectedId) return;
+    const above = sidebarAncestorIds(tree.rows, selectedId);
+    setFoldedRows((current) => above.some((id) => current[id]) ? { ...current, ...Object.fromEntries(above.map((id) => [id, false])) } : current);
+  }, [selectedId, selectedRoot, trees]);
 
   const searching = query.trim().length > 0;
   const isOpen = (rootId: string) => toggled[rootId] ?? openByDefault.has(rootId);
@@ -103,6 +119,11 @@ function ExploreSidebar({ state, selectedId, savedRoots, userId, onAuthExpired, 
         {trees.length ? <ul className="explore-sidebar-list">
           {trees.map((tree) => {
             const open = isOpen(tree.rootId), branches = tree.rows.length > 1;
+            const inner = innerBranchIds(tree), allFolded = inner.length > 0 && inner.every((id) => foldedRows[id]);
+            const foldAll = () => {
+              setFoldedRows((current) => ({ ...current, ...Object.fromEntries(inner.map((id) => [id, !allFolded])) }));
+              if (!open) setToggled((current) => ({ ...current, [tree.rootId]: true }));
+            };
             return <li key={tree.rootId}>
               <div className="explore-sidebar-root">
                 {branches ? <button type="button" className="explore-sidebar-fold" aria-expanded={open} aria-label={`${open ? "Fold" : "Unfold"} the topics under ${tree.label}`}
@@ -111,10 +132,14 @@ function ExploreSidebar({ state, selectedId, savedRoots, userId, onAuthExpired, 
                   <strong>{tree.label}</strong>
                   <small>{topicCount(tree.rows.length)} · {savedRoots[tree.rootId] ? "saved to your walks" : "on this device only"}</small>
                 </button>
+                {inner.length ? <button type="button" className="explore-sidebar-fold-all" onClick={foldAll}
+                  aria-label={`${allFolded && open ? "Unfold" : "Fold"} every branch under ${tree.label}`}
+                  title={allFolded && open ? "Unfold every branch" : "Fold every branch, so only the topics right under this one show"}>
+                  <FoldAllIcon unfold={allFolded && open} />
+                </button> : null}
               </div>
-              {branches && open ? <ul className="explore-sidebar-branch">
-                {tree.rows.slice(1).map((row) => <li key={row.id}><TopicRow row={row} current={selectedId === row.id} onPick={onPickTopic} /></li>)}
-              </ul> : null}
+              {branches && open ? <BranchRows rows={tree.rows.slice(1)} folded={foldedRows} onFold={(id, fold) => setFoldedRows((current) => ({ ...current, [id]: fold }))}
+                selectedId={selectedId} onPick={onPickTopic} /> : null}
             </li>;
           })}
         </ul> : <p className="explore-sidebar-note">Nothing is on the Explore map yet. Topics you explore show up here, and stay out of your vault.</p>}
@@ -126,10 +151,28 @@ function ExploreSidebar({ state, selectedId, savedRoots, userId, onAuthExpired, 
 const ExploreSidebarMemo = memo(ExploreSidebar);
 export default ExploreSidebarMemo;
 
-function TopicRow({ row, current, onPick }: { row: ExploreSidebarRow; current: boolean; onPick(id: string): void }) {
-  return <button type="button" className="explore-sidebar-topic" style={indent(row.depth)} aria-current={current ? "true" : undefined} title={row.detail || row.label} onClick={() => onPick(row.id)}>
-    <span>{row.label}</span>
-  </button>;
+/** The topics under a starting topic. Each topic with topics under it folds like the starting topic does. */
+function BranchRows({ rows, folded, onFold, selectedId, onPick }: {
+  rows: readonly ExploreSidebarRow[]; folded: Folded; onFold(id: string, fold: boolean): void; selectedId?: string | null; onPick(id: string): void;
+}) {
+  return <ul className="explore-sidebar-branch">
+    {shownSidebarRows(rows, folded).map((row) => {
+      const open = !folded[row.id];
+      return <li key={row.id} className="explore-sidebar-row" style={indent(row.depth)}>
+        {row.branches ? <button type="button" className="explore-sidebar-fold" aria-expanded={open} aria-label={`${open ? "Fold" : "Unfold"} the topics under ${row.label}`}
+          onClick={() => onFold(row.id, open)}><Chevron /></button> : <span className="explore-sidebar-fold" aria-hidden="true" />}
+        <button type="button" className="explore-sidebar-topic" aria-current={selectedId === row.id ? "true" : undefined} title={row.detail || row.label} onClick={() => onPick(row.id)}>
+          <span>{row.label}</span>
+        </button>
+      </li>;
+    })}
+  </ul>;
+}
+
+/** A saved walk's topics, which fold on their own. */
+function WalkRows({ rows, onPick }: { rows: readonly ExploreSidebarRow[]; onPick(id: string): void }) {
+  const [folded, setFolded] = useState<Folded>({});
+  return <BranchRows rows={rows} folded={folded} onFold={(id, fold) => setFolded((current) => ({ ...current, [id]: fold }))} onPick={onPick} />;
 }
 
 /** The account's saved walks. One on this map shows its starting topic; another is put on the map when picked. */
@@ -193,9 +236,7 @@ function SavedWalks({ userId, onAuthExpired, changed, shown, onMap, onPickTopic,
               <small>{savedWalkLine(walk)}{rootId ? " · on this map" : ""}</small>
             </button>
           </div>
-          {!rootId && unfolded ? found?.rows ? <ul className="explore-sidebar-branch">
-            {found.rows.map((row) => <li key={row.id}><TopicRow row={row} current={false} onPick={(id) => onOpenWalk(walk, id)} /></li>)}
-          </ul> : <p className="explore-sidebar-note" role={found?.error ? "alert" : undefined}>{found?.error ?? "Loading its topics…"}</p> : null}
+          {!rootId && unfolded ? found?.rows ? <WalkRows rows={found.rows} onPick={(id) => onOpenWalk(walk, id)} /> : <p className="explore-sidebar-note" role={found?.error ? "alert" : undefined}>{found?.error ?? "Loading its topics…"}</p> : null}
         </li>;
       })}
     </ul> : null}
