@@ -149,6 +149,20 @@ export function estimateWalk(partial: Partial<WalkSettings> = {}): { reads: numb
 }
 
 /**
+ * Roughly how many tokens AI link picks take for a walk of this size: each request carries the
+ * instruction and, per article, its title, path and shortlist of link titles; the answer is a few
+ * numbers per article. `interests` is how many topic-group names ride along. An upper estimate.
+ */
+export function estimateWalkPickTokens(partial: Partial<WalkSettings> = {}, interests = 0): { inputTokens: number; outputTokens: number; requests: number } {
+  const { perArticle } = walkSettings(partial);
+  const { reads, picks } = estimateWalk(partial);
+  const perRequest = 480 + Math.min(40, Math.max(0, interests)) * 5;
+  const perArticleIn = 30 + WALK_SHORTLIST * 9;
+  const perArticleOut = 10 + (perArticle + 2) * 3;
+  return { inputTokens: Math.round(picks * perRequest + reads * perArticleIn), outputTokens: Math.round(20 * picks + reads * perArticleOut), requests: picks };
+}
+
+/**
  * Runs a walk. It never throws for a stop or for Wikipedia failing part-way: it returns what it
  * found with `end` saying how it ended, so nothing already found is lost. It throws only when
  * the starting article itself cannot be read.

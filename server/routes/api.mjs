@@ -41,6 +41,8 @@ import { createPublicMapService } from "../publicMap/index.mjs";
 import { handlePublicMapRequest, handleWebSearchRequest } from "./publicMap.mjs";
 import { createPublicGraphService } from "../publicGraph/index.mjs";
 import { handlePublicGraphRequest, PUBLIC_GRAPH_ROUTES } from "./publicGraph.mjs";
+import { createExploreWalkService } from "../explore/walk.mjs";
+import { EXPLORE_ROUTES, handleExploreRequest } from "./explore.mjs";
 import { createWebSearchService } from "../webSearch/index.mjs";
 import { createDictationService, MAX_DICTATION_AUDIO_BYTES } from "../dictation/index.mjs";
 import { canUseOwnerOnlyFeature, OWNER_ONLY_ROUTES } from "../features/ownerOnly.mjs";
@@ -147,6 +149,7 @@ const EXTENSION_WORKSPACE_ROUTES = new Set([
   "urlMap", "repoMap", "repoExplain", "topicExpansion", "jevStatus", "jevWorkspace", "jevSearch", "webImage",
   ...PUBLIC_MAP_ROUTES,
   ...PUBLIC_GRAPH_ROUTES,
+  ...EXPLORE_ROUTES,
   "billingDashboard", "apiKeysRead",
 ]);
 
@@ -167,6 +170,7 @@ export function createApiHandler({
   topicExpansionService,
   publicMapService,
   publicGraphService,
+  exploreWalkService,
   publishedDocumentService,
   webSearchService,
   webImageReader = fetchPublicImage,
@@ -210,6 +214,7 @@ export function createApiHandler({
   const savedTabs = createSavedTabsService({ vault: vaultService });
   const publicMap = publicMapService ?? createPublicMapService({ database, executeChatReply });
   const publicGraph = publicGraphService ?? createPublicGraphService({ database, executeChatReply });
+  const exploreWalk = exploreWalkService ?? createExploreWalkService({ database, executeChatReply });
   const webSearch = webSearchService ?? createWebSearchService({ env, billingService });
   const dictation = dictationService ?? createDictationService({ env, billingService });
   const desktopDownloads = desktopDownloadService ?? createDesktopDownloadService({ database, env });
@@ -637,7 +642,7 @@ export function createApiHandler({
         return;
       }
 
-      if (["stateRead", "documentUpload", "documentDelete", "chat", "chatRun", "chatTitle", "dictationTranscribe", "dictationLive", "dictationLiveFinish", "dictationLiveRenew", "urlMap", "repoMap", "repoExplain", "topicExpansion", "jevStatus", "jevWorkspace", "jevSearch", "webImage", ...PUBLIC_MAP_ROUTES].includes(route?.id)) {
+      if (["stateRead", "documentUpload", "documentDelete", "chat", "chatRun", "chatTitle", "dictationTranscribe", "dictationLive", "dictationLiveFinish", "dictationLiveRenew", "urlMap", "repoMap", "repoExplain", "topicExpansion", "jevStatus", "jevWorkspace", "jevSearch", "webImage", ...PUBLIC_MAP_ROUTES, ...EXPLORE_ROUTES].includes(route?.id)) {
         requireExpectedVaultAccount(request, authContext.user);
       }
 
@@ -758,6 +763,11 @@ export function createApiHandler({
 
       if (PUBLIC_MAP_ROUTES.includes(route?.id)) {
         await handlePublicMapRequest({ route, request, response, url, user: authContext.user, publicMap, workspaceCredential });
+        return;
+      }
+
+      if (EXPLORE_ROUTES.includes(route?.id)) {
+        await handleExploreRequest({ route, request, response, user: authContext.user, exploreWalk, workspaceCredential });
         return;
       }
 

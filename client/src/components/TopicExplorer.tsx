@@ -7,6 +7,7 @@ import type { PublicMapAccount } from "./PublicTopicInsights";
 import { askAboutNote, type PrivateAnswer } from "../lib/publicMapApi";
 import { expandWikipediaTopic, resolveWikipediaTitles, searchWikipediaTopics, wikipediaArticleOutline, wikipediaTitle, wikipediaTitleForTopic } from "../lib/wikipedia";
 import { estimateWalk, runWalk, walkSettings, walkSummary, WALK_ARTICLE_CHOICES, WALK_LIMITS, type WalkProgress, type WalkResult, type WalkSettings } from "../lib/exploreWalk";
+import { aiWalkPicker, estimateWalkPickCost, formatWalkEstimate, walkPickSummary } from "../lib/exploreWalkApi";
 import { ApiError } from "../lib/apiError";
 import { addExplored, publicTopicFromAnswer, setExpansion, topicItem, type ExploredBatch, type MapExploration } from "../lib/mapExploration";
 import {
@@ -31,7 +32,10 @@ const ARRANGEMENT_KEY = "margin-topic-explorer-arrangement";
 type Positions = Record<string, { x: number; y: number }>;
 /** The size the walk form opens on: the last one used on this device. */
 const WALK_SETTINGS_KEY = "margin-topic-explorer-walk";
-const isWalkSettings = (value: unknown): value is Partial<WalkSettings> => value !== null && typeof value === "object" && !Array.isArray(value);
+/** How a walk chooses links: Wikipedia's own order, or AI among the same links, leaning toward `focus`. */
+interface WalkOptions { ai: boolean; focus: string }
+type WalkFormMemory = Partial<WalkSettings> & { ai?: boolean };
+const isWalkSettings = (value: unknown): value is WalkFormMemory => value !== null && typeof value === "object" && !Array.isArray(value);
 const walkProgressText = (label: string, progress: WalkProgress) =>
   `Walking from ${label} · step ${progress.step} of ${progress.steps} · ${progress.found} of up to ${progress.maxArticles} articles${progress.reading ? ` · reading ${progress.reading}` : ""}`;
 
@@ -313,22 +317,26 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
    * A walk: follows Wikipedia links from a topic for a few steps. The map stays as it is while the
    * walk runs; everything it found is added at once when it ends or is stopped.
    */
-  function walk(id: string, settings: WalkSettings) {
+  function walk(id: string, settings: WalkSettings, options: WalkOptions) {
     const item = latest.current.state.items[id];
     if (item?.source.kind !== "topic") return;
     const topic = item.source.topic;
-    try { browserStorage()?.setItem(WALK_SETTINGS_KEY, JSON.stringify(settings)); } catch { /* The form still opens on the defaults. */ }
+    try { browserStorage()?.setItem(WALK_SETTINGS_KEY, JSON.stringify({ ...settings, ai: options.ai })); } catch { /* The form still opens on the defaults. */ }
+    // AI only chooses among the links Wikipedia's article offers; without it the walk is free.
+    const ai = options.ai && account?.canAsk ? aiWalkPicker({ userId: account.userId, focus: options.focus, onAuthExpired: account.onAuthExpired }) : null;
     void run(id, `Walking from ${topic.label}…`, async (signal, progress) => {
-      const startTitle = await wikipediaTitleForTopic(topic, signal);
-      const result = await runWalk({ start: topic, startTitle, known: walkKnown(latest.current.state), settings,
-        sources: { outline: wikipediaArticleOutline, resolve: resolveWikipediaTitles },
-        signal, onProgress: (step) => progress(walkProgressText(topic.label, step)) });
-      addWalk(id, topic.label, result);
+      try {
+        const startTitle = await wikipediaTitleForTopic(topic, signal);
+        const result = await runWalk({ start: topic, startTitle, known: walkKnown(latest.current.state), settings,
+          sources: { outline: wikipediaArticleOutline, resolve: resolveWikipediaTitles, ...(ai ? { pick: ai.pick } : {}) },
+          signal, onProgress: (step) => progress(walkProgressText(topic.label, step)) });
+        addWalk(id, topic.label, result, ai ? walkPickSummary(ai.tally) : "");
+      } finally { if (ai?.tally.requests) account?.onBillingRefresh?.(); }
     }, { stop: true });
   }
 
   /** Puts a walk's articles on the map in one go, and saves them at once so a stop or a closed tab loses nothing. */
-  function addWalk(id: string, label: string, result: WalkResult) {
+  function addWalk(id: string, label: string, result: WalkResult, aiNote = "") {
     const current = latest.current.state;
     const start = current.items[id];
     // The starting topic was removed while the walk ran, so its branches have nowhere to hang.
@@ -347,7 +355,8 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
       reveal([id, ...items.filter((child) => child.parent?.kind === "item" && child.parent.id === id).map((child) => child.id)]);
     }
     const added = new Set(items.map((child) => child.id));
-    setMessage({ text: walkSummary(label, { ...result, articles: result.articles.filter((article) => added.has(`topic:${article.topic.id}`)) }), error: result.end === "failed" });
+    const summary = walkSummary(label, { ...result, articles: result.articles.filter((article) => added.has(`topic:${article.topic.id}`)) });
+    setMessage({ text: aiNote ? `${summary} ${aiNote}` : summary, error: result.end === "failed" });
   }
 
   /** The explore node an article belongs to: the topic it was opened from, or one with its title. */
@@ -616,7 +625,7 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
           aiAsked={state.expansions[expansionKey("ai", selected.id)]?.nextOffset ?? 0}
           canAsk={Boolean(account?.canAsk)} busy={busy?.id === selected.id}
           onExpand={(source, focus) => expand(selected.id, source, focus)}
-          onWalk={(settings) => walk(selected.id, settings)} walked={childrenOf(selected.id).length > 0}
+          onWalk={(settings, options) => walk(selected.id, settings, options)} walked={childrenOf(selected.id).length > 0}
           onRead={selected.source.kind === "topic" ? () => openArticle((wikipediaTitle(selected.source.kind === "topic" ? selected.source.topic.wikipediaUrl : undefined) ?? selected.label).replace(/_/g, " ")) : undefined}
           onSave={(withBranches) => save(withBranches ? descendants(state, selected.id) : [selected.id])}
           onOpen={(id) => { if (renderDocument) { openDocument(id); setSelectedId(null); } else onOpenDocument(id); }}
@@ -645,7 +654,7 @@ function NodeMenu({ box, canvas, label, detail, url, savedAs, branchCount, wikip
   wikipedia?: { nextOffset: number; hasMore: boolean }; aiAsked: number; canAsk: boolean; busy: boolean; openLabel: string;
   /** The topic already has branches, so a walk from it goes further. */
   walked: boolean;
-  onExpand(source: ExplorerSource, focus?: string): void; onWalk(settings: WalkSettings): void; onRead?: () => void; onSave(withBranches: boolean): void; onOpen(id: string): void; onRemove(): void; onClose(): void;
+  onExpand(source: ExplorerSource, focus?: string): void; onWalk(settings: WalkSettings, options: WalkOptions): void; onRead?: () => void; onSave(withBranches: boolean): void; onOpen(id: string): void; onRemove(): void; onClose(): void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   /** The AI subgraph's optional prompt: what the person wants this branch to cover. */
@@ -654,7 +663,11 @@ function NodeMenu({ box, canvas, label, detail, url, savedAs, branchCount, wikip
   /** The walk form: how many steps and how many articles at most. */
   const [walking, setWalking] = useState(false);
   const [walkSize, setWalkSize] = useState<WalkSettings>(() => walkSettings(readJson(WALK_SETTINGS_KEY, isWalkSettings, {})));
+  // AI picks are on for members until they turn them off; the choice is remembered on this device.
+  const [walkAi, setWalkAi] = useState(() => readJson<WalkFormMemory>(WALK_SETTINGS_KEY, isWalkSettings, {}).ai !== false);
+  const [walkFocus, setWalkFocus] = useState("");
   const walkEstimate = estimateWalk(walkSize);
+  const aiWalk = walkAi && canAsk;
   const [measured, setMeasured] = useState({ width: MENU_WIDTH, height: 44 });
   useLayoutEffect(() => {
     const element = ref.current;
@@ -718,7 +731,7 @@ function NodeMenu({ box, canvas, label, detail, url, savedAs, branchCount, wikip
       <div><small>Uses the path that led here and its branches as context.</small><button type="submit" disabled={busy}>Generate</button></div>
     </form> : null}
     {walking ? <form className="topic-explorer-menu-prompt topic-explorer-menu-walk" onSubmit={(event) => {
-      event.preventDefault(); onWalk(walkSize); setWalking(false);
+      event.preventDefault(); onWalk(walkSize, { ai: aiWalk, focus: aiWalk ? walkFocus : "" }); setWalking(false);
       window.setTimeout(() => ref.current?.focus({ preventScroll: true }), 0);
     }} onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); setWalking(false); } }}>
       <div className="topic-explorer-menu-walk-size">
@@ -733,7 +746,15 @@ function NodeMenu({ box, canvas, label, detail, url, savedAs, branchCount, wikip
           </select>
         </label>
       </div>
-      <div><small>Reads about {walkEstimate.reads} {walkEstimate.reads === 1 ? "article" : "articles"} on Wikipedia and follows the best links of each. Free. The map changes once, when the walk ends, and nothing is added to your vault.</small>
+      <label className="topic-explorer-menu-walk-check" title={canAsk ? undefined : "AI link picks need a membership with AI turned on. The walk itself is free."}>
+        <input type="checkbox" checked={aiWalk} disabled={!canAsk} onChange={(event) => setWalkAi(event.target.checked)} />
+        <span>Let AI pick the links{canAsk ? "" : " (needs a membership with AI)"}</span>
+      </label>
+      {aiWalk ? <input type="text" className="topic-explorer-menu-walk-focus" value={walkFocus} maxLength={200} aria-label="What the walk should lean toward"
+        placeholder="Optional: lean toward…" onChange={(event) => setWalkFocus(event.target.value)} /> : null}
+      <div><small>Reads about {walkEstimate.reads} {walkEstimate.reads === 1 ? "article" : "articles"} on Wikipedia{aiWalk
+        ? `. AI chooses which of each article's links to follow: ${formatWalkEstimate(estimateWalkPickCost(walkSize))} of AI credit, as an estimate.`
+        : " and follows the best links of each. Free."} The map changes once, when the walk ends, and nothing is added to your vault.</small>
         <button type="submit" disabled={busy}>Walk</button></div>
     </form> : null}
   </div>;
