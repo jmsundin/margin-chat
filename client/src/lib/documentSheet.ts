@@ -58,6 +58,21 @@ export function settleDocumentSheet(edge: DocumentSheetEdge, size: number, width
   return { mode: "docked", size: Math.min(getMaxDockedMap(width), Math.round(size)) };
 }
 
+/** True while an upright phone's sheet is down at its peek (minimized), with only the strip of the document showing. */
+export function isDocumentSheetMinimized(sheet: DocumentSheet, edge: DocumentSheetEdge, height: number): boolean {
+  return edge === "top" && sheet.mode === "docked" && sheet.size >= height - SHEET_PEEK - 4;
+}
+
+/**
+ * The phone sheet's minimize button: down to the peek, and from the peek back up to the height it was last
+ * left at (or the even split, if it was last left at the peek itself).
+ */
+export function toggleMinimizedDocumentSheet(sheet: DocumentSheet, last: DocumentSheet | null, width: number, height: number): DocumentSheet {
+  if (!isDocumentSheetMinimized(sheet, "top", height)) return { mode: "docked", size: Math.max(0, height - SHEET_PEEK) };
+  const back = last && !isDocumentSheetMinimized(fitDocumentSheet(last, "top", width, height), "top", height) ? last : getDefaultDocumentSheet("top", width, height);
+  return fitDocumentSheet(back, "top", width, height);
+}
+
 /** A remembered size still has to fit the window it comes back to. */
 export function fitDocumentSheet(sheet: DocumentSheet, edge: DocumentSheetEdge, width: number, height: number): DocumentSheet {
   if (edge === "top") {

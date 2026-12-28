@@ -43,10 +43,19 @@
 .document-workspace-with-search[class*="is-sheet-"] { box-sizing: border-box; }
 .document-sheet-handle { position: absolute; z-index: 62; display: grid; place-items: center; touch-action: none; }
 .document-sheet-handle.is-left { width: 14px; margin-left: -7px; cursor: col-resize; }
-.document-sheet-handle.is-top { height: 20px; cursor: row-resize; background: var(--bg); border-radius: 14px 14px 0 0; box-shadow: 0 -6px 14px -8px #0003; }
+.document-sheet-handle.is-top { height: 36px; cursor: row-resize; background: var(--bg); border-radius: 14px 14px 0 0; box-shadow: 0 -6px 14px -8px #0003; }
 .document-sheet-handle::after { content: ""; border-radius: 3px; background: var(--line-strong); transition: background .15s, height .15s, opacity .15s; }
 .document-sheet-handle.is-left::after { width: 4px; height: 44px; }
 .document-sheet-handle.is-top::after { width: 40px; height: 4px; }
+/* Minimize and maximize at the bar's two ends (phone), like the margin note sheet's. */
+.document-sheet-size { position: absolute; top: 0; display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--muted, var(--ink)); cursor: pointer; }
+.document-sheet-size.is-min-button { left: 8px; }
+.document-sheet-size.is-max-button { right: 8px; }
+.document-sheet-size svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.document-sheet-size:active { background: color-mix(in srgb, var(--ink) 8%, transparent); }
+/* A minimized document shows only its bar, so the floating + would sit on the maximize button. */
+body:has(.document-sheet-handle.is-minimized) .mobile-create-button { display: none; }
+.document-sheet-size:focus-visible { outline: 2px solid var(--focus-ring, var(--accent)); outline-offset: -2px; }
 /* On the page the edge keeps out of the way until the pointer comes near. */
 .document-sheet-handle.is-page { margin-left: 0; width: 10px; }
 .document-sheet-handle.is-page::after { opacity: .45; height: 36px; }
