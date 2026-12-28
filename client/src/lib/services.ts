@@ -226,10 +226,10 @@ export const BACKEND_SERVICE_OPTIONS: BackendServiceOption[] = [
       },
       {
         badgeLabel: "OPEN-WEIGHT",
-        description: "Z.ai's flagship coding and agentic model. Custom GLM license; review terms before commercial use.",
+        description: "Z.ai's newest flagship coding and agentic model (December 2026). Custom GLM license; review terms before commercial use.",
         featured: true,
-        id: "zai-org/GLM-5.3",
-        label: "GLM 5.3",
+        id: "zai-org/GLM-5.4",
+        label: "GLM 5.4",
       },
       {
         badgeLabel: "MIT",
@@ -332,6 +332,7 @@ const LEGACY_MODELS: Partial<Record<BackendServiceId, BackendServiceModel[]>> = 
   "huggingface-api": [
     { id: "deepseek-ai/DeepSeek-V4.1-Flash-1017", label: "DeepSeek V4.1 Flash (October)", description: "Earlier DeepSeek V4.1 Flash snapshot, retained for saved chats." },
     { id: "deepseek-ai/DeepSeek-V4.1-Flash", label: "DeepSeek V4.1 Flash (September)", description: "Earlier DeepSeek V4.1 Flash snapshot, retained for saved chats." },
+    { id: "zai-org/GLM-5.3", label: "GLM 5.3", description: "Previous GLM flagship, retained for saved chats." },
     { id: "Qwen/Qwen3.8-27B", label: "Qwen3.8 27B", description: "Previous compact Qwen selection, retained for saved chats." },
     { id: "moonshotai/Kimi-K3", label: "Kimi K3", description: "Previous Kimi release, retained for saved chats." },
     { id: "MiniMaxAI/MiniMax-M3", label: "MiniMax M3", description: "Previous MiniMax selection, retained for saved chats." },

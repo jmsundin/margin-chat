@@ -41,6 +41,7 @@ const MODEL_IDS_BY_SERVICE = {
     "deepseek-ai/DeepSeek-V4.1-Flash",
     "deepseek-ai/DeepSeek-V4-Pro-0813",
     "Qwen/Qwen3.8-27B",
+    "zai-org/GLM-5.4",
     "zai-org/GLM-5.3",
     "zai-org/GLM-5.3-Flash",
     "Qwen/Qwen3.8-2.4T-A95B",

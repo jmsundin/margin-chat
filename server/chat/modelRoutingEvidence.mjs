@@ -36,6 +36,7 @@ const reviewed = {
   "deepseek-ai/DeepSeek-V4-Pro-0813": ["Flagship reasoning and coding release; MIT-licensed weights.", "demanding", "https://huggingface.co/deepseek-ai/DeepSeek-V4-Pro-0813"],
   "Qwen/Qwen3.8-27B": ["Compact model for responsive everyday tasks; Apache 2.0 weights.", "economical", "https://huggingface.co/Qwen/Qwen3.8-27B"],
   "zai-org/GLM-5.3-Flash": ["Fast, economical GLM model; MIT-licensed weights.", "economical", "https://huggingface.co/zai-org/GLM-5.3-Flash"],
+  "zai-org/GLM-5.4": ["Newest coding and agentic GLM flagship (December 2026); custom GLM license.", "coding", "https://huggingface.co/zai-org/GLM-5.4"],
   "zai-org/GLM-5.3": ["Coding and agentic model; custom GLM license.", "coding", "https://huggingface.co/zai-org/GLM-5.3"],
   "moonshotai/Kimi-K3": ["Long-context reasoning, coding, and knowledge work; custom Kimi K3 license.", "general", "https://huggingface.co/moonshotai/Kimi-K3"],
   "Qwen/Qwen3.8-2.4T-A95B": ["Large model for research, reasoning, and professional text work; custom Qwen3.8-Max license.", "general", "https://huggingface.co/Qwen/Qwen3.8-2.4T-A95B"],
