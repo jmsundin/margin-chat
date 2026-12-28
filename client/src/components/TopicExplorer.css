@@ -269,3 +269,8 @@
 .topic-explorer-walks-delete { flex: none; display: grid; place-items: center; width: 40px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); cursor: pointer; }
 .topic-explorer-walks-delete:hover, .topic-explorer-walks-delete:focus-visible { background: var(--accent-soft); color: var(--ink); }
 .topic-explorer-walks-delete svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+
+/* A landscape: the map's topics grouped by their links, drawn by the Map's Tiles, Clusters and 3D layouts. */
+.topic-explorer-canvas.is-landscape { touch-action: auto; cursor: default; }
+.topic-explorer-canvas.is-landscape:active { cursor: default; }
+.topic-explorer-landscape { position: absolute; inset: 0; z-index: 1; isolation: isolate; }

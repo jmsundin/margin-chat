@@ -10,8 +10,11 @@ import { estimateWalk, runWalk, walkSettings, walkSummary, WALK_ARTICLE_CHOICES,
 import { aiWalkPicker, estimateWalkPickCost, formatWalkEstimate, walkPickSummary } from "../lib/exploreWalkApi";
 import { deleteSavedWalk, listSavedWalks, readSavedWalk, saveWalk, savedWalkLine, type SavedWalkMeta } from "../lib/exploreWalksApi";
 import { askConfirm } from "./ConfirmDialog";
+import ExploreLibrary from "./ExploreLibrary";
+import { findCommunities } from "../lib/graphCommunities";
+import { buildWalkLibrary, walkLines, walkSimilarity } from "../lib/walkLibrary";
 import { ApiError } from "../lib/apiError";
-import { addExplored, publicTopicFromAnswer, setExpansion, topicItem, type ExploredBatch, type MapExploration } from "../lib/mapExploration";
+import { addExplored, publicTopicFromAnswer, setExpansion, topicItem, type ExploredBatch, type ExploredItem, type MapExploration } from "../lib/mapExploration";
 import {
   addExplorerLinks, addRoot, aiChildren, aiSearchQuestion, aiSubgraphContext, aiSubtopicQuestion, arrange, ARRANGEMENTS, boundsOf, childrenIndex, clampScale, descendants, expansionKey, explorerLinksKey, explorerStorageKey, fitView,
   addSavedWalk, isArrangement, liveExplorerLinks, readExplorer, readExplorerLinks, removeBranch, rootOf, SUGGESTED_TOPICS, treeDepth, walkItems, walkKnown, walkLinkPairs, walkTree, walkTreeSignature, wikipediaChildren,
@@ -31,6 +34,18 @@ const DOCK_SIDES: DockSide[] = ["left", "right", "top", "bottom"];
 const DOCK_SIDE_KEY = "margin-chat:topic-explorer-dock-side";
 const isDockSide = (value: unknown): value is DockSide => DOCK_SIDES.includes(value as DockSide);
 const ARRANGEMENT_KEY = "margin-topic-explorer-arrangement";
+/**
+ * Landscapes: the same topics grouped by how they link to each other, in levels, drawn by the
+ * layouts the vault's Map uses. They sit in the arrangement menu beside the map arrangements.
+ */
+type Landscape = "tiles" | "clusters" | "space";
+const LANDSCAPES: Array<{ id: Landscape; label: string; hint: string }> = [
+  { id: "tiles", label: "Tiles", hint: "Groups of linked topics as rooms, sized by what they hold" },
+  { id: "clusters", label: "Clusters", hint: "Groups inside groups that open as you zoom in" },
+  { id: "space", label: "3D", hint: "Topics in space, near the ones they link to. Drag to turn" },
+];
+const isLandscape = (value: unknown): value is Landscape => LANDSCAPES.some((item) => item.id === value);
+const LANDSCAPE_KEY = "margin-topic-explorer-landscape";
 type Positions = Record<string, { x: number; y: number }>;
 /** The size the walk form opens on: the last one used on this device. */
 const WALK_SETTINGS_KEY = "margin-topic-explorer-walk";
@@ -95,6 +110,8 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
   const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null);
   const [revealIds, setRevealIds] = useState<{ ids: string[]; request: number } | null>(null);
   const [arrangement, setArrangement] = useState<ExplorerArrangement>(() => readJson(ARRANGEMENT_KEY, isArrangement, "tree"));
+  /** A landscape drawn in place of the map arrangement, or null for the map. */
+  const [landscape, setLandscape] = useState<Landscape | null>(() => readJson<Landscape | null>(LANDSCAPE_KEY, (value): value is Landscape | null => value === null || isLandscape(value), null));
   const [positions, setPositions] = useState<Positions>(() => readJson(`${explorerStorageKey(workspaceKey)}:canvas`, isPositions, {}));
   /** The topic in the middle of the Focus arrangement. */
   const [focusId, setFocusId] = useState<string | null>(null);
@@ -135,6 +152,7 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
     try { browserStorage()?.setItem(explorerLinksKey(workspaceKey), JSON.stringify(links)); } catch { /* Links between topics are optional. */ }
   }, [links, workspaceKey]);
   useEffect(() => { try { browserStorage()?.setItem(ARRANGEMENT_KEY, JSON.stringify(arrangement)); } catch { /* Remembering the arrangement is optional. */ } }, [arrangement]);
+  useEffect(() => { try { browserStorage()?.setItem(LANDSCAPE_KEY, JSON.stringify(landscape)); } catch { /* Remembering the landscape is optional. */ } }, [landscape]);
   useEffect(() => {
     try { browserStorage()?.setItem(`${explorerStorageKey(workspaceKey)}:canvas`, JSON.stringify(positions)); } catch { /* Canvas spots are optional. */ }
   }, [positions, workspaceKey]);
@@ -165,7 +183,15 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
   const { childrenOf } = useMemo(() => childrenIndex(state), [state]);
   const empty = Object.keys(state.items).length === 0;
   // A new arrangement, or a new topic in the middle of Focus, shows the whole picture again.
-  useEffect(() => { fitted.current = false; }, [arrangement, arrangement === "brain" ? focusId : null]);
+  useEffect(() => { fitted.current = false; }, [arrangement, arrangement === "brain" ? focusId : null, landscape]);
+  // The landscape: topics grouped by their links, in levels. It regroups only when the map itself
+  // changes, which a walk does once, when it ends.
+  const liveLinks = useMemo(() => liveExplorerLinks(state, links), [state, links]);
+  const walkLibrary = useMemo(() => landscape ? buildWalkLibrary(state, liveLinks, findCommunities) : null, [landscape, state, liveLinks]);
+  const landscapeLines = useMemo(() => landscape ? walkLines(state, liveLinks) : [], [landscape, state, liveLinks]);
+  const landscapeNearness = useMemo(() => landscape === "space" ? walkSimilarity(state, liveLinks) : undefined, [landscape, state, liveLinks]);
+  const topicTitle = useMemo(() => (id: string) => state.items[id]?.label ?? "Untitled", [state]);
+  const topicPreview = useMemo(() => (id: string) => state.items[id]?.detail ?? "", [state]);
 
 
   useEffect(() => {
@@ -182,6 +208,13 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
     if (!inside) setView(fitView(bounds, size.width, size.height));
     setRevealIds(null);
   }, [revealIds, layout, size, empty]);
+
+  function chooseView(value: string) {
+    if (isLandscape(value)) { setLandscape(value); return; }
+    if (!isArrangement(value)) return;
+    setLandscape(null);
+    chooseArrangement(value);
+  }
 
   function chooseArrangement(next: ExplorerArrangement) {
     // Canvas starts from whatever was on screen, so switching to it never jumbles the map.
@@ -375,7 +408,9 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
     }
     const added = new Set(items.map((child) => child.id));
     const summary = walkSummary(label, { ...result, articles: result.articles.filter((article) => added.has(`topic:${article.topic.id}`)) });
-    setMessage({ text: aiNote ? `${summary} ${aiNote}` : summary, error: result.end === "failed" });
+    // A big walk reads best grouped, so the first thing it says is where to find that.
+    const hint = items.length >= 20 && !landscape ? " To see it grouped, pick Tiles, Clusters or 3D in the arrangement menu." : "";
+    setMessage({ text: `${aiNote ? `${summary} ${aiNote}` : summary}${hint}`, error: result.end === "failed" });
     const root = rootOf(latest.current.state, id);
     if (items.length && root) void saveTree(root, { ai: usedAi, announce: true });
   }
@@ -628,6 +663,8 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
     const canvas = canvasRef.current;
     if (!canvas) return;
     const onWheel = (event: WheelEvent) => {
+      // A landscape scrolls and zooms itself.
+      if (landscape && !empty) return;
       if ((event.target as HTMLElement).closest(".topic-explorer-menu")) return;
       event.preventDefault();
       const rect = canvas.getBoundingClientRect();
@@ -667,6 +704,23 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
     return [{ id: edge.to, ai: item?.via.startsWith("AI"), path: `M${x1} ${y1}C${x1 + bend} ${y1} ${x2 - bend} ${y2} ${x2} ${y2}` }];
   });
 
+  /** The options of a picked topic, beside its card on the map or along the bottom of a landscape. */
+  const nodeMenu = (selected: ExploredItem, box: { x: number; y: number; width: number; height: number }) => <NodeMenu key={selected.id} box={box} canvas={size}
+          label={selected.label} detail={selected.detail} url={selected.source.kind === "topic" ? selected.source.topic.wikipediaUrl : undefined}
+          savedAs={selected.source.kind === "topic" ? savedTopics[selected.source.topic.id] : undefined}
+          branchCount={descendants(state, selected.id).length - 1}
+          wikipedia={state.expansions[expansionKey("wikipedia", selected.id)]}
+          aiAsked={state.expansions[expansionKey("ai", selected.id)]?.nextOffset ?? 0}
+          canAsk={Boolean(account?.canAsk)} busy={busy?.id === selected.id}
+          onExpand={(source, focus) => expand(selected.id, source, focus)}
+          onWalk={(settings, options) => walk(selected.id, settings, options)} walked={childrenOf(selected.id).length > 0}
+          onRead={selected.source.kind === "topic" ? () => openArticle((wikipediaTitle(selected.source.kind === "topic" ? selected.source.topic.wikipediaUrl : undefined) ?? selected.label).replace(/_/g, " ")) : undefined}
+          onSave={(withBranches) => save(withBranches ? descendants(state, selected.id) : [selected.id])}
+          onOpen={(id) => { if (renderDocument) { openDocument(id); setSelectedId(null); } else onOpenDocument(id); }}
+          openLabel={renderDocument ? "Open the note beside" : "Open the note in my map"}
+          onRemove={() => remove(selected.id)}
+          onClose={() => setSelectedId(null)} />;
+
   if (repoUrl !== null) return <Suspense fallback={<section className="topic-explorer" aria-busy="true" />}>
     <RepoExplorer initialUrl={repoUrl} account={account} onBack={() => setRepoUrl(null)} onClose={onClose}
       onSaveNote={onCreateDocument ? (note) => Boolean(onCreateDocument(note)) : undefined} />
@@ -678,10 +732,11 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
         <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6" /></svg><span>My map</span>
       </button>
       {empty ? <strong className="topic-explorer-title">Explore</strong> : <TopicSearch compact account={account} onPick={startFrom} onPickTitle={startFromTitle} onPickRepo={setRepoUrl} mapTitles={mapTitles} />}
-      {!empty ? <label className="topic-explorer-arrangement" title={ARRANGEMENTS.find((item) => item.id === arrangement)?.hint}>
+      {!empty ? <label className="topic-explorer-arrangement" title={landscape ? LANDSCAPES.find((item) => item.id === landscape)?.hint : ARRANGEMENTS.find((item) => item.id === arrangement)?.hint}>
         <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" /></svg>
-        <select aria-label="Arrange topics as" value={arrangement} onChange={(event) => chooseArrangement(event.target.value as ExplorerArrangement)}>
-          {ARRANGEMENTS.map((item) => <option key={item.id} value={item.id} title={item.hint}>{item.label}</option>)}
+        <select aria-label="Arrange topics as" value={landscape ?? arrangement} onChange={(event) => chooseView(event.target.value)}>
+          <optgroup label="Map">{ARRANGEMENTS.map((item) => <option key={item.id} value={item.id} title={item.hint}>{item.label}</option>)}</optgroup>
+          <optgroup label="Landscape: grouped by links">{LANDSCAPES.map((item) => <option key={item.id} value={item.id} title={item.hint}>{item.label}</option>)}</optgroup>
         </select>
       </label> : null}
       {account?.userId ? <WalksMenu account={account} changed={walksChanged} onOpen={openSavedWalk} onDeleted={forgetSavedWalk} /> : null}
@@ -707,7 +762,8 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
       </div>
     </aside> : null}
     {dropSide ? <div className={`topic-explorer-drop is-${dropSide}`} aria-hidden="true"><span>Place the note {dropSide === "top" || dropSide === "bottom" ? `at the ${dropSide}` : `on the ${dropSide}`}</span></div> : null}
-    <div ref={canvasRef} className="topic-explorer-canvas" onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}>
+    <div ref={canvasRef} className={`topic-explorer-canvas${landscape && !empty ? " is-landscape" : ""}`}
+      {...(landscape && !empty ? {} : { onPointerDown, onPointerMove, onPointerUp, onPointerCancel: onPointerUp })}>
       {empty ? <div className="topic-explorer-start">
         <h2>Explore any topic</h2>
         <p>A scratch map that stays out of your workspace. Click a topic to grow it from Wikipedia or AI, and save only what you want.</p>
@@ -720,7 +776,14 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
           </div>
           {hasRecentRepos ? <button type="button" className="topic-explorer-repo-recent" onClick={() => setRepoUrl("")}>Recent repositories</button> : null}
         </form>
-      </div> : <>
+      </div> : landscape && walkLibrary ? <>
+        <div className="topic-explorer-landscape">
+          <ExploreLibrary root={walkLibrary} layout={landscape} titleOf={topicTitle} previewOf={topicPreview} noun="topic" links={landscapeLines} similarity={landscapeNearness}
+            selectedId={selectedId} onOpenNote={(id) => setSelectedId(selectedId === id ? null : id)} />
+        </div>
+        {/* A topic picked in a landscape gets the same options as on the map, in a bar along the bottom. */}
+        {selected ? nodeMenu(selected, { x: size.width / 2 - 1, y: size.height - 62, width: 2, height: 2 }) : null}
+      </> : <>
         <div className={`topic-explorer-world${dragging ? " is-dragging" : ""}`} data-arrangement={arrangement} style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})` }}>
           <svg className="topic-explorer-edges" aria-hidden="true">
             {edgePaths.map((edge) => <path key={edge.id} d={edge.path} className={edge.ai ? "is-ai" : undefined} />)}
@@ -746,21 +809,7 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
             </button>;
           })}
         </div>
-        {selected && selectedBox ? <NodeMenu key={selected.id} box={toScreen(selectedBox)} canvas={size}
-          label={selected.label} detail={selected.detail} url={selected.source.kind === "topic" ? selected.source.topic.wikipediaUrl : undefined}
-          savedAs={selected.source.kind === "topic" ? savedTopics[selected.source.topic.id] : undefined}
-          branchCount={descendants(state, selected.id).length - 1}
-          wikipedia={state.expansions[expansionKey("wikipedia", selected.id)]}
-          aiAsked={state.expansions[expansionKey("ai", selected.id)]?.nextOffset ?? 0}
-          canAsk={Boolean(account?.canAsk)} busy={busy?.id === selected.id}
-          onExpand={(source, focus) => expand(selected.id, source, focus)}
-          onWalk={(settings, options) => walk(selected.id, settings, options)} walked={childrenOf(selected.id).length > 0}
-          onRead={selected.source.kind === "topic" ? () => openArticle((wikipediaTitle(selected.source.kind === "topic" ? selected.source.topic.wikipediaUrl : undefined) ?? selected.label).replace(/_/g, " ")) : undefined}
-          onSave={(withBranches) => save(withBranches ? descendants(state, selected.id) : [selected.id])}
-          onOpen={(id) => { if (renderDocument) { openDocument(id); setSelectedId(null); } else onOpenDocument(id); }}
-          openLabel={renderDocument ? "Open the note beside" : "Open the note in my map"}
-          onRemove={() => remove(selected.id)}
-          onClose={() => setSelectedId(null)} /> : null}
+        {selected && selectedBox ? nodeMenu(selected, toScreen(selectedBox)) : null}
         <div className="topic-explorer-zoom" role="group" aria-label="Zoom">
           <button type="button" onClick={() => zoomBy(1.25)} aria-label="Zoom in" title="Zoom in">+</button>
           <button type="button" onClick={() => zoomBy(0.8)} aria-label="Zoom out" title="Zoom out">−</button>
