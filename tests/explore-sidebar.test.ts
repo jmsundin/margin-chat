@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { addExplored, emptyExploration, topicItem, type ExploredBatch, type MapExploration } from "../client/src/lib/mapExploration";
 import { addRoot, explorerStorageKey } from "../client/src/lib/topicExplorer";
-import { exploreSidebarCount, exploreSidebarTrees, openTreeIds, readSavedWalkRoots, searchExploreSidebar, topicCount } from "../client/src/lib/exploreSidebar";
+import { branchRowIds, exploreSidebarCount, exploreSidebarTrees, openTreeIds, readSavedWalkRoots, searchExploreSidebar, shownSidebarRows, sidebarAncestorIds, topicCount } from "../client/src/lib/exploreSidebar";
 import type { PublicTopic } from "../client/src/lib/publicKnowledge";
 
 const topic = (id: string, label: string): PublicTopic => ({ id, aliases: [], label, description: `${label} description`, wikidataUrl: `https://www.wikidata.org/wiki/${id}`,
@@ -80,5 +80,27 @@ describe("the sidebar's Explore tab", () => {
   test("counts topics in words", () => {
     expect(topicCount(1)).toBe("1 topic");
     expect(topicCount(4)).toBe("4 topics");
+  });
+});
+
+describe("folding branches in the Explore tab", () => {
+  test("a folded topic hides only the topics under it, and says which topics can fold", () => {
+    const rows = exploreSidebarTrees(explored())[1].rows;
+    expect(branchRowIds(rows)).toEqual(["topic:Q1", "topic:Q2"]);
+    expect(branchRowIds(rows.slice(1))).toEqual(["topic:Q2"]);
+    const open = shownSidebarRows(rows.slice(1), {});
+    expect(open.map((row) => [row.label, row.branches])).toEqual([
+      ["Business requirements", false], ["Non-functional requirement", true], ["Quality attribute", false], ["Use case", false],
+    ]);
+    expect(shownSidebarRows(rows.slice(1), { "topic:Q2": true }).map((row) => row.label)).toEqual(["Business requirements", "Non-functional requirement", "Use case"]);
+    // A topic with nothing under it has nothing to hide.
+    expect(shownSidebarRows(rows.slice(1), { "topic:Q3": true })).toHaveLength(4);
+  });
+
+  test("names the topics above a chosen one, nearest first", () => {
+    const rows = exploreSidebarTrees(explored())[1].rows;
+    expect(sidebarAncestorIds(rows, "topic:Q5")).toEqual(["topic:Q2", "topic:Q1"]);
+    expect(sidebarAncestorIds(rows, "topic:Q1")).toEqual([]);
+    expect(sidebarAncestorIds(rows, "topic:nope")).toEqual([]);
   });
 });

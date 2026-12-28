@@ -88,3 +88,40 @@ export function openTreeIds(trees: readonly ExploreSidebarTree[], selectedId: st
   const open = chosen ?? trees[0];
   return new Set(open ? [open.rootId] : []);
 }
+
+/** A row as the list draws it: whether topics sit under it, so it can fold. */
+export interface ExploreSidebarShownRow extends ExploreSidebarRow { branches: boolean }
+
+/** Rows that have topics under them, in list order. */
+export function branchRowIds(rows: readonly ExploreSidebarRow[]): string[] {
+  return rows.filter((row, at) => (rows[at + 1]?.depth ?? -1) > row.depth).map((row) => row.id);
+}
+
+/**
+ * The rows that show when the topics under each folded row are hidden. Rows come as
+ * `exploreSidebarTrees` lists them: each one is followed by everything under it.
+ */
+export function shownSidebarRows(rows: readonly ExploreSidebarRow[], folded: Readonly<Record<string, boolean>>): ExploreSidebarShownRow[] {
+  const shown: ExploreSidebarShownRow[] = [];
+  let hiddenBelow = Infinity;
+  rows.forEach((row, at) => {
+    if (row.depth > hiddenBelow) return;
+    hiddenBelow = Infinity;
+    const branches = (rows[at + 1]?.depth ?? -1) > row.depth;
+    shown.push({ ...row, branches });
+    if (branches && folded[row.id]) hiddenBelow = row.depth;
+  });
+  return shown;
+}
+
+/** The rows above `id` in its tree, nearest first, so a chosen topic can be unfolded into view. */
+export function sidebarAncestorIds(rows: readonly ExploreSidebarRow[], id: string): string[] {
+  const at = rows.findIndex((row) => row.id === id);
+  if (at < 0) return [];
+  const above: string[] = [];
+  let depth = rows[at].depth;
+  for (let index = at - 1; index >= 0 && depth > 0; index -= 1) {
+    if (rows[index].depth < depth) { above.push(rows[index].id); depth = rows[index].depth; }
+  }
+  return above;
+}
