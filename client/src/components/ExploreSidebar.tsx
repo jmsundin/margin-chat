@@ -47,11 +47,11 @@ function ExploreSidebar({ state, selectedId, savedRoots, userId, onAuthExpired, 
   const [shown, setShown] = useState(false);
   const [unfolded, setUnfolded] = useState(false);
   const [query, setQuery] = useState("");
-  /** Trees folded or unfolded by hand; the rest follow `openTreeIds`. */
+  /** Trees folded or unfolded by hand, or unfolded because a topic in them was chosen; the rest follow `openTreeIds`. */
   const [toggled, setToggled] = useState<Record<string, boolean>>({});
   const trees = useMemo(() => exploreSidebarTrees(state), [state]);
   const total = useMemo(() => exploreSidebarCount(trees), [trees]);
-  const openByDefault = useMemo(() => openTreeIds(trees, selectedId), [trees, selectedId]);
+  const openByDefault = useMemo(() => openTreeIds(trees, null), [trees]);
   const matches = useMemo(() => searchExploreSidebar(trees, query), [trees, query]);
   const rootLabels = useMemo(() => new Map(trees.map((tree) => [tree.rootId, tree.label])), [trees]);
   /** Saved walks whose starting topic is on this map, to that topic. */
@@ -69,6 +69,12 @@ function ExploreSidebar({ state, selectedId, savedRoots, userId, onAuthExpired, 
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
+
+  // The tree holding the topic chosen on the map unfolds, and stays unfolded: a tree never folds unless it is folded by hand.
+  const selectedRoot = useMemo(() => selectedId ? trees.find((tree) => tree.rows.some((row) => row.id === selectedId))?.rootId : undefined, [trees, selectedId]);
+  useEffect(() => {
+    if (selectedRoot) setToggled((current) => current[selectedRoot] === undefined ? { ...current, [selectedRoot]: true } : current);
+  }, [selectedRoot]);
 
   const searching = query.trim().length > 0;
   const isOpen = (rootId: string) => toggled[rootId] ?? openByDefault.has(rootId);
