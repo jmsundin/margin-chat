@@ -22,13 +22,7 @@ const SPACE_KEY = "margin-chat:map-space";
 export function readMapSpace(): boolean { try { return window.localStorage.getItem(SPACE_KEY) === "public"; } catch { return false; } }
 export function writeMapSpace(space: "notes" | "public") { try { window.localStorage.setItem(SPACE_KEY, space); } catch { /* Only a convenience. */ } }
 
-/** My notes or Public: your own map, or the shared graph of public topics. */
-export function MapSpaceSwitch({ space, onChange }: { space: "notes" | "public"; onChange(space: "notes" | "public"): void }) {
-  return <div className="map-mode-switch map-space-switch" role="group" aria-label="Map">
-    <button type="button" aria-pressed={space === "notes"} title="My notes: your own documents on the map" onClick={() => onChange("notes")}>My notes</button>
-    <button type="button" aria-pressed={space === "public"} title="Public: topics from Wikipedia, Wikidata and AI that everyone explores together" onClick={() => onChange("public")}>Public</button>
-  </div>;
-}
+export { MapSpaceSwitch, type MapSpace } from "./MapSpaceSwitch";
 export type PublicGraphStep = { node: PublicGraphNode; action: "open" | "expand" | "save"; source?: PublicGraphSource };
 
 const SOURCE_NAMES: Record<PublicGraphSource, string> = { wikipedia: "Wikipedia", wikidata: "Wikidata", ai: "AI" };

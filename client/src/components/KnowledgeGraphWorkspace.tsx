@@ -25,7 +25,6 @@ import type { SavedWalkMeta } from "../lib/exploreWalksApi";
 import { sameNames, topicGroupNames, type MapTopicGroup } from "../lib/walkSteering";
 import { type TopicVia } from "./ExploreTopicSearch";
 import MapSearchButton from "./MapSearchButton";
-import MapExploreButton from "./MapExploreButton";
 import type { Conversation } from "../types";
 import { MapCourseEmpty, MapRoadmapCourse } from "./MapRoadmapCourse";
 import { draftingLabel, MapPathBar, MapPathLayer, MapPathStepStrip, MapPathPickBanner, MapPathPicker, MapPathsMenu, MapRoadmapFlags, type MapPathActions } from "./MapPaths";
@@ -43,7 +42,7 @@ import ExploreSourceMenu from "./ExploreSourceMenu";
 import ExploreLayoutMenu from "./ExploreLayoutMenu";
 import ExplorePublic from "./ExplorePublic";
 import { readPublicMapMode, rememberPublicMapMode } from "../lib/publicRoadmapsApi";
-import PublicGraph, { MapSpaceSwitch, readMapSpace, writeMapSpace, type PublicGraphOpenRequest } from "./PublicGraph";
+import PublicGraph, { MapSpaceSwitch, readMapSpace, writeMapSpace, type MapSpace, type PublicGraphOpenRequest } from "./PublicGraph";
 import { publicGraphNoteContent } from "../lib/publicGraphApi";
 import { usePublicGraphTrail } from "../lib/usePublicGraphTrail";
 import WikipediaPane from "./WikipediaPane";
@@ -155,9 +154,13 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
   const showPublicRef = useRef(onShowPublicSpace);
   showPublicRef.current = onShowPublicSpace;
   useEffect(() => { if (isVisible && publicSpace) showPublicRef.current?.(); }, [isVisible, publicSpace]);
-  function chooseSpace(space: "notes" | "public") {
+  function chooseSpace(space: MapSpace) {
+    // Explore is a tab between My notes and Public: a scratch map shown in place of whichever of the two was open.
+    // It is not remembered as the map's space, so the map opens on My notes or Public as before.
+    if (space === "explore") { openExplore(); return; }
+    setExploring(false); setExploringFrom(undefined);
     setPublicSpace(space === "public"); writeMapSpace(space);
-    if (space === "public") { setExploring(false); setTopicWalk(null); setSidePane(null); }
+    if (space === "public") { setTopicWalk(null); setSidePane(null); }
   }
   function openPublic(wanted: { wikidataId?: string; id?: string; query?: string; expand?: "ai" }) {
     chooseSpace("public"); choosePublicLayout("canvas"); choosePublicMode("explore");
@@ -694,7 +697,8 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
       if (layout === "canvas" && publicLayout !== "canvas" && publicPlace.current) setPublicRequest({ query: publicPlace.current, requestId: ++counter.current });
       choosePublicLayout(layout);
     }} />;
-  const spaceSwitch = <MapSpaceSwitch space={publicSpace ? "public" : "notes"} onChange={chooseSpace} />;
+  // Explore is one of the tabs where More map tools is on, as its menu entry and its phone button were.
+  const spaceSwitch = <MapSpaceSwitch space={exploring ? "explore" : publicSpace ? "public" : "notes"} explore={mapTools} onChange={chooseSpace} />;
   // The Roadmap layout keeps the same row: on a phone My notes | Public rides along before the Layout menu.
   // A roadmap is one more way to lay out the map: Roadmap sits in the Layout menu beside Tiles, Clusters and Canvas
   // (thread "Unify Map controls and roadmap layout"). Leaving it for Canvas keeps the roadmap lit on the map.
@@ -707,9 +711,6 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
   // The Map's one search opens the app's full search, where Explore any topic and Ask AI live too (Jon 12-07).
   const searchButton = onOpenSearch ? <MapSearchButton onOpen={onOpenSearch} /> : null;
   const openExplore = () => { setExploringFrom(undefined); setExploring(true); setSelectedPreview(null); setHistoryOpen(false); setSourcesFor(null); setConnectingId(null); };
-  // Beside a document on a phone (or in a narrow margin) the map's bar is hidden, and its ⋯ menu with it, so Explore
-  // rides in the row that stays. Like the menu's entry, it comes with More map tools.
-  const exploreDocked = mapTools ? <MapExploreButton onOpen={openExplore} /> : null;
   // The sidebar's Explore tab lists Explore's topics while Explore is closed too; a pick there opens Explore on it.
   const showInExplore = (pick: { topicId?: string; walk?: SavedWalkMeta }) => {
     openExplore();
@@ -724,8 +725,8 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
   authExpiredRef.current = publicMapAccount?.onAuthExpired;
   const exploreAuthExpired = useCallback(() => authExpiredRef.current?.(), []);
   // On a phone beside a document the map's bar is hidden, so the course's own row carries the same controls.
-  const learnLeading = onOpenSearch ? <span className="explore-leading-docked">{spaceSwitch}{roadmapLayoutMenu}{exploreDocked}{searchButton}</span>
-    : <><span className="explore-leading-docked">{spaceSwitch}</span>{roadmapLayoutMenu}{exploreDocked ? <span className="explore-leading-docked">{exploreDocked}</span> : null}</>;
+  const learnLeading = onOpenSearch ? <span className="explore-leading-docked">{spaceSwitch}{roadmapLayoutMenu}{searchButton}</span>
+    : <><span className="explore-leading-docked">{spaceSwitch}</span>{roadmapLayoutMenu}</>;
   const addActions = <>
     <button type="button" className="knowledge-map-explore-button" title="Explore any topic in a scratch map that stays out of your workspace"
       onClick={openExplore}>
@@ -766,8 +767,6 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
     <button type="button" onClick={(event) => { closeMenu(event.currentTarget); onCreateMapNote({}); }}>New note</button>
     {onAddTopicConnections && publicMapAccount ? <button type="button" onClick={(event) => { closeMenu(event.currentTarget); openSources("add"); }}>Add from Wikipedia</button> : null}
     <button type="button" onClick={(event) => { closeMenu(event.currentTarget); setSourceFormOpen(true); }}>Add a web source</button>
-    <button type="button" title="Explore any topic in a scratch map that stays out of your workspace"
-      onClick={(event) => { closeMenu(event.currentTarget); openExplore(); }}>Explore a topic</button>
     <button type="button" title="Explored history: previews you have not kept" aria-label={`Explored history${historyCount ? `, ${historyCount} items` : ""}`}
       onClick={(event) => { closeMenu(event.currentTarget); setHistoryOpen(true); setSelectedPreview(null); setSourcesFor(null); }}>
       Explored history{historyCount ? <span className="graph-map-lens-badge">{historyCount > 99 ? "99+" : historyCount}</span> : null}</button>
@@ -848,6 +847,7 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
         renderDocument={personalProps.renderDockedConversation ? (id, dock) => personalProps.renderDockedConversation!(id, undefined, dock) : undefined}
         onOpenDocument={(id) => { setExploring(false); focusDocument(id); }}
         sidebar={{ container: personalProps.explorerContainer ?? null, onPicked: personalProps.onFocusCanvas }} showRequest={exploreShow}
+        leading={spaceSwitch}
         onClose={() => { setExploring(false); setExploringFrom(undefined); }} /> : null}
       {!exploring && mapTools && personalProps.explorerContainer ? createPortal(<StoredExploreSidebar workspaceKey={personalProps.workspaceKey ?? "workspace"}
         userId={publicMapAccount?.userId} onAuthExpired={exploreAuthExpired} onPickTopic={pickExploredTopic} onOpenWalk={pickSavedWalk} />, personalProps.explorerContainer) : null}
@@ -877,7 +877,7 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
         </>}
         renderNodeMenuActions={renderMenuActions} connectingConversationId={connectingId}
         toolbarLeading={<>{sidebarToggle}{sidebarToggle ? viewToggle : null}{spaceSwitch}</>}
-        exploreLeading={spaceSwitch} exploreActions={exploreDocked}
+        exploreLeading={spaceSwitch}
         onRoadmapLayout={pathActions ? () => chooseMapMode("learn") : undefined}
         onOpenSearch={onOpenSearch} toolbarLayout={mapMode === "learn" && pathActions ? roadmapLayoutMenu : undefined}
         renderExploreOverlay={topicWalk ? (leading) => <AroundRings start={topicWalk} leading={leading} search={!onOpenSearch} onAskAI={onOpenAskAI} titleOf={(id) => conversations[id]?.title?.trim() || "Untitled"}

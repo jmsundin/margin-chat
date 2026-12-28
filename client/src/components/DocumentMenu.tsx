@@ -16,6 +16,7 @@ import { MarginNoteIcon, SideDocumentIcon } from "./DocumentNewButtons";
 import { isApplePlatform } from "../lib/workspaceViewShortcuts";
 import { DEFAULT_SHORTCUTS, SHORTCUT_COUNT, noteMenuUse, openMenuRow, type MenuShortcut } from "../lib/documentMenuUsage";
 import { MenuIcon, type MenuIconName } from "./menuIcons";
+import { DOCUMENT_MODE_HINTS, DOCUMENT_MODE_LABELS, type DocumentMode } from "../lib/documentModes";
 import PublishDocumentDialog from "./PublishDocumentDialog";
 
 export interface DocumentMenuProps {
@@ -96,6 +97,11 @@ export interface DocumentMenuProps {
    * how Write shows its Markdown, and picking one switches the document to Write.
    */
   onPickWritingView?: () => void;
+  /**
+   * Write, Read and the document's other modes, chosen here. On a phone with the map up, the header puts its mode
+   * button away: it crowded the row, and it changes a page the map is covering (Jon 12-28).
+   */
+  viewModes?: { current: DocumentMode; offered: readonly DocumentMode[]; onPick: (mode: DocumentMode) => void };
   /** The document's header already shows Ask AI, Map, Read aloud and Full screen, so the menu leaves them out. */
   actionsInHeader?: boolean;
   /** A phone's top row has no room for Read aloud and Full screen, so its ⋯ menu keeps them. */
@@ -120,7 +126,7 @@ const AGENT_EDIT_OPTIONS: Array<{ policy: "locked" | "open" | null; label: strin
 
 /** The same document actions are available from its tab and its reading pane. */
 export default function DocumentMenu({ conversation, pinned = false, familyPinned = false, minimized = false, closed = false,
-  onTogglePin, onTogglePinScope, onMinimize, onClose, onRestore, onNewMarginNote, onNewSideDocument, onAskAboutNote, onMoveToSideDocument, onMoveToMargin, onOpenBeside, onPutBackInMargin, onToggleHiddenFromAI, onSetAgentEdit, onMakeRoadmap, onShowOnMap, onToggleBoard, flashcardCount = 0, onReviewFlashcards, onMakeFlashcards, onCheckClaims, maximized = false, onToggleMaximize, onRename, onRevealInFolder, canPublish = false, onVersionHistory, onReadAloud, readingAloud = false, revealLabel = "Reveal in Finder", groups = {}, onAssignGroup, className = "", onFocusFallback, pageView = false, languageLearning, onPickWritingView, onMoreFeatures, actionsInHeader = false, menuKeepsListen = false }: DocumentMenuProps) {
+  onTogglePin, onTogglePinScope, onMinimize, onClose, onRestore, onNewMarginNote, onNewSideDocument, onAskAboutNote, onMoveToSideDocument, onMoveToMargin, onOpenBeside, onPutBackInMargin, onToggleHiddenFromAI, onSetAgentEdit, onMakeRoadmap, onShowOnMap, onToggleBoard, flashcardCount = 0, onReviewFlashcards, onMakeFlashcards, onCheckClaims, maximized = false, onToggleMaximize, onRename, onRevealInFolder, canPublish = false, onVersionHistory, onReadAloud, readingAloud = false, revealLabel = "Reveal in Finder", groups = {}, onAssignGroup, className = "", onFocusFallback, pageView = false, languageLearning, onPickWritingView, viewModes, onMoreFeatures, actionsInHeader = false, menuKeepsListen = false }: DocumentMenuProps) {
   const menuId = useId();
   const [open, setOpen] = useState(false);
   const [groupOpen, setGroupOpen] = useState(false);
@@ -266,6 +272,12 @@ export default function DocumentMenu({ conversation, pinned = false, familyPinne
           <MenuIcon name={item.icon} size={18} /><span>{item.short}</span>
         </button>)}
       </div> : null}
+      {viewModes ? <MenuSection label="View mode">
+        {viewModes.offered.map((mode) => <button key={mode} type="button" role="menuitemradio" aria-checked={mode === viewModes.current} className="document-menu-item"
+          title={DOCUMENT_MODE_HINTS[mode]} onClick={() => { close(true); if (mode !== viewModes.current) viewModes.onPick(mode); }}>
+          <span>{DOCUMENT_MODE_LABELS[mode]}</span><span className="document-menu-check" aria-hidden="true">{mode === viewModes.current ? "✓" : ""}</span>
+        </button>)}
+      </MenuSection> : null}
       {/* Notes and boards have no + in their header, so adding to them stays here. */}
       {onNewMarginNote || onNewSideDocument ? <div role="group" className="document-menu-section">
         {onNewMarginNote ? <button type="button" role="menuitem" className="document-menu-new document-menu-item"

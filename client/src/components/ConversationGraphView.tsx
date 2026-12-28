@@ -354,8 +354,6 @@ export interface ConversationGraphViewProps {
   toolbarLeading?: ReactNode;
   /** Shown before Explore's Layout menu, where the map's bar is hidden (beside a document on a phone or in a margin). */
   exploreLeading?: ReactNode;
-  /** More buttons for that same row, between the Layout menu and search (Explore, which otherwise lives in the hidden bar's ⋯ menu). */
-  exploreActions?: ReactNode;
   /** The Map's one search: a magnifier that opens the app's full search (notes, public topics, Ask AI). Without it the bar keeps its own map search. */
   onOpenSearch?: () => void;
   /** The Layout menu to show in the bar when the map's own one is hidden (the Roadmap layout). */
@@ -1310,7 +1308,6 @@ function GraphGroupRegion({
 export default function ConversationGraphView({
   toolbarLeading,
   exploreLeading,
-  exploreActions,
   onOpenSearch,
   toolbarLayout,
   renderExploreOverlay,
@@ -2062,7 +2059,7 @@ export default function ConversationGraphView({
   const searchButton = onOpenSearch ? <MapSearchButton onOpen={onOpenSearch} /> : null;
   // Layout and search sit in the map's bar beside ⋯ (Jon 12-07). Where that bar is hidden (beside a document on a
   // phone or in a margin) they ride in the layout's own row instead, so every layout keeps the same controls.
-  const layoutMenu = layoutMenuOnly ? <span className="explore-leading-docked">{exploreLeading}{layoutMenuOnly}{exploreActions}{searchButton}</span> : null;
+  const layoutMenu = layoutMenuOnly ? <span className="explore-leading-docked">{exploreLeading}{layoutMenuOnly}{searchButton}</span> : null;
   const exploreBar = layoutMenu;
   const libraryRoot = useMemo(() => libraryActive ? buildLibrary({ themes: canvasThemeBoxes, boxes: canvasGroupBoxes, blockNames, summaries: levelSummaries,
     titleOf: (id) => conversations[id]?.title?.trim() || "Untitled" }) : null,

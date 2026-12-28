@@ -34,14 +34,16 @@ For browser checks, `bun tests/helpers/serveUrlMapPreview.ts` serves a fixture w
 
 ## Explore mode
 
-**Explore** in the map toolbar swaps the person's own map for a scratch map of any topic. Nothing in it reaches the workspace until a node is saved. **My map** (or Escape) goes back.
+**Explore** is a tab of the map, between **My notes** and **Public** (shown when More map tools is on). It swaps the person's own map for a scratch map of any topic. Nothing in it reaches the workspace until a node is saved. Picking **My notes** or **Public** leaves it; there is no back button, and Escape only closes what is open inside it.
+
+On a phone Explore's bar is the tabs, a search button and **More**. Search opens over the whole map so there is room to type. More lists Layout, Saved walks, Open a note beside and Clear this map, each by name. Tapping a topic lists its choices by name along the bottom of the map, because the icon row's names are hover tooltips. On a computer the tools sit in the bar and More holds Clear this map.
 
 - An empty explorer shows a topic search with suggested topics and recent document titles underneath. For members with AI, the results list has two parts: **AI** first (AI's best-matching topics, asked once typing pauses for 0.9 s; each search is remembered so the same words are not asked twice) and **Wikipedia** articles underneath (articles AI already named are not repeated). Enter picks the top AI topic, else the top article. A picked topic becomes a starting node; more can be added from the search in the bar.
 - Clicking a node opens a small menu: **Wikipedia subgraph** adds the article's main linked topics (broader topics and topics already on the map are left out; pressing it again reads the next page), **AI subgraph** asks AI for the topic's subtopics (members with AI; each ask names what is already there), **Save to my map**, **Save with its branches**, **Read on Wikipedia** and **Remove**.
 - Saving uses the same code as keeping previews: the node becomes a topic note, along with the nodes that lead to it, each connected to its parent. Saved nodes show "In your map".
 - **Arrange** picks how the same topics are drawn: **Tree** (branches right and left of each starting topic), **Radial** (each branch a cluster around its starting topic), **Network** (force-directed), **Grid** (rows in branch order; only the chosen topic's lines show), **Focus** (TheBrain style: one topic in the middle, parent above, branches below, siblings to the right; clicking a topic moves it to the middle) and **Canvas** (drag cards anywhere; starts from the arrangement on screen).
 - Drag empty space to pan, wheel to scroll, pinch or Ctrl+wheel to zoom.
-- The explorer is kept on the device (`margin-topic-explorer:<workspaceKey>`, plus `:canvas` for dragged spots) until **Start over**. Code: `client/src/lib/topicExplorer.ts`, `client/src/components/TopicExplorer.tsx`. Tests: `tests/topic-explorer.test.ts`.
+- The explorer is kept on the device (`margin-topic-explorer:<workspaceKey>`, plus `:canvas` for dragged spots) until **Clear this map** (under More), which offers Undo. Code: `client/src/lib/topicExplorer.ts`, `client/src/components/TopicExplorer.tsx`. Tests: `tests/topic-explorer.test.ts`.
 
 ### Reading panes
 

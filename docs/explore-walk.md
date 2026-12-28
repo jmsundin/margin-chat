@@ -25,7 +25,7 @@ when the person saves one, the same as any other topic in Explore.
 - The arrangement menu has a second group, **Landscape**: Tiles, Clusters and 3D draw the walk
   grouped by its links, in levels. The map arrangements (Tree, Radial, Canvas and the rest) are
   unchanged. Picking a topic in a landscape gives the same menu as on the map.
-- **Walks** in Explore's header lists the walks saved to the account. Opening one adds it to the map
+- **Saved walks** in Explore's bar (under **More** on a phone) lists the walks saved to the account. Opening one adds it to the map
   without moving or removing what is there.
 - The sidebar's **Explore** tab lists every topic on the Explore map and the saved walks. See "The
   sidebar's Explore tab" below.

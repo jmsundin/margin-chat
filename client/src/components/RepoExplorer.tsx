@@ -45,13 +45,15 @@ type Pane = { kind: "code"; path: string; symbol?: RepoSymbol; whole?: boolean }
  * side pane, and AI explains a function, file or folder as a small note
  * beside it or as a side document. Nothing reaches the vault until saved.
  */
-export default function RepoExplorer({ initialUrl, account, onBack, onClose, onSaveNote }: {
+export default function RepoExplorer({ initialUrl, account, onBack, onClose, tabbed = false, onSaveNote }: {
   initialUrl: string;
   account?: PublicMapAccount;
   /** Back to the topic explorer. */
   onBack(): void;
   /** Back to the person's own map. */
   onClose(): void;
+  /** Explore is one of the map's tabs: the way out of a repository is back to Explore's topics, not to the map. */
+  tabbed?: boolean;
   /** Saves a note into the vault; returns false when it could not. */
   onSaveNote?(note: { title: string; content: string }): boolean;
 }) {
@@ -328,8 +330,8 @@ export default function RepoExplorer({ initialUrl, account, onBack, onClose, onS
 
   return <section className="topic-explorer repo-explorer" aria-label={`Explore ${repoLabel(graph)}`} onKeyDown={onKeyDown}>
     <header className="topic-explorer-bar">
-      <button type="button" className="topic-explorer-back" onClick={onClose} aria-label="Back to my map" title="Back to my map">
-        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6" /></svg><span>My map</span>
+      <button type="button" className="topic-explorer-back" onClick={tabbed ? onBack : onClose} aria-label={tabbed ? "Back to Explore" : "Back to my map"} title={tabbed ? "Back to Explore" : "Back to my map"}>
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6" /></svg><span>{tabbed ? "Explore" : "My map"}</span>
       </button>
       <nav className="repo-explorer-crumbs" aria-label="Where you are">
         {crumbs.map((crumb, position) => <span key={crumb.key}>
