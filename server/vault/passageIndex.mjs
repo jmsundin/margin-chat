@@ -413,7 +413,8 @@ export function createVaultPassageService({ database, env = process.env, vault =
         best.set(entry.id, { id: entry.id, similarity: Math.round(pair.similarity * 1000) / 1000, note: { id: pair.id, sourceKind: pair.sourceKind, kind: pair.itemKind, title: pair.title } });
       }
     }
-    return { near: [...best.values()], indexed: pairs.length > 0 };
+    // In the order the texts were asked, so the answer does not depend on which pair came back first.
+    return { near: embedded.flatMap((entry) => best.get(entry.id) ?? []), indexed: pairs.length > 0 };
   }
 
   /** An uploaded file's or a vault PDF's text as indexed, for reading it whole. */
