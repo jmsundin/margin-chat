@@ -1,4 +1,5 @@
 import type { AppState } from "../types";
+import { normalizePublicTopicId } from "@margin-chat/workspace-contracts";
 import { addMapChildNote, createMapNote, setPersonalMapConnection } from "./graphWorkspaceEdits";
 import { connectPublicTopics, findSavedPublicTopic, savePublicTopic } from "./publicTopicWorkspace";
 import { saveUrlMapNode, urlMapConversationId, type UrlMapNode } from "./urlMap";
@@ -57,7 +58,14 @@ export function keepExploredItems(state: AppState, exploration: MapExploration, 
       : item.parent?.kind === "item" ? kept[item.parent.id] ?? savedConversationForParent(next, exploration, item.parent.id) : null;
     const fromAnswer = item.parent?.kind === "item" && exploration.items[item.parent.id]?.source.kind === "answer";
     const source = item.source;
-    if (source.kind === "topic") {
+    if (source.kind === "topic" && !normalizePublicTopicId(source.topic.id)) {
+      // A topic AI named that has no Wikipedia article: a plain note with what AI said it is.
+      const { id, noteId } = options.newNote(item.id);
+      if (next.conversations[id]) { kept[item.id] = id; continue; }
+      const note = { id, noteId, createdAt: options.createdAt, title: source.topic.label.slice(0, 100), content: source.topic.description || item.detail };
+      next = parentId ? addMapChildNote(next, { ...note, parentId, activate: false }) : createMapNote(next, note);
+      if (next.conversations[id]) kept[item.id] = id;
+    } else if (source.kind === "topic") {
       if (parentId) {
         next = connectPublicTopics(next, parentId, [{ topic: source.topic, kind: item.connection?.kind ?? "related", note: item.connection?.label }],
           { createdAt: options.createdAt, origin: fromAnswer ? "ai" : "import" }).state;

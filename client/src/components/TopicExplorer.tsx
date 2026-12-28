@@ -18,10 +18,11 @@ import { findCommunities } from "../lib/graphCommunities";
 import { buildWalkLibrary, walkLines, walkSimilarity } from "../lib/walkLibrary";
 import { pinsOf } from "../lib/explorePins";
 import { ApiError } from "../lib/apiError";
+import { requestSubtopics } from "../lib/exploreSubtopicsApi";
 import { addExplored, publicTopicFromAnswer, setExpansion, topicItem, type ExploredBatch, type ExploredItem, type MapExploration } from "../lib/mapExploration";
 import {
-  addExplorerLinks, addRoot, aiChildren, aiSearchQuestion, aiSubgraphContext, aiSubtopicQuestion, arrange, ARRANGEMENTS, boundsOf, childrenIndex, clampScale, descendants, expansionKey, explorerLinksKey, explorerStorageKey, fitView,
-  addSavedWalk, arrangePinned, foundItems, isArrangement, liveExplorerLinks, readExplorer, readExplorerLinks, removeBranch, rootOf, SUGGESTED_TOPICS, treeDepth, walkKnown, walkLinkPairs, walkTree, walkTreeSignature, wikipediaChildren,
+  addExplorerLinks, addRoot, aiChildren, aiSearchQuestion, aiTreeItems, arrange, ARRANGEMENTS, boundsOf, childrenIndex, clampScale, descendants, expansionKey, explorePath, explorerLinksKey, explorerStorageKey, fitView, hasWikipediaArticle,
+  addSavedWalk, arrangePinned, foundItems, isArrangement, liveExplorerLinks, readExplorer, readExplorerLinks, removeBranch, rootOf, subtopicNames, SUGGESTED_TOPICS, treeDepth, walkKnown, walkLinkPairs, walkTree, walkTreeSignature, wikipediaChildren,
   type ExplorerArrangement, type ExplorerLinks, type ExplorerSource, type ExplorerView,
 } from "../lib/topicExplorer";
 import { githubRepoFromText, readRepoMemory } from "../lib/repoGraph";
@@ -434,13 +435,20 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
       return;
     }
     if (!account?.canAsk) return;
-    void run(id, `Asking AI for subtopics of ${topic.label}…`, async (signal, progress) => {
+    void run(id, `Asking AI how ${topic.label} is organized…`, async (signal, progress) => {
       try {
         const existing = childrenOf(id).map((child) => latest.current.state.items[child]?.label).filter(Boolean) as string[];
-        const answer = await askAboutNote({ userId: account.userId, topic: { label: topic.label.slice(0, 200), description: topic.description.slice(0, 2000) },
-          noteContent: aiSubgraphContext(latest.current.state, id), question: aiSubtopicQuestion(topic.label, existing, focus), options: account.aiOptions, signal, onProgress: progress });
+        const branches = await requestSubtopics({ userId: account.userId, topic: { label: topic.label, description: topic.description },
+          path: explorePath(latest.current.state, id).slice(0, -1), already: existing, focus, options: account.aiOptions, signal });
         signal.throwIfAborted();
-        const children = aiChildren(latest.current.state, id, answer, batch, new Date().toISOString());
+        progress(`Looking up ${topic.label}'s sub-topics on Wikipedia…`);
+        // Wikipedia is extra: when it can't be read, the AI topics still go on the map.
+        const articles = await resolveWikipediaTitles(subtopicNames(branches), signal).catch(() => {
+          signal.throwIfAborted();
+          return new Map<string, PublicTopic>();
+        });
+        signal.throwIfAborted();
+        const children = aiTreeItems(latest.current.state, id, branches, articles, batch, new Date().toISOString());
         const key = expansionKey("ai", id);
         const asked = latest.current.state.expansions[key]?.nextOffset ?? 0;
         const next = { ...addExplored(latest.current.state, batch, children) };
@@ -448,7 +456,7 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
         latest.current.state = next;
         setState(next);
         if (children.length) reveal([id, ...children.map((child) => child.id)]);
-        else setMessage({ text: `AI named no new subtopics of ${topic.label}. Try Wikipedia instead.`, error: false });
+        else setMessage({ text: `AI named no new sub-topics of ${topic.label}.`, error: false });
       } finally { account.onBillingRefresh?.(); }
     });
   }
@@ -939,7 +947,7 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
 
   /** The options of a picked topic, beside its card on the map or along the bottom of a landscape. */
   const nodeMenu = (selected: ExploredItem, box: { x: number; y: number; width: number; height: number }) => <NodeMenu key={selected.id} box={box} canvas={size}
-          label={selected.label} detail={selected.detail} url={selected.source.kind === "topic" ? selected.source.topic.wikipediaUrl : undefined}
+          label={selected.label} detail={selected.detail} url={selected.source.kind === "topic" && hasWikipediaArticle(selected.source.topic) ? selected.source.topic.wikipediaUrl : undefined}
           savedAs={selected.source.kind === "topic" ? savedTopics[selected.source.topic.id] : undefined}
           branchCount={descendants(state, selected.id).length - 1}
           wikipedia={state.expansions[expansionKey("wikipedia", selected.id)]}
@@ -947,7 +955,8 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
           canAsk={Boolean(account?.canAsk)} busy={busy?.id === selected.id} groupCount={topicGroups.length} nearNote={nearShown[selected.id]}
           onExpand={(source, focus) => expand(selected.id, source, focus)}
           onWalk={(settings, options) => walk(selected.id, settings, options)} walked={childrenOf(selected.id).length > 0}
-          onRead={selected.source.kind === "topic" ? () => openArticle((wikipediaTitle(selected.source.kind === "topic" ? selected.source.topic.wikipediaUrl : undefined) ?? selected.label).replace(/_/g, " ")) : undefined}
+          article={selected.source.kind === "topic" && hasWikipediaArticle(selected.source.topic)}
+          onRead={selected.source.kind === "topic" && hasWikipediaArticle(selected.source.topic) ? () => openArticle((wikipediaTitle(selected.source.kind === "topic" ? selected.source.topic.wikipediaUrl : undefined) ?? selected.label).replace(/_/g, " ")) : undefined}
           onSave={(withBranches) => save(withBranches ? descendants(state, selected.id) : [selected.id])}
           onOpen={(id) => { if (renderDocument) { openDocument(id); setSelectedId(null); } else onOpenDocument(id); }}
           openLabel={renderDocument ? "Open the note beside" : "Open the note in my map"}
@@ -1082,10 +1091,12 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
 }
 
 /** One line beside a clicked node: its name and a row of icons, each with its own tooltip. */
-function NodeMenu({ box, canvas, label, detail, url, savedAs, branchCount, wikipedia, aiAsked, canAsk, busy, walked, groupCount, nearNote, openLabel, onExpand, onWalk, onRead, onSave, onOpen, onRemove, onClose }: {
+function NodeMenu({ box, canvas, label, detail, url, article, savedAs, branchCount, wikipedia, aiAsked, canAsk, busy, walked, groupCount, nearNote, openLabel, onExpand, onWalk, onRead, onSave, onOpen, onRemove, onClose }: {
   box: { x: number; y: number; width: number; height: number };
   canvas: { width: number; height: number };
   label: string; detail: string; url?: string; savedAs?: string; branchCount: number;
+  /** The topic has a Wikipedia article, so its links can be read and a walk can start from it. AI-only topics have none. */
+  article: boolean;
   wikipedia?: { nextOffset: number; hasMore: boolean }; aiAsked: number; canAsk: boolean; busy: boolean; openLabel: string;
   /** The topic already has branches, so a walk from it goes further. */
   walked: boolean;
@@ -1143,15 +1154,16 @@ function NodeMenu({ box, canvas, label, detail, url, savedAs, branchCount, wikip
     }}>
     <div className="topic-explorer-menu-row">
       <strong title={detail ? `${label}: ${detail}` : label}>{label}</strong>
-      {icon(wikipediaDone ? "Every Wikipedia link is shown" : wikipedia ? "More topics from Wikipedia" : "Add linked topics from Wikipedia",
-        <path d="M3 5l4.5 14L12 8l4.5 11L21 5" />, () => onExpand("wikipedia"), { off: busy || wikipediaDone,
-          ...(wikipediaDone ? {} : { name: wikipedia ? "More linked topics" : "Add linked topics", hint: "From this article on Wikipedia" }) })}
-      {icon(!canAsk ? "AI sub-topics need a membership with AI turned on" : aiAsked ? "More sub-topics from AI (uses AI credit)" : "Sub-topics from AI (uses AI credit)",
+      {/* Without AI, the article's own links are the way to branch out. With AI, sub-topics replace them, so AI comes first. */}
+      {!canAsk ? icon(!article ? "This topic has no Wikipedia article" : wikipediaDone ? "Every Wikipedia link is shown" : wikipedia ? "More topics from Wikipedia" : "Add linked topics from Wikipedia",
+        <path d="M3 5l4.5 14L12 8l4.5 11L21 5" />, () => onExpand("wikipedia"), { off: busy || wikipediaDone || !article,
+          ...(wikipediaDone || !article ? {} : { name: wikipedia ? "More linked topics" : "Add linked topics", hint: "From this article on Wikipedia" }) }) : null}
+      {icon(!canAsk ? "AI sub-topics need a membership with AI turned on" : aiAsked ? `More sub-topics of ${label} from AI (uses AI credit)` : `Sub-topics: how ${label} is organized, from AI, with Wikipedia articles where they exist (uses AI credit)`,
         <path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3ZM18.5 15.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8.8-2.2Z" />,
         () => { setPrompting(!prompting); setWalking(false); }, { off: busy || !canAsk, className: "is-ai", expanded: canAsk ? prompting : undefined,
-          name: aiAsked ? "More sub-topics from AI" : "Sub-topics from AI", hint: canAsk ? "Uses AI credit" : "Needs a membership with AI turned on" })}
-      {icon(walked ? "Walk further from here: follow Wikipedia links for a few steps" : "Walk from here: follow Wikipedia links for a few steps",
-        WALK_ICON, () => { setWalking(!walking); setPrompting(false); }, { off: busy, expanded: walking,
+          name: !canAsk ? "Sub-topics from AI" : aiAsked ? "More sub-topics" : "Sub-topics", hint: canAsk ? "How it's organized · uses AI credit" : "Needs a membership with AI turned on" })}
+      {icon(!article ? "A walk follows Wikipedia links, and this topic has no article" : walked ? "Walk further from here: follow Wikipedia links for a few steps" : "Walk from here: follow Wikipedia links for a few steps",
+        WALK_ICON, () => { setWalking(!walking); setPrompting(false); }, { off: busy || !article, expanded: walking,
           name: walked ? "Walk further from here" : "Walk from here", hint: "Follows Wikipedia links for a few steps" })}
       <span className="topic-explorer-menu-gap" aria-hidden="true" />
       {savedAs ? icon(openLabel, <path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" />, () => onOpen(savedAs))
