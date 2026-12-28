@@ -1,9 +1,12 @@
 import type { PublicExpansion, PublicTopic } from "./publicKnowledge";
 import type { PrivateAnswer } from "./publicMapApi";
 import {
-  addExplored, capExploration, emptyExploration, expansionItems, layoutPreviews, parseExploration, publicTopicFromAnswer, PREVIEW_CARD, topicItem,
+  addExplored, capExploration, emptyExploration, expansionItems, layoutPreviews, parseExploration, publicTopicFromAnswer, PREVIEW_CARD, topicItem, topicItemId,
   type ExploredBatch, type ExploredItem, type MapExploration, type PreviewBox,
 } from "./mapExploration";
+import { wikipediaConnectionKind } from "./publicTopicWorkspace";
+import { wikipediaRelationLabel, wikipediaTitle } from "./wikipedia";
+import type { WalkArticle, WalkLink } from "./exploreWalk";
 
 /**
  * Explore mode: a scratch map of Wikipedia topics, separate from the vault.
@@ -96,6 +99,67 @@ export function aiSubgraphContext(state: MapExploration, id: string): string {
     path.length > 1 ? `Prefer subtopics that are about ${item.label} in the sense this path implies, not the other topics in the path.` : "",
   ];
   return lines.filter(Boolean).join("\n").slice(0, 6000);
+}
+
+/* ---------- Walks: many articles added at once, and the links between them ---------- */
+
+/** Every topic on the explore map with the titles it goes by, so a walk never adds one twice. */
+export function walkKnown(state: MapExploration): Array<{ id: string; titles: string[] }> {
+  return Object.values(state.items).flatMap((item) => {
+    if (item.source.kind !== "topic") return [];
+    const article = wikipediaTitle(item.source.topic.wikipediaUrl)?.replace(/_/g, " ");
+    return [{ id: item.source.topic.id, titles: [item.label, ...(article && article !== item.label ? [article] : [])] }];
+  });
+}
+
+/**
+ * The articles a walk found, as explore items under the article that led to each. They keep the
+ * order the walk found them in, and topics that reached the map meanwhile are left where they are.
+ */
+export function walkItems(state: MapExploration, articles: WalkArticle[], batch: ExploredBatch, exploredAt: string): ExploredItem[] {
+  const base = Date.parse(exploredAt);
+  return articles.flatMap((article, index) => {
+    const label = wikipediaRelationLabel(article);
+    const item = topicItem(article.topic, { parent: { kind: "item", id: topicItemId({ id: article.parentId }) }, batchId: batch.id,
+      exploredAt: Number.isFinite(base) ? new Date(base + index).toISOString() : exploredAt },
+      { via: `Wikipedia · ${label}`, connection: { kind: wikipediaConnectionKind(`wikipedia-${article.kind}`), label: `Wikipedia · ${label}` } });
+    return state.items[item.id] ? [] : [item];
+  });
+}
+
+/** Links between explore items that are not parent lines, as pairs of item ids. Kept beside the map, on this device. */
+export type ExplorerLinks = Array<[string, string]>;
+export const MAX_EXPLORER_LINKS = 4000;
+export const explorerLinksKey = (workspaceKey: string) => `${explorerStorageKey(workspaceKey)}:links`;
+
+export function isExplorerLinks(value: unknown): value is ExplorerLinks {
+  return Array.isArray(value) && value.length <= MAX_EXPLORER_LINKS * 2
+    && value.every((pair) => Array.isArray(pair) && pair.length === 2 && typeof pair[0] === "string" && typeof pair[1] === "string" && pair[0].length <= 300 && pair[1].length <= 300);
+}
+
+export function readExplorerLinks(storage: Pick<Storage, "getItem"> | undefined, workspaceKey: string): ExplorerLinks {
+  try { const value = JSON.parse(storage?.getItem(explorerLinksKey(workspaceKey)) ?? "null"); return isExplorerLinks(value) ? value.slice(-MAX_EXPLORER_LINKS) : []; }
+  catch { return []; }
+}
+
+/** Adds links, each pair once whichever way round; past the cap the oldest go. Returns `current` when nothing is new. */
+export function addExplorerLinks(current: ExplorerLinks, added: Array<[string, string]>): ExplorerLinks {
+  const key = (a: string, b: string) => a < b ? `${a}\u0000${b}` : `${b}\u0000${a}`;
+  const seen = new Set(current.map(([a, b]) => key(a, b)));
+  const next = [...current];
+  for (const [a, b] of added) {
+    if (a === b || seen.has(key(a, b))) continue;
+    seen.add(key(a, b)); next.push([a, b]);
+  }
+  return next.length === current.length ? current : next.slice(-MAX_EXPLORER_LINKS);
+}
+
+/** A walk's links between topics, as pairs of explore item ids. */
+export const walkLinkPairs = (links: WalkLink[]): Array<[string, string]> => links.map((link) => [topicItemId({ id: link.from }), topicItemId({ id: link.to })]);
+
+/** Only the links whose two ends are still on the map. */
+export function liveExplorerLinks(state: MapExploration, links: ExplorerLinks): ExplorerLinks {
+  return links.filter(([a, b]) => state.items[a] && state.items[b]);
 }
 
 export function childrenIndex(state: MapExploration) {

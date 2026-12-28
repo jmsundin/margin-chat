@@ -1,8 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { emptyExploration, PREVIEW_CARD, type ExploredBatch } from "../client/src/lib/mapExploration";
 import {
-  addRoot, aiChildren, aiSearchQuestion, aiSubgraphContext, aiSubtopicQuestion, arrange, boundsOf, descendants, explorerStorageKey, fitView, layoutExplorer, readExplorer, removeBranch, wikipediaChildren,
+  addExplorerLinks, addRoot, aiChildren, aiSearchQuestion, aiSubgraphContext, aiSubtopicQuestion, arrange, boundsOf, childrenIndex, descendants, explorerLinksKey, explorerStorageKey, fitView, layoutExplorer,
+  liveExplorerLinks, MAX_EXPLORER_LINKS, readExplorer, readExplorerLinks, removeBranch, walkItems, walkKnown, walkLinkPairs, wikipediaChildren,
 } from "../client/src/lib/topicExplorer";
+import type { WalkArticle } from "../client/src/lib/exploreWalk";
 import { keepExploredItems } from "../client/src/lib/keepExplored";
 import { findQuote, passageMarkdown, passageTitle, sanitizePageHtml, WIKIPEDIA_STYLESHEETS, wikipediaPageDocument } from "../client/src/lib/wikipediaReader";
 import { parseHTML } from "linkedom";
@@ -211,4 +213,55 @@ test("the AI search question names what was typed and stays short", () => {
   const question = aiSearchQuestion("  how do   cells age?  ");
   expect(question).toContain('"how do cells age?"');
   expect(aiSearchQuestion("x".repeat(2000)).length).toBeLessThanOrEqual(500);
+});
+
+describe("a walk on the explore map", () => {
+  const found = (id: string, label: string, parentId: string, depth: number, kind: WalkArticle["kind"] = "lead", section: string | null = null): WalkArticle =>
+    ({ topic: topic(id, label), parentId, depth, kind, section });
+
+  test("knows every topic on the map by its label and its article title", () => {
+    const state = addRoot(explored(), { ...topic("Q9", "Ageing brain"), wikipediaUrl: "https://en.wikipedia.org/wiki/Aging_brain" }, batch);
+    const known = walkKnown(state);
+    expect(known.find((item) => item.id === "Q9")).toEqual({ id: "Q9", titles: ["Ageing brain", "Aging brain"] });
+    expect(known.find((item) => item.id === "Q11455")).toEqual({ id: "Q11455", titles: ["Aging"] });
+    expect(known).toHaveLength(Object.keys(state.items).length);
+  });
+
+  test("adds the articles under the ones that led to them, in the order found, leaving what is on the map alone", () => {
+    const state = explored();
+    const items = walkItems(state, [
+      found("Q20", "Zebrafish", "Q11455", 1, "main"),
+      found("Q21", "Autophagy", "Q11455", 1, "section", "Biology of aging"),
+      found("Q2", "Senescence", "Q11455", 1),
+      found("Q22", "Lysosome", "Q21", 2, "see-also", "See also"),
+    ], batch, at);
+    // Senescence is already on the map, so it stays where it is.
+    expect(items.map((item) => item.id)).toEqual(["topic:Q20", "topic:Q21", "topic:Q22"]);
+    expect(items[0]).toMatchObject({ parent: { kind: "item", id: "topic:Q11455" }, via: "Wikipedia · related topic", onMap: true, batchId: batch.id });
+    expect(items[1]).toMatchObject({ via: "Wikipedia · Biology of aging", connection: { kind: "narrower", label: "Wikipedia · Biology of aging" } });
+    expect(items[2]).toMatchObject({ parent: { kind: "item", id: "topic:Q21" }, connection: { kind: "related", label: "Wikipedia · see also" } });
+    const next = addExplored(state, batch, items);
+    // Found order survives even though Zebrafish sorts after Autophagy by name.
+    const { childrenOf } = childrenIndex(next);
+    const added = childrenOf("topic:Q11455").filter((id) => ["topic:Q20", "topic:Q21"].includes(id));
+    expect(added).toEqual(["topic:Q20", "topic:Q21"]);
+    expect(childrenOf("topic:Q21")).toEqual(["topic:Q22"]);
+    // Nothing that was on the map moved to a new parent.
+    for (const id of Object.keys(state.items)) expect(next.items[id]).toBe(state.items[id]);
+  });
+
+  test("keeps links between topics once each, drops those whose ends are gone, and reads them back", () => {
+    const pairs = walkLinkPairs([{ from: "Q2", to: "Q3" }, { from: "Q3", to: "Q2" }, { from: "Q4", to: "Q4" }, { from: "Q4", to: "Q99" }]);
+    const links = addExplorerLinks([], pairs);
+    expect(links).toEqual([["topic:Q2", "topic:Q3"], ["topic:Q4", "topic:Q99"]]);
+    expect(addExplorerLinks(links, [["topic:Q3", "topic:Q2"]])).toBe(links);
+    expect(liveExplorerLinks(explored(), links)).toEqual([["topic:Q2", "topic:Q3"]]);
+    const many = Array.from({ length: MAX_EXPLORER_LINKS + 5 }, (_, index) => [`topic:Q${index}`, `topic:Q${index + 1}`] as [string, string]);
+    expect(addExplorerLinks([], many)).toHaveLength(MAX_EXPLORER_LINKS);
+    const storage = { getItem: (key: string) => key === explorerLinksKey("w") ? JSON.stringify(links) : key === explorerLinksKey("bad") ? "[[1,2]]" : null };
+    expect(readExplorerLinks(storage, "w")).toEqual(links);
+    expect(readExplorerLinks(storage, "bad")).toEqual([]);
+    expect(readExplorerLinks(storage, "none")).toEqual([]);
+    expect(readExplorerLinks(undefined, "w")).toEqual([]);
+  });
 });
