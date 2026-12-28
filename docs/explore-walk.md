@@ -1,0 +1,96 @@
+# Explore: a walk through Wikipedia
+
+A walk starts at one topic on the Explore map and follows Wikipedia links for a few steps, then lays
+what it found out as a landscape. It is a way to see the shape of a subject before deciding what, if
+anything, belongs in the vault.
+
+The rule the whole feature keeps: **a walk never writes to the vault.** Topics reach the vault only
+when the person saves one, the same as any other topic in Explore.
+
+## Using it
+
+- Pick a topic in Explore, then the walk icon in its menu. Choose the number of steps (1 to 4,
+  3 by default) and the most articles to add (25 to 300, 100 by default), then **Walk**.
+- While it runs the map stays as it is. A notice shows how far it has got, with **Stop**. Everything
+  found is added once, when the walk ends or is stopped, and is written to the device at once, so a
+  stop or a closed tab keeps what was found.
+- **Let AI pick the links** (members with AI): AI chooses which of each article's links to follow.
+  It can only choose among the links the article offers. The form shows an estimate before, and the
+  closing message says what the picks cost. Without AI the walk follows Wikipedia's own order (links
+  in the article's opening first) and costs nothing.
+- **Use my map to steer** (shown with AI picks, on by default): see "The vault, read only" below.
+- The arrangement menu has a second group, **Landscape**: Tiles, Clusters and 3D draw the walk
+  grouped by its links, in levels. The map arrangements (Tree, Radial, Canvas and the rest) are
+  unchanged. Picking a topic in a landscape gives the same menu as on the map.
+- **Walks** in Explore's header lists the walks saved to the account. Opening one adds it to the map
+  without moving or removing what is there.
+
+## How a walk runs (`client/src/lib/exploreWalk.ts`)
+
+Breadth first, one step at a time. For each article of a step it reads the article's outline
+(`wikipediaArticleOutline`), keeps a shortlist of 24 links, takes up to 5 of them (AI's choice or
+Wikipedia's order), and resolves the chosen titles to topics 50 per request. Near the article cap
+the remaining room is shared between the articles of the step. Links between articles that both end
+up on the map are kept as cross links; they are what the landscape groups by.
+
+`runWalk` never throws for a stop or for Wikipedia failing part-way: it returns what it found and
+says how it ended. It throws only when the starting article cannot be read.
+
+### Wikipedia etiquette
+
+Requests come from the reader's browser, as Explore's other Wikipedia requests do. A walk makes one
+request at a time with a 150 ms pause between them, and batches titles with `|`, in line with
+[API:Etiquette](https://www.mediawiki.org/wiki/API:Etiquette). A 429 or `maxlag` answer backs off
+(`lib/wikipedia.ts`). Every topic is labelled as coming from Wikipedia and keeps the link to its
+article ("Read on Wikipedia").
+
+## AI link picks (`server/explore/walk.mjs`)
+
+`POST /api/explore/walk/picks`. The device sends, per article, its title, the path that led to it
+and the shortlisted link titles. AI answers with positions in each list, so it cannot name a link
+the article does not offer. One request covers up to 20 articles; a walk of 100 articles asks about
+five times. Calls run in fast mode and are metered like any other AI call (operation
+`explore-walk`); one call at a time per account, 240 an hour. If a call fails, that step follows
+Wikipedia's order and the closing message says so.
+
+## Saved walks (`server/explore/walks.mjs`, table `marginchat_explore_walks`)
+
+A walk is saved to the account after it ends, one record per starting topic's tree, and saved again
+a little after the tree changes. `GET/POST /api/explore/walks`, `GET/PUT/DELETE
+/api/explore/walks/:id`. At 50 walks a new one is refused rather than an old one deleted. Saved
+walks are in the account export and are deleted with the account. Signed out, a walk stays on the
+device only.
+
+The table arrives with migration `0044_explore_walks.sql`.
+
+## The landscape (`client/src/lib/walkLibrary.ts`)
+
+The walk's links are grouped into communities at three resolutions (Louvain, `lib/graphCommunities`),
+giving sections inside sections. A section is named after its most linked topic. The result is a
+`LibrarySection`, the same shape the vault's Tiles, Clusters and 3D draw, so `ExploreLibrary` draws
+it with the walk's own titles and previews.
+
+## The vault, read only (`client/src/lib/walkSteering.ts`)
+
+With **Use my map to steer** on, two things use the vault, and neither changes it:
+
+1. **Topic group names go to AI.** The names of the topic groups the map shows (at most 40, biggest
+   first) are sent with each pick request as `interests`, so AI can lean toward what the person
+   already keeps notes on. Names only, never note text. A group the map could not name is called
+   after the note at its centre, so a name can be a note's title. A group that holds a note hidden
+   from AI is left out whole.
+2. **Articles near a note are marked.** After the walk, the new topics' names and Wikipedia's
+   one-line descriptions are embedded and compared with the vault's search index
+   (`POST /api/explore/near-notes`, `vaultPassages.nearTexts`, 40 topics a request). A topic close
+   enough to a note gets a mark and a line in its menu that opens the note. Notes hidden from AI
+   never match. The embeddings are metered (operation `explore-near-notes`); a walk of 100 articles
+   embeds about 100 short lines. The marks are kept on the device beside the Explore map and fall
+   away when the topic is removed or the note is deleted or hidden.
+
+With the switch off, or with AI picks off, nothing from the vault is read or sent.
+
+## Not built yet
+
+- Keeping a branch of a walk as one page in the vault (headings with Wikipedia's one-line
+  description and a link).
+- Drawing a walk in the Roadmap layout.

@@ -37,6 +37,12 @@ const MAX_RELATED_TEXT_CHARACTERS = 1_500;
 /** Shorter lines ("Notes", a date) say too little to match on. */
 const MIN_RELATED_TEXT_CHARACTERS = 40;
 
+/** Texts from outside the vault compared with it in one request (see nearTexts), and how long each may be. */
+export const MAX_NEAR_TEXTS = 40;
+const MAX_NEAR_TEXT_CHARACTERS = 300;
+/** A short text at least this close to a saved passage counts as near it (the bar related documents use). */
+export const NEAR_TEXT_MIN_SIMILARITY = 0.45;
+
 export const PASSAGE_EMBEDDINGS_OFF = "Search by meaning is off in Settings. Exact-word search still works.";
 const NO_OPENAI = "Search by meaning needs OpenAI. Allow OpenAI, add your own OpenAI key, or use a plan with hosted AI.";
 
@@ -366,11 +372,55 @@ export function createVaultPassageService({ database, env = process.env, vault =
     return found.length ? found : null;
   }
 
+  /**
+   * Which of some short texts from outside the vault (Explore's Wikipedia topics: a name and one
+   * line about it) sit close in meaning to something saved. Read only: nothing is stored, and no
+   * note text leaves. Each text costs one small embedding; `near` holds, for every text close
+   * enough, the saved document nearest to it (of `sourceKind` only, when given). Documents hidden
+   * from AI never match.
+   */
+  async function nearTexts({ userId, texts = [], context = {}, minSimilarity = NEAR_TEXT_MIN_SIMILARITY, sourceKind = null }) {
+    if (!available || !database.nearDocumentPassages) return { near: [], indexed: false };
+    const current = await settings(userId);
+    if (!current.cloudEmbeddings) return { near: [], indexed: false, warning: PASSAGE_EMBEDDINGS_OFF, warningKind: "off" };
+    const wanted = (Array.isArray(texts) ? texts : []).slice(0, MAX_NEAR_TEXTS).map((entry) => ({
+      id: String(entry?.id ?? ""),
+      title: String(entry?.title ?? "").replace(/\s+/gu, " ").trim().slice(0, 300),
+      content: String(entry?.content ?? "").replace(/\s+/gu, " ").trim().slice(0, MAX_NEAR_TEXT_CHARACTERS),
+    })).filter((entry) => entry.id && entry.title);
+    if (!wanted.length) return { near: [], indexed: true };
+    const apiKey = getEmbeddingApiKey(context, env);
+    if (!apiKey) return { near: [], indexed: false };
+    const vectors = await embed({
+      apiKey, inputs: wanted.map((entry) => passageEmbeddingInput({ title: entry.title, heading: null, content: entry.content || entry.title })),
+      userId, signal: context.signal,
+      usageMeter: context.apiKeys?.openai ? null : context.usageMeter, dimensions: TOPIC_EMBEDDING_DIMENSIONS,
+    });
+    const embedded = wanted.map((entry, index) => ({ ...entry, vector: vectors[index] })).filter((entry) => entry.vector?.length);
+    if (!embedded.length) return { near: [], indexed: false };
+    // A few neighbours each, since the nearest may belong to a document hidden from AI.
+    const pairs = await database.nearDocumentPassages({
+      userId, documentId: "", model: PASSAGE_EMBEDDING_MODEL, perPassage: 4,
+      texts: embedded.map((entry) => ({ content: entry.title, vector: entry.vector })),
+    });
+    const best = new Map();
+    for (const pair of pairs) {
+      const entry = embedded[pair.mine?.passageIndex];
+      if (!entry || !pair.id || !Number.isFinite(pair.similarity) || pair.similarity < minSimilarity) continue;
+      if (sourceKind && pair.sourceKind !== sourceKind) continue;
+      const held = best.get(entry.id);
+      if (!held || pair.similarity > held.similarity) {
+        best.set(entry.id, { id: entry.id, similarity: Math.round(pair.similarity * 1000) / 1000, note: { id: pair.id, sourceKind: pair.sourceKind, kind: pair.itemKind, title: pair.title } });
+      }
+    }
+    return { near: [...best.values()], indexed: pairs.length > 0 };
+  }
+
   /** An uploaded file's or a vault PDF's text as indexed, for reading it whole. */
   async function readFile({ userId, fileId }) {
     if (!available || !database.readFilePassages) return null;
     return database.readFilePassages({ userId, fileId });
   }
 
-  return { available, status, setCloudEmbeddings, sync, search, related, readFile };
+  return { available, status, setCloudEmbeddings, sync, search, related, nearTexts, readFile };
 }

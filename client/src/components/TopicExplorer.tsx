@@ -5,12 +5,21 @@ import { isPassageNote, type PassageNote } from "../lib/wikipediaReader";
 import type { PublicTopic } from "../lib/publicKnowledge";
 import type { PublicMapAccount } from "./PublicTopicInsights";
 import { askAboutNote, type PrivateAnswer } from "../lib/publicMapApi";
-import { expandWikipediaTopic, resolveWikipediaTitles, searchWikipediaTopics, wikipediaTitle } from "../lib/wikipedia";
+import { expandWikipediaTopic, resolveWikipediaTitles, searchWikipediaTopics, wikipediaArticleOutline, wikipediaTitle, wikipediaTitleForTopic } from "../lib/wikipedia";
+import { estimateWalk, runWalk, walkSettings, walkSummary, WALK_ARTICLE_CHOICES, WALK_LIMITS, type WalkProgress, type WalkResult, type WalkSettings } from "../lib/exploreWalk";
+import { aiWalkPicker, estimateWalkPickCost, findNearNotes, formatWalkEstimate, walkPickSummary } from "../lib/exploreWalkApi";
+import { liveNearNotes, nearNotesKey, nearNotesLine, readNearNotes, type NearNote, type NearNotes, type NearNoteTopic } from "../lib/walkSteering";
+import { deleteSavedWalk, listSavedWalks, readSavedWalk, saveWalk, savedWalkLine, type SavedWalkMeta } from "../lib/exploreWalksApi";
+import { askConfirm } from "./ConfirmDialog";
+import ExploreLibrary from "./ExploreLibrary";
+import { findCommunities } from "../lib/graphCommunities";
+import { buildWalkLibrary, walkLines, walkSimilarity } from "../lib/walkLibrary";
 import { ApiError } from "../lib/apiError";
-import { addExplored, publicTopicFromAnswer, setExpansion, topicItem, type ExploredBatch, type MapExploration } from "../lib/mapExploration";
+import { addExplored, publicTopicFromAnswer, setExpansion, topicItem, type ExploredBatch, type ExploredItem, type MapExploration } from "../lib/mapExploration";
 import {
-  addRoot, aiChildren, aiSearchQuestion, aiSubgraphContext, aiSubtopicQuestion, arrange, ARRANGEMENTS, boundsOf, childrenIndex, clampScale, descendants, expansionKey, explorerStorageKey, fitView,
-  isArrangement, readExplorer, removeBranch, SUGGESTED_TOPICS, wikipediaChildren, type ExplorerArrangement, type ExplorerSource, type ExplorerView,
+  addExplorerLinks, addRoot, aiChildren, aiSearchQuestion, aiSubgraphContext, aiSubtopicQuestion, arrange, ARRANGEMENTS, boundsOf, childrenIndex, clampScale, descendants, expansionKey, explorerLinksKey, explorerStorageKey, fitView,
+  addSavedWalk, isArrangement, liveExplorerLinks, readExplorer, readExplorerLinks, removeBranch, rootOf, SUGGESTED_TOPICS, treeDepth, walkItems, walkKnown, walkLinkPairs, walkTree, walkTreeSignature, wikipediaChildren,
+  type ExplorerArrangement, type ExplorerLinks, type ExplorerSource, type ExplorerView,
 } from "../lib/topicExplorer";
 import { githubRepoFromText, readRepoMemory } from "../lib/repoGraph";
 import { getDocumentDockDropEdge } from "../lib/documentDock";
@@ -18,6 +27,7 @@ import "./TopicExplorer.css";
 
 const RepoExplorer = lazy(() => import("./RepoExplorer"));
 
+const NO_TOPIC_GROUPS: readonly string[] = [];
 const errorMessage = (error: unknown, fallback: string) => error instanceof Error ? error.message : fallback;
 const browserStorage = () => { try { return window.localStorage; } catch { return undefined; } };
 const MENU_WIDTH = 248;
@@ -26,7 +36,36 @@ const DOCK_SIDES: DockSide[] = ["left", "right", "top", "bottom"];
 const DOCK_SIDE_KEY = "margin-chat:topic-explorer-dock-side";
 const isDockSide = (value: unknown): value is DockSide => DOCK_SIDES.includes(value as DockSide);
 const ARRANGEMENT_KEY = "margin-topic-explorer-arrangement";
+/**
+ * Landscapes: the same topics grouped by how they link to each other, in levels, drawn by the
+ * layouts the vault's Map uses. They sit in the arrangement menu beside the map arrangements.
+ */
+type Landscape = "tiles" | "clusters" | "space";
+const LANDSCAPES: Array<{ id: Landscape; label: string; hint: string }> = [
+  { id: "tiles", label: "Tiles", hint: "Groups of linked topics as rooms, sized by what they hold" },
+  { id: "clusters", label: "Clusters", hint: "Groups inside groups that open as you zoom in" },
+  { id: "space", label: "3D", hint: "Topics in space, near the ones they link to. Drag to turn" },
+];
+const isLandscape = (value: unknown): value is Landscape => LANDSCAPES.some((item) => item.id === value);
+const LANDSCAPE_KEY = "margin-topic-explorer-landscape";
 type Positions = Record<string, { x: number; y: number }>;
+/** The size the walk form opens on: the last one used on this device. */
+const WALK_SETTINGS_KEY = "margin-topic-explorer-walk";
+/** How a walk chooses links: Wikipedia's own order, or AI among the same links, leaning toward `focus`. */
+/** `useMap`: AI may lean toward the map's topic groups, and articles near a note are marked. Read only. */
+interface WalkOptions { ai: boolean; focus: string; useMap: boolean }
+type WalkFormMemory = Partial<WalkSettings> & { ai?: boolean; useMap?: boolean };
+const isWalkSettings = (value: unknown): value is WalkFormMemory => value !== null && typeof value === "object" && !Array.isArray(value);
+/**
+ * Which saved walk each starting topic on this map belongs to, and what its tree looked like when
+ * it was last saved, so a tree that changed is saved again and one that did not is left alone.
+ */
+type SavedWalkIds = Record<string, { id: string; signature: string; ai?: boolean }>;
+const isSavedWalkIds = (value: unknown): value is SavedWalkIds => value !== null && typeof value === "object" && !Array.isArray(value)
+  && Object.values(value).every((entry) => entry && typeof entry === "object" && typeof (entry as { id: unknown }).id === "string" && typeof (entry as { signature: unknown }).signature === "string");
+const walksKey = (workspaceKey: string) => `${explorerStorageKey(workspaceKey)}:walks`;
+const walkProgressText = (label: string, progress: WalkProgress) =>
+  `Walking from ${label} · step ${progress.step} of ${progress.steps} · ${progress.found} of up to ${progress.maxArticles} articles${progress.reading ? ` · reading ${progress.reading}` : ""}`;
 
 function readJson<T>(key: string, valid: (value: unknown) => value is T, fallback: T): T {
   try { const value = JSON.parse(browserStorage()?.getItem(key) ?? "null"); return valid(value) ? value : fallback; }
@@ -40,7 +79,7 @@ const isPositions = (value: unknown): value is Positions => value !== null && ty
  * node, and grow a subgraph from Wikipedia or AI. Nothing reaches the
  * person's own map until they save a node.
  */
-export default function TopicExplorer({ workspaceKey, account, savedTopics, mapTitles, documents, renderDocument, onCreateDocument, onKeep, onOpenDocument, onClose, startTitle }: {
+export default function TopicExplorer({ workspaceKey, account, savedTopics, mapTitles, documents, renderDocument, onCreateDocument, onKeep, onOpenDocument, onClose, startTitle, topicGroups = NO_TOPIC_GROUPS, isOpenNote }: {
   workspaceKey: string;
   account?: PublicMapAccount;
   /** Wikidata ids already in the vault, to the document each became. */
@@ -59,6 +98,10 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
   onCreateDocument?: (args: { title: string; content: string; parentId?: string }) => string | null;
   /** A Wikipedia article to start from, such as the topic Explore was on when Canvas was picked. */
   startTitle?: string;
+  /** Names of the map's topic groups that a walk's AI may lean toward. Names only, never note text. */
+  topicGroups?: readonly string[];
+  /** Whether a note still exists and may be shown as near a topic (not hidden from AI). */
+  isOpenNote?: (id: string) => boolean;
 }) {
   /** A GitHub repository being explored instead of topics. */
   const [repoUrl, setRepoUrl] = useState<string | null>(null);
@@ -68,10 +111,14 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [view, setView] = useState<ExplorerView>({ x: 0, y: 0, scale: 1 });
   const [size, setSize] = useState({ width: 0, height: 0 });
-  const [busy, setBusy] = useState<{ id: string | null; label: string; progress: string; controller: AbortController } | null>(null);
+  const [busy, setBusy] = useState<{ id: string | null; label: string; progress: string; controller: AbortController; stop?: boolean } | null>(null);
+  /** Links between topics beyond the parent lines, found by walks. On this device, beside the map. */
+  const [links, setLinks] = useState<ExplorerLinks>(() => readExplorerLinks(browserStorage(), workspaceKey));
   const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null);
   const [revealIds, setRevealIds] = useState<{ ids: string[]; request: number } | null>(null);
   const [arrangement, setArrangement] = useState<ExplorerArrangement>(() => readJson(ARRANGEMENT_KEY, isArrangement, "tree"));
+  /** A landscape drawn in place of the map arrangement, or null for the map. */
+  const [landscape, setLandscape] = useState<Landscape | null>(() => readJson<Landscape | null>(LANDSCAPE_KEY, (value): value is Landscape | null => value === null || isLandscape(value), null));
   const [positions, setPositions] = useState<Positions>(() => readJson(`${explorerStorageKey(workspaceKey)}:canvas`, isPositions, {}));
   /** The topic in the middle of the Focus arrangement. */
   const [focusId, setFocusId] = useState<string | null>(null);
@@ -91,12 +138,34 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
   const counter = useRef(0);
   const latest = useRef({ state, view, size });
   latest.current = { state, view, size };
+  const linksRef = useRef(links);
+  linksRef.current = links;
+  /** Topics a walk found near one of the person's notes. On this device, beside the map; the vault is only read. */
+  const [near, setNear] = useState<NearNotes>(() => readNearNotes(browserStorage(), nearNotesKey(explorerStorageKey(workspaceKey))));
+  const nearRef = useRef(near);
+  nearRef.current = near;
+  // A mark falls away with its topic, and when its note is deleted or hidden from AI.
+  const nearShown = useMemo(() => liveNearNotes(near, (id) => Boolean(state.items[id]), isOpenNote ?? (() => true)), [near, state.items, isOpenNote]);
+  /** Saved walks on the account that the trees on this map belong to. */
+  const [savedWalks, setSavedWalks] = useState<SavedWalkIds>(() => readJson(walksKey(workspaceKey), isSavedWalkIds, {}));
+  const savedWalksRef = useRef(savedWalks);
+  savedWalksRef.current = savedWalks;
+  const savingWalks = useRef(new Set<string>());
+  const saveRefused = useRef(false);
+  /** Bumped when a walk is saved, so an open list of walks reads again. */
+  const [walksChanged, setWalksChanged] = useState(0);
 
   useEffect(() => {
     setState(readExplorer(browserStorage(), workspaceKey)); setSelectedId(null);
     setPositions(readJson(`${explorerStorageKey(workspaceKey)}:canvas`, isPositions, {}));
+    setLinks(readExplorerLinks(browserStorage(), workspaceKey));
+    setSavedWalks(readJson(walksKey(workspaceKey), isSavedWalkIds, {}));
   }, [workspaceKey]);
+  useEffect(() => {
+    try { browserStorage()?.setItem(explorerLinksKey(workspaceKey), JSON.stringify(links)); } catch { /* Links between topics are optional. */ }
+  }, [links, workspaceKey]);
   useEffect(() => { try { browserStorage()?.setItem(ARRANGEMENT_KEY, JSON.stringify(arrangement)); } catch { /* Remembering the arrangement is optional. */ } }, [arrangement]);
+  useEffect(() => { try { browserStorage()?.setItem(LANDSCAPE_KEY, JSON.stringify(landscape)); } catch { /* Remembering the landscape is optional. */ } }, [landscape]);
   useEffect(() => {
     try { browserStorage()?.setItem(`${explorerStorageKey(workspaceKey)}:canvas`, JSON.stringify(positions)); } catch { /* Canvas spots are optional. */ }
   }, [positions, workspaceKey]);
@@ -127,7 +196,18 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
   const { childrenOf } = useMemo(() => childrenIndex(state), [state]);
   const empty = Object.keys(state.items).length === 0;
   // A new arrangement, or a new topic in the middle of Focus, shows the whole picture again.
-  useEffect(() => { fitted.current = false; }, [arrangement, arrangement === "brain" ? focusId : null]);
+  useEffect(() => { fitted.current = false; }, [arrangement, arrangement === "brain" ? focusId : null, landscape]);
+  // The landscape: topics grouped by their links, in levels. It regroups only when the map itself
+  // changes, which a walk does once, when it ends.
+  const liveLinks = useMemo(() => liveExplorerLinks(state, links), [state, links]);
+  const walkLibrary = useMemo(() => landscape ? buildWalkLibrary(state, liveLinks, findCommunities) : null, [landscape, state, liveLinks]);
+  const landscapeLines = useMemo(() => landscape ? walkLines(state, liveLinks) : [], [landscape, state, liveLinks]);
+  const landscapeNearness = useMemo(() => landscape === "space" ? walkSimilarity(state, liveLinks) : undefined, [landscape, state, liveLinks]);
+  const topicTitle = useMemo(() => (id: string) => state.items[id]?.label ?? "Untitled", [state]);
+  const topicPreview = useMemo(() => (id: string) => {
+    const detail = state.items[id]?.detail ?? "", note = nearShown[id];
+    return note ? `Near your note “${note.title || "Untitled"}”. ${detail}`.trim() : detail;
+  }, [state, nearShown]);
 
 
   useEffect(() => {
@@ -144,6 +224,13 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
     if (!inside) setView(fitView(bounds, size.width, size.height));
     setRevealIds(null);
   }, [revealIds, layout, size, empty]);
+
+  function chooseView(value: string) {
+    if (isLandscape(value)) { setLandscape(value); return; }
+    if (!isArrangement(value)) return;
+    setLandscape(null);
+    chooseArrangement(value);
+  }
 
   function chooseArrangement(next: ExplorerArrangement) {
     // Canvas starts from whatever was on screen, so switching to it never jumbles the map.
@@ -210,9 +297,9 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
   }
 
   /** One lookup at a time, with its progress and a Cancel. */
-  async function run(id: string | null, label: string, task: (signal: AbortSignal, progress: (text: string) => void) => Promise<void>) {
+  async function run(id: string | null, label: string, task: (signal: AbortSignal, progress: (text: string) => void) => Promise<void>, options: { stop?: boolean } = {}) {
     busyRef.current?.controller.abort();
-    const entry = { id, label, progress: "", controller: new AbortController() };
+    const entry = { id, label, progress: "", controller: new AbortController(), ...(options.stop ? { stop: true } : {}) };
     busyRef.current = entry;
     setBusy(entry); setMessage(null);
     try {
@@ -292,6 +379,193 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
         else setMessage({ text: `AI named no new subtopics of ${topic.label}. Try Wikipedia instead.`, error: false });
       } finally { account.onBillingRefresh?.(); }
     });
+  }
+
+  /**
+   * A walk: follows Wikipedia links from a topic for a few steps. The map stays as it is while the
+   * walk runs; everything it found is added at once when it ends or is stopped.
+   */
+  function walk(id: string, settings: WalkSettings, options: WalkOptions) {
+    const item = latest.current.state.items[id];
+    if (item?.source.kind !== "topic") return;
+    const topic = item.source.topic;
+    try { browserStorage()?.setItem(WALK_SETTINGS_KEY, JSON.stringify({ ...settings, ai: options.ai, useMap: options.useMap })); } catch { /* The form still opens on the defaults. */ }
+    // AI only chooses among the links Wikipedia's article offers; without it the walk is free.
+    // With "use my map" on it is also told the names of the map's topic groups, and nothing else from the vault.
+    const useMap = options.ai && options.useMap && Boolean(account?.canAsk);
+    const ai = options.ai && account?.canAsk ? aiWalkPicker({ userId: account.userId, focus: options.focus, interests: useMap ? topicGroups : [], onAuthExpired: account.onAuthExpired }) : null;
+    void run(id, `Walking from ${topic.label}…`, async (signal, progress) => {
+      try {
+        const startTitle = await wikipediaTitleForTopic(topic, signal);
+        const result = await runWalk({ start: topic, startTitle, known: walkKnown(latest.current.state), settings,
+          sources: { outline: wikipediaArticleOutline, resolve: resolveWikipediaTitles, ...(ai ? { pick: ai.pick } : {}) },
+          signal, onProgress: (step) => progress(walkProgressText(topic.label, step)) });
+        const added = addWalk(id, topic.label, result, ai ? walkPickSummary(ai.tally) : "", Boolean(ai?.tally.requests));
+        // A walk that was stopped is left as it is; marking can be done by walking on from any topic.
+        if (useMap && added.length && !signal.aborted) await markNear([id, ...added], signal, progress);
+      } finally { if (ai?.tally.requests) account?.onBillingRefresh?.(); }
+    }, { stop: true });
+  }
+
+  /** Puts a walk's articles on the map in one go, and saves them at once so a stop or a closed tab loses nothing. */
+  function addWalk(id: string, label: string, result: WalkResult, aiNote = "", usedAi = false) {
+    const current = latest.current.state;
+    const start = current.items[id];
+    // The starting topic was removed while the walk ran, so its branches have nowhere to hang.
+    if (!start) return [];
+    const batch = current.batches[start.batchId] ?? newBatch(label);
+    const items = walkItems(current, result.articles, batch, new Date().toISOString());
+    if (items.length) {
+      const next = addExplored(current, batch, items);
+      latest.current.state = next;
+      setState(next);
+      try { browserStorage()?.setItem(explorerStorageKey(workspaceKey), JSON.stringify(next)); } catch { /* It is still on the map for this visit. */ }
+      const nextLinks = addExplorerLinks(liveExplorerLinks(next, linksRef.current), walkLinkPairs(result.links));
+      linksRef.current = nextLinks;
+      setLinks(nextLinks);
+      try { browserStorage()?.setItem(explorerLinksKey(workspaceKey), JSON.stringify(nextLinks)); } catch { /* Links between topics are optional. */ }
+      reveal([id, ...items.filter((child) => child.parent?.kind === "item" && child.parent.id === id).map((child) => child.id)]);
+    }
+    const added = new Set(items.map((child) => child.id));
+    const summary = walkSummary(label, { ...result, articles: result.articles.filter((article) => added.has(`topic:${article.topic.id}`)) });
+    // A big walk reads best grouped, so the first thing it says is where to find that.
+    const hint = items.length >= 20 && !landscape ? " To see it grouped, pick Tiles, Clusters or 3D in the arrangement menu." : "";
+    setMessage({ text: `${aiNote ? `${summary} ${aiNote}` : summary}${hint}`, error: result.end === "failed" });
+    const root = rootOf(latest.current.state, id);
+    if (items.length && root) void saveTree(root, { ai: usedAi, announce: true });
+    return items.map((child) => child.id);
+  }
+
+  /**
+   * Marks the topics that sit near one of the person's notes. Only the topics' names and
+   * Wikipedia's one line about each are sent; the vault is read on the server and never written.
+   * The marks are kept on this device, and the map does not move.
+   */
+  async function markNear(ids: string[], signal: AbortSignal, progress: (text: string) => void) {
+    if (!account?.userId) return;
+    const topics: NearNoteTopic[] = ids.flatMap((itemId) => {
+      const item = latest.current.state.items[itemId];
+      return item?.source.kind === "topic" && !nearRef.current[itemId] ? [{ id: itemId, label: item.label, description: item.detail ?? "" }] : [];
+    });
+    if (!topics.length) return;
+    progress("Checking which articles are near your notes…");
+    const found = await findNearNotes({ userId: account.userId, topics, signal, onAuthExpired: account.onAuthExpired });
+    const fresh = Object.entries(found.marks).filter(([itemId, note]) => latest.current.state.items[itemId] && (!isOpenNote || isOpenNote(note.id)));
+    if (fresh.length) {
+      const next = { ...nearRef.current, ...Object.fromEntries(fresh) };
+      nearRef.current = next;
+      setNear(next);
+      try { browserStorage()?.setItem(nearNotesKey(explorerStorageKey(workspaceKey)), JSON.stringify(next)); } catch { /* The marks still show for this visit. */ }
+    }
+    const note = found.failed ? `Your notes were not compared: ${found.failed}` : nearNotesLine(fresh.length);
+    if (note) setMessage((current) => current && !current.error ? { ...current, text: `${current.text} ${note}` } : current);
+  }
+
+  function rememberSavedWalks(change: (current: SavedWalkIds) => SavedWalkIds) {
+    const next = change(savedWalksRef.current);
+    savedWalksRef.current = next;
+    setSavedWalks(next);
+    try { browserStorage()?.setItem(walksKey(workspaceKey), JSON.stringify(next)); } catch { /* The walk is saved again from scratch next time. */ }
+  }
+
+  /**
+   * Saves a starting topic's tree to the account's walks: over the saved walk this tree belongs
+   * to, or as a new one. Signed out, a walk stays on this device as before.
+   */
+  async function saveTree(rootId: string, options: { ai?: boolean; announce?: boolean } = {}) {
+    if (!account?.userId || savingWalks.current.has(rootId)) return;
+    const current = latest.current.state;
+    const root = current.items[rootId];
+    if (!root || root.source.kind !== "topic") return;
+    const tree = walkTree(current, rootId);
+    const count = Object.keys(tree.items).length;
+    // A starting topic with nothing under it is not a walk yet.
+    if (count < 2) return;
+    const treeLinks = liveExplorerLinks(tree, linksRef.current);
+    const signature = walkTreeSignature(tree, treeLinks);
+    const known = savedWalksRef.current[rootId];
+    const ai = Boolean(options.ai || known?.ai);
+    const input = { title: root.label, summary: { startId: rootId, startLabel: root.label, steps: treeDepth(tree, rootId), articles: count, ai }, exploration: tree, links: treeLinks };
+    savingWalks.current.add(rootId);
+    try {
+      let saved: SavedWalkMeta;
+      try { saved = await saveWalk(account.userId, input, known?.id); }
+      catch (error) {
+        // The saved walk was deleted on another device: this tree becomes a new one.
+        if (!known || !(error instanceof ApiError) || error.statusCode !== 404) throw error;
+        saved = await saveWalk(account.userId, input);
+      }
+      rememberSavedWalks((ids) => ({ ...ids, [rootId]: { id: saved.id, signature, ...(ai ? { ai: true } : {}) } }));
+      saveRefused.current = false;
+      setWalksChanged((count) => count + 1);
+      if (options.announce) setMessage((shown) => shown && !shown.error ? { ...shown, text: `${shown.text} Saved to your walks.` } : shown);
+    } catch (error) {
+      if (error instanceof ApiError && error.statusCode === 401) account.onAuthExpired?.();
+      // Said once, not after every change, until a save works again.
+      if (!saveRefused.current || options.announce) {
+        const reason = errorMessage(error, "The walk could not be saved to your account.");
+        const onDevice = error instanceof ApiError && error.statusCode === 409 ? "" : " It is still on this device.";
+        setMessage((shown) => ({ text: `${shown && !shown.error ? `${shown.text} ` : ""}${reason}${onDevice}`, error: true }));
+      }
+      saveRefused.current = true;
+    } finally { savingWalks.current.delete(rootId); }
+  }
+
+  // A tree that belongs to a saved walk is saved again a moment after it changes, by a walk or by hand.
+  useEffect(() => {
+    if (!account?.userId || !Object.keys(savedWalks).length) return;
+    const timer = window.setTimeout(() => {
+      const current = latest.current.state;
+      const gone: string[] = [];
+      for (const [rootId, saved] of Object.entries(savedWalksRef.current)) {
+        // Removed from this map, or now a branch of another topic: the saved walk stays on the account as it was.
+        if (rootOf(current, rootId) !== rootId) { gone.push(rootId); continue; }
+        const tree = walkTree(current, rootId);
+        if (walkTreeSignature(tree, liveExplorerLinks(tree, linksRef.current)) !== saved.signature) void saveTree(rootId);
+      }
+      if (gone.length) rememberSavedWalks((ids) => Object.fromEntries(Object.entries(ids).filter(([rootId]) => !gone.includes(rootId))));
+    }, 2500);
+    return () => window.clearTimeout(timer);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state, links, savedWalks, account?.userId]);
+
+  /** Puts a saved walk on this map. Topics already here stay where they are; nothing is removed. */
+  function openSavedWalk(walk: SavedWalkMeta) {
+    if (!account?.userId) return;
+    const userId = account.userId;
+    void run(null, `Opening ${walk.title}…`, async (signal) => {
+      const saved = await readSavedWalk(userId, walk.id, signal);
+      signal.throwIfAborted();
+      const { state: next, added } = addSavedWalk(latest.current.state, saved.exploration);
+      const pairs = saved.links.filter(([a, b]) => next.items[a] && next.items[b]);
+      const nextLinks = addExplorerLinks(liveExplorerLinks(next, linksRef.current), pairs);
+      if (added) {
+        latest.current.state = next;
+        setState(next);
+        try { browserStorage()?.setItem(explorerStorageKey(workspaceKey), JSON.stringify(next)); } catch { /* It is still on the map for this visit. */ }
+      }
+      if (nextLinks !== linksRef.current) {
+        linksRef.current = nextLinks;
+        setLinks(nextLinks);
+        try { browserStorage()?.setItem(explorerLinksKey(workspaceKey), JSON.stringify(nextLinks)); } catch { /* Links between topics are optional. */ }
+      }
+      const rootId = next.items[saved.summary.startId] ? saved.summary.startId : Object.values(saved.exploration.items).find((item) => item.parent === null)?.id;
+      if (rootId && next.items[rootId]) {
+        // Further changes to this tree go to the walk it was opened from.
+        if (rootOf(next, rootId) === rootId && !savedWalksRef.current[rootId]) {
+          const tree = walkTree(next, rootId);
+          rememberSavedWalks((ids) => ({ ...ids, [rootId]: { id: saved.id, signature: walkTreeSignature(tree, liveExplorerLinks(tree, nextLinks)), ...(saved.summary.ai ? { ai: true } : {}) } }));
+        }
+        setSelectedId(null); setFocusId(rootId);
+        reveal([rootId, ...childrenIndex(next).childrenOf(rootId)]);
+      }
+      setMessage({ text: added ? `Opened ${saved.title}: ${added} ${added === 1 ? "topic" : "topics"} added to this map. Nothing was added to your vault.`
+        : `Everything in ${saved.title} is already on this map.`, error: false });
+    });
+  }
+
+  function forgetSavedWalk(id: string) {
+    rememberSavedWalks((ids) => Object.fromEntries(Object.entries(ids).filter(([, saved]) => saved.id !== id)));
   }
 
   /** The explore node an article belongs to: the topic it was opened from, or one with its title. */
@@ -391,7 +665,8 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
 
   function startOver() {
     busyRef.current?.controller.abort();
-    setPositions({}); setFocusId(null); setPassageNotes([]); setArticleTitle(null);
+    setPositions({}); setFocusId(null); setPassageNotes([]); setArticleTitle(null); setLinks([]); setNear({});
+    try { browserStorage()?.removeItem(nearNotesKey(explorerStorageKey(workspaceKey))); } catch { /* Nothing was stored. */ }
     setState((current) => ({ ...current, items: {}, batches: {}, expansions: {} }));
     setSelectedId(null); setMessage(null);
     fitted.current = false;
@@ -435,6 +710,8 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
     const canvas = canvasRef.current;
     if (!canvas) return;
     const onWheel = (event: WheelEvent) => {
+      // A landscape scrolls and zooms itself.
+      if (landscape && !empty) return;
       if ((event.target as HTMLElement).closest(".topic-explorer-menu")) return;
       event.preventDefault();
       const rect = canvas.getBoundingClientRect();
@@ -474,6 +751,23 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
     return [{ id: edge.to, ai: item?.via.startsWith("AI"), path: `M${x1} ${y1}C${x1 + bend} ${y1} ${x2 - bend} ${y2} ${x2} ${y2}` }];
   });
 
+  /** The options of a picked topic, beside its card on the map or along the bottom of a landscape. */
+  const nodeMenu = (selected: ExploredItem, box: { x: number; y: number; width: number; height: number }) => <NodeMenu key={selected.id} box={box} canvas={size}
+          label={selected.label} detail={selected.detail} url={selected.source.kind === "topic" ? selected.source.topic.wikipediaUrl : undefined}
+          savedAs={selected.source.kind === "topic" ? savedTopics[selected.source.topic.id] : undefined}
+          branchCount={descendants(state, selected.id).length - 1}
+          wikipedia={state.expansions[expansionKey("wikipedia", selected.id)]}
+          aiAsked={state.expansions[expansionKey("ai", selected.id)]?.nextOffset ?? 0}
+          canAsk={Boolean(account?.canAsk)} busy={busy?.id === selected.id} groupCount={topicGroups.length} nearNote={nearShown[selected.id]}
+          onExpand={(source, focus) => expand(selected.id, source, focus)}
+          onWalk={(settings, options) => walk(selected.id, settings, options)} walked={childrenOf(selected.id).length > 0}
+          onRead={selected.source.kind === "topic" ? () => openArticle((wikipediaTitle(selected.source.kind === "topic" ? selected.source.topic.wikipediaUrl : undefined) ?? selected.label).replace(/_/g, " ")) : undefined}
+          onSave={(withBranches) => save(withBranches ? descendants(state, selected.id) : [selected.id])}
+          onOpen={(id) => { if (renderDocument) { openDocument(id); setSelectedId(null); } else onOpenDocument(id); }}
+          openLabel={renderDocument ? "Open the note beside" : "Open the note in my map"}
+          onRemove={() => remove(selected.id)}
+          onClose={() => setSelectedId(null)} />;
+
   if (repoUrl !== null) return <Suspense fallback={<section className="topic-explorer" aria-busy="true" />}>
     <RepoExplorer initialUrl={repoUrl} account={account} onBack={() => setRepoUrl(null)} onClose={onClose}
       onSaveNote={onCreateDocument ? (note) => Boolean(onCreateDocument(note)) : undefined} />
@@ -485,17 +779,20 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
         <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6" /></svg><span>My map</span>
       </button>
       {empty ? <strong className="topic-explorer-title">Explore</strong> : <TopicSearch compact account={account} onPick={startFrom} onPickTitle={startFromTitle} onPickRepo={setRepoUrl} mapTitles={mapTitles} />}
-      {!empty ? <label className="topic-explorer-arrangement" title={ARRANGEMENTS.find((item) => item.id === arrangement)?.hint}>
+      {!empty ? <label className="topic-explorer-arrangement" title={landscape ? LANDSCAPES.find((item) => item.id === landscape)?.hint : ARRANGEMENTS.find((item) => item.id === arrangement)?.hint}>
         <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" /></svg>
-        <select aria-label="Arrange topics as" value={arrangement} onChange={(event) => chooseArrangement(event.target.value as ExplorerArrangement)}>
-          {ARRANGEMENTS.map((item) => <option key={item.id} value={item.id} title={item.hint}>{item.label}</option>)}
+        <select aria-label="Arrange topics as" value={landscape ?? arrangement} onChange={(event) => chooseView(event.target.value)}>
+          <optgroup label="Map">{ARRANGEMENTS.map((item) => <option key={item.id} value={item.id} title={item.hint}>{item.label}</option>)}</optgroup>
+          <optgroup label="Landscape: grouped by links">{LANDSCAPES.map((item) => <option key={item.id} value={item.id} title={item.hint}>{item.label}</option>)}</optgroup>
         </select>
       </label> : null}
+      {account?.userId ? <WalksMenu account={account} changed={walksChanged} onOpen={openSavedWalk} onDeleted={forgetSavedWalk} /> : null}
       {renderDocument && documents.length ? <DocumentPicker documents={documents} openId={documentId} onOpen={openDocument} /> : null}
       {!empty ? <button type="button" className="topic-explorer-reset" onClick={startOver} title="Clear this exploration. Saved notes stay in your map.">Start over</button> : null}
     </header>
     {busy || message ? <div className="topic-explorer-status" aria-live="polite">
-      {busy ? <div className="map-workspace-notice" role="status"><span className="map-explore-spinner" aria-hidden="true" /><span>{busy.progress || busy.label}</span><button type="button" onClick={() => busy.controller.abort()}>Cancel</button></div> : null}
+      {busy ? <div className="map-workspace-notice" role="status"><span className="map-explore-spinner" aria-hidden="true" /><span>{busy.progress || busy.label}</span>
+        <button type="button" title={busy.stop ? "Stop the walk and keep what it found" : undefined} onClick={() => busy.controller.abort()}>{busy.stop ? "Stop" : "Cancel"}</button></div> : null}
       {message ? <div className={`map-workspace-notice${message.error ? " is-error" : ""}`} role={message.error ? "alert" : "status"}><span>{message.text}</span><button type="button" onClick={() => setMessage(null)}>Dismiss</button></div> : null}
     </div> : null}
     <div className={`topic-explorer-body${articleTitle || documentId ? " has-panes" : ""}`}>
@@ -512,7 +809,8 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
       </div>
     </aside> : null}
     {dropSide ? <div className={`topic-explorer-drop is-${dropSide}`} aria-hidden="true"><span>Place the note {dropSide === "top" || dropSide === "bottom" ? `at the ${dropSide}` : `on the ${dropSide}`}</span></div> : null}
-    <div ref={canvasRef} className="topic-explorer-canvas" onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}>
+    <div ref={canvasRef} className={`topic-explorer-canvas${landscape && !empty ? " is-landscape" : ""}`}
+      {...(landscape && !empty ? {} : { onPointerDown, onPointerMove, onPointerUp, onPointerCancel: onPointerUp })}>
       {empty ? <div className="topic-explorer-start">
         <h2>Explore any topic</h2>
         <p>A scratch map that stays out of your workspace. Click a topic to grow it from Wikipedia or AI, and save only what you want.</p>
@@ -525,7 +823,14 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
           </div>
           {hasRecentRepos ? <button type="button" className="topic-explorer-repo-recent" onClick={() => setRepoUrl("")}>Recent repositories</button> : null}
         </form>
-      </div> : <>
+      </div> : landscape && walkLibrary ? <>
+        <div className="topic-explorer-landscape">
+          <ExploreLibrary root={walkLibrary} layout={landscape} titleOf={topicTitle} previewOf={topicPreview} noun="topic" links={landscapeLines} similarity={landscapeNearness}
+            selectedId={selectedId} onOpenNote={(id) => setSelectedId(selectedId === id ? null : id)} />
+        </div>
+        {/* A topic picked in a landscape gets the same options as on the map, in a bar along the bottom. */}
+        {selected ? nodeMenu(selected, { x: size.width / 2 - 1, y: size.height - 62, width: 2, height: 2 }) : null}
+      </> : <>
         <div className={`topic-explorer-world${dragging ? " is-dragging" : ""}`} data-arrangement={arrangement} style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})` }}>
           <svg className="topic-explorer-edges" aria-hidden="true">
             {edgePaths.map((edge) => <path key={edge.id} d={edge.path} className={edge.ai ? "is-ai" : undefined} />)}
@@ -534,10 +839,12 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
             const item = state.items[id];
             const topicId = item.source.kind === "topic" ? item.source.topic.id : "";
             const saved = Boolean(savedTopics[topicId]);
+            const nearNote = saved ? undefined : nearShown[id];
             const root = item.parent === null;
-            return <button key={id} type="button" className={`topic-explorer-node${selectedId === id ? " is-selected" : ""}${saved ? " is-saved" : ""}${root ? " is-root" : ""}${busy?.id === id ? " is-loading" : ""}${item.via.startsWith("AI") ? " is-ai" : ""}`}
+            return <button key={id} type="button" className={`topic-explorer-node${selectedId === id ? " is-selected" : ""}${saved ? " is-saved" : ""}${nearNote ? " is-near" : ""}${root ? " is-root" : ""}${busy?.id === id ? " is-loading" : ""}${item.via.startsWith("AI") ? " is-ai" : ""}`}
               style={{ transform: `translate(${box.x}px, ${box.y}px)`, width: box.width, height: box.height }}
-              aria-pressed={selectedId === id} aria-label={`${item.label}${saved ? ", in your map" : ""}. Options`} title={item.detail || item.label}
+              aria-pressed={selectedId === id} aria-label={`${item.label}${saved ? ", in your map" : nearNote ? `, near your note ${nearNote.title || "Untitled"}` : ""}. Options`}
+              title={nearNote ? `Near your note “${nearNote.title || "Untitled"}”${item.detail ? `. ${item.detail}` : ""}` : item.detail || item.label}
               onPointerDown={(event) => onNodePointerDown(event, id)} onPointerMove={onNodePointerMove} onPointerUp={onNodePointerUp} onPointerCancel={onNodePointerUp}
               onClick={(event) => {
                 event.stopPropagation();
@@ -546,25 +853,12 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
                 setSelectedId(selectedId === id ? null : id);
               }}>
               <strong>{item.label}</strong>
-              <span>{saved ? "✓ In your map" : root ? item.detail || "Wikipedia" : item.via}</span>
+              <span>{saved ? "✓ In your map" : nearNote ? "≈ Near your notes" : root ? item.detail || "Wikipedia" : item.via}</span>
               {childrenOf(id).length && (selectedId !== id || arrangement === "brain") ? <em aria-hidden="true">{childrenOf(id).length}</em> : null}
             </button>;
           })}
         </div>
-        {selected && selectedBox ? <NodeMenu key={selected.id} box={toScreen(selectedBox)} canvas={size}
-          label={selected.label} detail={selected.detail} url={selected.source.kind === "topic" ? selected.source.topic.wikipediaUrl : undefined}
-          savedAs={selected.source.kind === "topic" ? savedTopics[selected.source.topic.id] : undefined}
-          branchCount={descendants(state, selected.id).length - 1}
-          wikipedia={state.expansions[expansionKey("wikipedia", selected.id)]}
-          aiAsked={state.expansions[expansionKey("ai", selected.id)]?.nextOffset ?? 0}
-          canAsk={Boolean(account?.canAsk)} busy={busy?.id === selected.id}
-          onExpand={(source, focus) => expand(selected.id, source, focus)}
-          onRead={selected.source.kind === "topic" ? () => openArticle((wikipediaTitle(selected.source.kind === "topic" ? selected.source.topic.wikipediaUrl : undefined) ?? selected.label).replace(/_/g, " ")) : undefined}
-          onSave={(withBranches) => save(withBranches ? descendants(state, selected.id) : [selected.id])}
-          onOpen={(id) => { if (renderDocument) { openDocument(id); setSelectedId(null); } else onOpenDocument(id); }}
-          openLabel={renderDocument ? "Open the note beside" : "Open the note in my map"}
-          onRemove={() => remove(selected.id)}
-          onClose={() => setSelectedId(null)} /> : null}
+        {selected && selectedBox ? nodeMenu(selected, toScreen(selectedBox)) : null}
         <div className="topic-explorer-zoom" role="group" aria-label="Zoom">
           <button type="button" onClick={() => zoomBy(1.25)} aria-label="Zoom in" title="Zoom in">+</button>
           <button type="button" onClick={() => zoomBy(0.8)} aria-label="Zoom out" title="Zoom out">−</button>
@@ -580,17 +874,34 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
 }
 
 /** One line beside a clicked node: its name and a row of icons, each with its own tooltip. */
-function NodeMenu({ box, canvas, label, detail, url, savedAs, branchCount, wikipedia, aiAsked, canAsk, busy, openLabel, onExpand, onRead, onSave, onOpen, onRemove, onClose }: {
+function NodeMenu({ box, canvas, label, detail, url, savedAs, branchCount, wikipedia, aiAsked, canAsk, busy, walked, groupCount, nearNote, openLabel, onExpand, onWalk, onRead, onSave, onOpen, onRemove, onClose }: {
   box: { x: number; y: number; width: number; height: number };
   canvas: { width: number; height: number };
   label: string; detail: string; url?: string; savedAs?: string; branchCount: number;
   wikipedia?: { nextOffset: number; hasMore: boolean }; aiAsked: number; canAsk: boolean; busy: boolean; openLabel: string;
-  onExpand(source: ExplorerSource, focus?: string): void; onRead?: () => void; onSave(withBranches: boolean): void; onOpen(id: string): void; onRemove(): void; onClose(): void;
+  /** The topic already has branches, so a walk from it goes further. */
+  walked: boolean;
+  /** How many of the map's topic group names a walk's AI may be told. */
+  groupCount: number;
+  /** The person's note this topic sits near, when a walk found one. */
+  nearNote?: NearNote;
+  onExpand(source: ExplorerSource, focus?: string): void; onWalk(settings: WalkSettings, options: WalkOptions): void; onRead?: () => void; onSave(withBranches: boolean): void; onOpen(id: string): void; onRemove(): void; onClose(): void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   /** The AI subgraph's optional prompt: what the person wants this branch to cover. */
   const [prompting, setPrompting] = useState(false);
   const [focus, setFocus] = useState("");
+  /** The walk form: how many steps and how many articles at most. */
+  const [walking, setWalking] = useState(false);
+  const [walkSize, setWalkSize] = useState<WalkSettings>(() => walkSettings(readJson(WALK_SETTINGS_KEY, isWalkSettings, {})));
+  // AI picks are on for members until they turn them off; the choice is remembered on this device.
+  const [walkAi, setWalkAi] = useState(() => readJson<WalkFormMemory>(WALK_SETTINGS_KEY, isWalkSettings, {}).ai !== false);
+  const [walkFocus, setWalkFocus] = useState("");
+  // The vault steers a walk, read only, until that is turned off; the choice is remembered on this device.
+  const [walkUseMap, setWalkUseMap] = useState(() => readJson<WalkFormMemory>(WALK_SETTINGS_KEY, isWalkSettings, {}).useMap !== false);
+  const walkEstimate = estimateWalk(walkSize);
+  const aiWalk = walkAi && canAsk;
+  const useMap = aiWalk && walkUseMap;
   const [measured, setMeasured] = useState({ width: MENU_WIDTH, height: 44 });
   useLayoutEffect(() => {
     const element = ref.current;
@@ -626,7 +937,10 @@ function NodeMenu({ box, canvas, label, detail, url, savedAs, branchCount, wikip
         <path d="M3 5l4.5 14L12 8l4.5 11L21 5" />, () => onExpand("wikipedia"), { off: busy || wikipediaDone })}
       {icon(!canAsk ? "AI sub-topics need a membership with AI turned on" : aiAsked ? "More sub-topics from AI (uses AI credit)" : "Sub-topics from AI (uses AI credit)",
         <path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3ZM18.5 15.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8.8-2.2Z" />,
-        () => setPrompting(!prompting), { off: busy || !canAsk, className: "is-ai", expanded: canAsk ? prompting : undefined })}
+        () => { setPrompting(!prompting); setWalking(false); }, { off: busy || !canAsk, className: "is-ai", expanded: canAsk ? prompting : undefined })}
+      {icon(walked ? "Walk further from here: follow Wikipedia links for a few steps" : "Walk from here: follow Wikipedia links for a few steps",
+        <path d="M6 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4ZM18 9a2 2 0 1 0 0-4 2 2 0 0 0 0 4ZM8 17h6a3 3 0 0 0 0-6h-4a3 3 0 0 1 0-6h6" />,
+        () => { setWalking(!walking); setPrompting(false); }, { off: busy, expanded: walking })}
       <span className="topic-explorer-menu-gap" aria-hidden="true" />
       {savedAs ? icon(openLabel, <path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" />, () => onOpen(savedAs))
         : icon("Save to my map", <path d="M6 4h12v16l-6-4-6 4V4ZM12 8v5M9.5 10.5h5" />, () => onSave(false))}
@@ -637,6 +951,9 @@ function NodeMenu({ box, canvas, label, detail, url, savedAs, branchCount, wikip
       {icon(branchCount ? `Remove with its ${branches}` : "Remove from this map", <path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12" />, onRemove, { className: "is-quiet" })}
       <button type="button" className="topic-explorer-menu-icon topic-explorer-menu-close" data-tip="Close (Esc)" aria-label="Close" onClick={onClose}>×</button>
     </div>
+    {nearNote && !savedAs ? <button type="button" className="topic-explorer-menu-near" title={openLabel} onClick={() => onOpen(nearNote.id)}>
+      <span aria-hidden="true">≈</span> Near your note <strong>{nearNote.title || "Untitled"}</strong>
+    </button> : null}
     {prompting && canAsk ? <form className="topic-explorer-menu-prompt" onSubmit={(event) => {
       event.preventDefault(); onExpand("ai", focus); setPrompting(false); setFocus("");
       // The prompt goes away, so focus stays in the menu and Escape still closes it.
@@ -649,6 +966,38 @@ function NodeMenu({ box, canvas, label, detail, url, savedAs, branchCount, wikip
           if (event.key === "Escape") { event.stopPropagation(); setPrompting(false); }
         }} />
       <div><small>Uses the path that led here and its branches as context.</small><button type="submit" disabled={busy}>Generate</button></div>
+    </form> : null}
+    {walking ? <form className="topic-explorer-menu-prompt topic-explorer-menu-walk" onSubmit={(event) => {
+      event.preventDefault(); onWalk(walkSize, { ai: aiWalk, focus: aiWalk ? walkFocus : "", useMap }); setWalking(false);
+      window.setTimeout(() => ref.current?.focus({ preventScroll: true }), 0);
+    }} onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); setWalking(false); } }}>
+      <div className="topic-explorer-menu-walk-size">
+        <label>Steps
+          <select autoFocus value={walkSize.steps} onChange={(event) => setWalkSize(walkSettings({ ...walkSize, steps: Number(event.target.value) }))}>
+            {Array.from({ length: WALK_LIMITS.maxSteps - WALK_LIMITS.minSteps + 1 }, (_, index) => WALK_LIMITS.minSteps + index).map((steps) => <option key={steps} value={steps}>{steps}</option>)}
+          </select>
+        </label>
+        <label>Articles, at most
+          <select value={walkSize.maxArticles} onChange={(event) => setWalkSize(walkSettings({ ...walkSize, maxArticles: Number(event.target.value) }))}>
+            {[...new Set([...WALK_ARTICLE_CHOICES, walkSize.maxArticles])].sort((a, b) => a - b).map((count) => <option key={count} value={count}>{count}</option>)}
+          </select>
+        </label>
+      </div>
+      <label className="topic-explorer-menu-walk-check" title={canAsk ? undefined : "AI link picks need a membership with AI turned on. The walk itself is free."}>
+        <input type="checkbox" checked={aiWalk} disabled={!canAsk} onChange={(event) => setWalkAi(event.target.checked)} />
+        <span>Let AI pick the links{canAsk ? "" : " (needs a membership with AI)"}</span>
+      </label>
+      {aiWalk ? <input type="text" className="topic-explorer-menu-walk-focus" value={walkFocus} maxLength={200} aria-label="What the walk should lean toward"
+        placeholder="Optional: lean toward…" onChange={(event) => setWalkFocus(event.target.value)} /> : null}
+      {aiWalk ? <label className="topic-explorer-menu-walk-check"
+        title="Read only. AI is told the names of your map's topic groups, never what your notes say, and none that holds a note hidden from AI. Articles close to a note get a mark. Nothing is written to your vault.">
+        <input type="checkbox" checked={walkUseMap} onChange={(event) => setWalkUseMap(event.target.checked)} />
+        <span>Use my map to steer{groupCount ? ` (${groupCount} topic group ${groupCount === 1 ? "name" : "names"}, no note text)` : " (marks articles near my notes)"}</span>
+      </label> : null}
+      <div><small>Reads about {walkEstimate.reads} {walkEstimate.reads === 1 ? "article" : "articles"} on Wikipedia{aiWalk
+        ? `. AI chooses which of each article's links to follow: ${formatWalkEstimate(estimateWalkPickCost(walkSize, useMap ? groupCount : 0))} of AI credit, as an estimate.`
+        : " and follows the best links of each. Free."} The map changes once, when the walk ends, and nothing is added to your vault.</small>
+        <button type="submit" disabled={busy}>Walk</button></div>
     </form> : null}
   </div>;
 }
@@ -730,6 +1079,64 @@ function DocumentPicker({ documents, openId, onOpen }: { documents: Array<{ id: 
         {shown.map((item) => <button type="button" key={item.id} aria-pressed={item.id === openId} onClick={() => { onOpen(item.id); setOpen(false); setQuery(""); }}>{item.title || "Untitled"}</button>)}
         {!shown.length ? <p>No document matches.</p> : null}
       </div>
+    </div> : null}
+  </div>;
+}
+
+/** The account's saved walks: open one on this map, or delete it. */
+function WalksMenu({ account, changed, onOpen, onDeleted }: { account: PublicMapAccount; changed: number; onOpen(walk: SavedWalkMeta): void; onDeleted(id: string): void }) {
+  const [open, setOpen] = useState(false);
+  const [walks, setWalks] = useState<SavedWalkMeta[] | null>(null);
+  const [limit, setLimit] = useState(50);
+  const [error, setError] = useState("");
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (event: PointerEvent) => { if (!ref.current?.contains(event.target as Node)) setOpen(false); };
+    document.addEventListener("pointerdown", onDown);
+    return () => document.removeEventListener("pointerdown", onDown);
+  }, [open]);
+  useEffect(() => {
+    if (!open) return;
+    const controller = new AbortController();
+    setError("");
+    listSavedWalks(account.userId, controller.signal)
+      .then((found) => { if (!controller.signal.aborted) { setWalks(found.walks); setLimit(found.limit); } })
+      .catch((reason) => {
+        if (controller.signal.aborted) return;
+        if (reason instanceof ApiError && reason.statusCode === 401) account.onAuthExpired?.();
+        setError(errorMessage(reason, "Your walks could not be loaded."));
+      });
+    return () => controller.abort();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, changed, account.userId]);
+  async function remove(walk: SavedWalkMeta) {
+    if (!await askConfirm({ title: `Delete the walk “${walk.title}”?`, message: "It is removed from your walks on every device. Topics on this map and the notes in your vault stay as they are.", confirmLabel: "Delete walk", danger: true })) return;
+    try {
+      await deleteSavedWalk(account.userId, walk.id);
+      setWalks((current) => current?.filter((item) => item.id !== walk.id) ?? null);
+      onDeleted(walk.id);
+    } catch (reason) { setError(errorMessage(reason, "That walk could not be deleted.")); }
+  }
+  return <div className="topic-explorer-documents topic-explorer-walks" ref={ref} onKeyDown={(event) => { if (event.key === "Escape" && open) { event.stopPropagation(); setOpen(false); } }}>
+    <button type="button" aria-expanded={open} aria-haspopup="dialog" title="Walks you made, saved on your account" onClick={() => setOpen(!open)}>
+      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4ZM18 9a2 2 0 1 0 0-4 2 2 0 0 0 0 4ZM8 17h6a3 3 0 0 0 0-6h-4a3 3 0 0 1 0-6h6" /></svg><span>Walks</span>
+    </button>
+    {open ? <div className="topic-explorer-documents-list" role="dialog" aria-label="Your walks">
+      {error ? <p role="alert">{error}</p> : null}
+      {walks === null && !error ? <p>Loading your walks…</p> : null}
+      {walks && !walks.length ? <p>Walks you make are saved here, on your account, so they open on every device. They are never part of your vault.</p> : null}
+      {walks?.length ? <ul className="topic-explorer-walks-list">
+        {walks.map((walk) => <li key={walk.id}>
+          <button type="button" title="Put this walk on the map. Topics already here stay where they are." onClick={() => { onOpen(walk); setOpen(false); }}>
+            <strong>{walk.title}</strong><small>{savedWalkLine(walk)}</small>
+          </button>
+          <button type="button" className="topic-explorer-walks-delete" aria-label={`Delete the walk ${walk.title}`} title="Delete this walk" onClick={() => void remove(walk)}>
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12" /></svg>
+          </button>
+        </li>)}
+      </ul> : null}
+      {walks && walks.length >= limit ? <p>You have {walks.length} saved walks, the most an account keeps. Delete one to save another.</p> : null}
     </div> : null}
   </div>;
 }

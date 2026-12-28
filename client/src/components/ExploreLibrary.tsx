@@ -15,10 +15,18 @@ const ExploreSpace = lazy(() => import("./ExploreSpace"));
  * the sections inside as you zoom. Both share one path, shown as breadcrumbs, so switching layout
  * keeps your place.
  */
-export default function ExploreLibrary({ root, layout, conversations, links, selectedId, similarity, leading, sourceMenu, onOpenNote }: {
+export default function ExploreLibrary({ root, layout, conversations, titleOf: customTitle, previewOf: customPreview, noun = "note", emptyText, links, selectedId, similarity, leading, sourceMenu, onOpenNote }: {
   root: LibrarySection;
   layout: Exclude<ExploreLayout, "canvas">;
-  conversations: Record<string, Conversation>;
+  /** The vault's notes, for their titles and previews. Left out when `titleOf` names the things instead. */
+  conversations?: Record<string, Conversation>;
+  /** Names and one-line previews for things that are not notes, such as the topics of a Wikipedia walk. */
+  titleOf?: (id: string) => string;
+  previewOf?: (id: string) => string;
+  /** What one thing is called in counts: "note" in the vault, "topic" in a walk. */
+  noun?: string;
+  /** What an empty library says. */
+  emptyText?: string;
   links: Array<{ sourceId: string; targetId: string }>;
   selectedId?: string | null;
   /** How alike two notes are, for placing places by meaning in 3D. */
@@ -36,7 +44,11 @@ export default function ExploreLibrary({ root, layout, conversations, links, sel
   const [flyRequest, setFlyRequest] = useState(0);
   const goTo = useCallback((ids: string[]) => { setPathIds(ids); setFlyRequest((count) => count + 1); }, []);
   const follow = useCallback((ids: string[]) => setPathIds((current) => sameIds(current, ids) ? current : ids), []);
-  const titleOf = useCallback((id: string) => conversations[id]?.title?.trim() || "Untitled", [conversations]);
+  const noteTitle = useCallback((id: string) => conversations?.[id]?.title?.trim() || "Untitled", [conversations]);
+  const notePreview = useCallback((id: string) => conversations?.[id] ? getDocumentPreview(conversations[id], 110) : "", [conversations]);
+  const titleOf = customTitle ?? noteTitle;
+  const previewOf = customPreview ?? notePreview;
+  const noteCount = useCallback((count: number) => `${count} ${noun}${count === 1 ? "" : "s"}`, [noun]);
 
   return <div className={`explore-library is-${layout}`} data-graph-ui="true">
     <nav className="explore-library-crumbs" aria-label="Where you are in Explore">
@@ -46,9 +58,9 @@ export default function ExploreLibrary({ root, layout, conversations, links, sel
         ? <span key={section.id}><button type="button" onClick={() => goTo(pathIds.slice(0, at))}>{section.label}</button><span aria-hidden="true">›</span></span>
         : <span key={section.id} className="is-here" aria-current="location">{section.label} <small>{noteCount(section.allIds.length)}</small></span>; })}
     </nav>
-    {!root.allIds.length ? <p className="explore-library-empty">Notes you write show up here, sorted into sections you can walk through.</p>
+    {!root.allIds.length ? <p className="explore-library-empty">{emptyText ?? "Notes you write show up here, sorted into sections you can walk through."}</p>
       : layout === "tiles" ? <ExploreTiles section={here} siblings={path.length > 1 ? path[path.length - 2].sections : []}
-        titleOf={titleOf} conversations={conversations} selectedId={selectedId}
+        titleOf={titleOf} previewOf={previewOf} noteCount={noteCount} selectedId={selectedId}
         onEnter={(id) => goTo([...pathIds.slice(0, path.length - 1), id])}
         onSibling={(id) => goTo([...pathIds.slice(0, path.length - 2), id])}
         onOpenNote={onOpenNote} />
@@ -56,21 +68,20 @@ export default function ExploreLibrary({ root, layout, conversations, links, sel
         <ExploreSpace root={root} target={here} flyRequest={flyRequest} links={links} titleOf={titleOf} selectedId={selectedId} similarity={similarity}
           onFollow={follow} onOpenNote={onOpenNote} />
       </Suspense>
-      : <ExploreClusters root={root} target={here} flyRequest={flyRequest} links={links} titleOf={titleOf} selectedId={selectedId}
+      : <ExploreClusters root={root} target={here} flyRequest={flyRequest} links={links} titleOf={titleOf} noteCount={noteCount} noun={noun} selectedId={selectedId}
         onFollow={follow}
         onOpenNote={onOpenNote} />}
   </div>;
 }
 
-const noteCount = (count: number) => `${count} note${count === 1 ? "" : "s"}`;
 const sameIds = (a: string[], b: string[]) => a.length === b.length && a.every((id, at) => id === b[at]);
 
 /* ---------- Tiles ---------- */
 
 const PEEK_WIDTH = 86, PEEK_HEIGHT = 74;
 
-function ExploreTiles({ section, siblings, titleOf, conversations, selectedId, onEnter, onSibling, onOpenNote }: {
-  section: LibrarySection; siblings: LibrarySection[]; titleOf: (id: string) => string; conversations: Record<string, Conversation>;
+function ExploreTiles({ section, siblings, titleOf, previewOf, noteCount, selectedId, onEnter, onSibling, onOpenNote }: {
+  section: LibrarySection; siblings: LibrarySection[]; titleOf: (id: string) => string; previewOf: (id: string) => string; noteCount: (count: number) => string;
   selectedId?: string | null; onEnter: (id: string) => void; onSibling: (id: string) => void; onOpenNote: (id: string) => void;
 }) {
   const [ref, size] = useSize<HTMLDivElement>();
@@ -84,7 +95,7 @@ function ExploreTiles({ section, siblings, titleOf, conversations, selectedId, o
         {section.noteIds.map((id) => <button type="button" role="listitem" key={id} className="explore-shelf-note" style={{ "--section": section.color } as CSSProperties}
           aria-current={selectedId === id ? "true" : undefined} onClick={() => onOpenNote(id)}>
           <strong>{titleOf(id)}</strong>
-          {conversations[id] ? <span>{getDocumentPreview(conversations[id], 110)}</span> : null}
+          {previewOf(id) ? <span>{previewOf(id)}</span> : null}
         </button>)}
       </div>
       {others.length ? <div className="explore-shelf-next"><span>Next shelves over</span>
@@ -128,9 +139,9 @@ const fitLabel = (label: string, r: number, fontSize: number) => {
   return label.length > maxChars ? `${label.slice(0, maxChars - 1)}…` : label;
 };
 
-function ExploreClusters({ root, target, flyRequest, links, titleOf, selectedId, onFollow, onOpenNote }: {
+function ExploreClusters({ root, target, flyRequest, links, titleOf, noteCount, noun, selectedId, onFollow, onOpenNote }: {
   root: LibrarySection; target: LibrarySection; flyRequest: number; links: Array<{ sourceId: string; targetId: string }>;
-  titleOf: (id: string) => string; selectedId?: string | null; onFollow: (ids: string[]) => void; onOpenNote: (id: string) => void;
+  titleOf: (id: string) => string; noteCount: (count: number) => string; noun: string; selectedId?: string | null; onFollow: (ids: string[]) => void; onOpenNote: (id: string) => void;
 }) {
   const [ref, size, element] = useSize<HTMLDivElement>();
   const circles = useMemo(() => packLibrary(root), [root]);
@@ -248,7 +259,7 @@ function ExploreClusters({ root, target, flyRequest, links, titleOf, selectedId,
   const sections = visible.filter((circle) => circle.kind === "section");
   const notes = visible.filter((circle) => circle.kind === "note");
   return <div className="explore-clusters" ref={ref} {...handlers}>
-    <svg width={size.width} height={size.height} role="group" aria-label="Clusters of notes"
+    <svg width={size.width} height={size.height} role="group" aria-label={`Clusters of ${noun}s`}
       onClick={(event) => { if (event.target === event.currentTarget && !dragged.current) zoomOut(); }}>
       <g className="explore-cluster-lines" aria-hidden="true">
         {lines.map((line) => {

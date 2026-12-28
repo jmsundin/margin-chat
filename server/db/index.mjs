@@ -69,6 +69,7 @@ import * as ratchet from "./ratchetRepository.mjs";
 import * as interfaceSettings from "./interfaceSettingsRepository.mjs";
 import * as documentHistory from "./documentHistoryRepository.mjs";
 import * as publishedDocuments from "./publishedDocumentRepository.mjs";
+import * as exploreWalks from "./exploreWalkRepository.mjs";
 import * as passages from "./passageRepository.mjs";
 import * as rateLimitHits from "./rateLimitRepository.mjs";
 import { recordDesktopDownload } from "./downloadRepository.mjs";
@@ -542,6 +543,13 @@ export function createAppDatabase(env, { schemaMode: requestedMode } = {}) {
     readPublishedDocument: (args) => withClient((client) => publishedDocuments.readPublishedDocument(client, args)),
     publishDocument: (args) => withClient((client) => publishedDocuments.publishDocument(client, args)),
     unpublishDocument: (args) => withClient((client) => publishedDocuments.unpublishDocument(client, args)),
+    listExploreWalks: (args) => withClient((client) => exploreWalks.listExploreWalks(client, args)),
+    countExploreWalks: (args) => withClient((client) => exploreWalks.countExploreWalks(client, args)),
+    readExploreWalk: (args) => withClient((client) => exploreWalks.readExploreWalk(client, args)),
+    createExploreWalk: (args) => withClient((client) => exploreWalks.createExploreWalk(client, args)),
+    updateExploreWalk: (args) => withClient((client) => exploreWalks.updateExploreWalk(client, args)),
+    deleteExploreWalk: (args) => withClient((client) => exploreWalks.deleteExploreWalk(client, args)),
+    exportExploreWalks: (args) => withClient((client) => exploreWalks.exportExploreWalks(client, args)),
     listLibraryFields: (args) => withClient((client) => library.listLibraryFields(client, args)),
     readLibraryField: (args) => withClient((client) => library.readLibraryField(client, args)),
     createLibraryField: (args) => withClient((client) => library.createLibraryField(client, args)),
