@@ -73,7 +73,7 @@ import { SpaceMenuContext, SpaceStartPanel, SpaceSwitcher, SpaceTiles, type Spac
 import DocumentTabs from "./components/DocumentTabs";
 import { DocumentRelatedReading } from "./components/RelatedReading";
 import { DocumentCompass, DocumentKeepReading, DocumentMapButton, DocumentNavigationSwitcher, DocumentTopicOutline, type NeighborRelation } from "./components/DocumentNavigator";
-import { PAGE_SHEET, SHEET_NARROW_MAP, fitDocumentSheet, getDefaultDocumentSheet, getDocumentSheetStops, getDocumentSheetEdge, getDocumentSheetMapBox, loadLastDocumentSheet, saveLastDocumentSheet, settleDocumentSheet, type DocumentSheet, type DocumentSheetEdge } from "./lib/documentSheet";
+import { PAGE_SHEET, SHEET_NARROW_MAP, fitDocumentSheet, getDefaultDocumentSheet, getDocumentSheetStops, getDocumentSheetEdge, getDocumentSheetMapBox, isDocumentSheetMinimized, loadLastDocumentSheet, toggleMinimizedDocumentSheet, saveLastDocumentSheet, settleDocumentSheet, type DocumentSheet, type DocumentSheetEdge } from "./lib/documentSheet";
 import { getDocumentNeighbors, loadDocumentNavigationStyle, saveDocumentNavigationStyle, type DocumentNavigationStyle } from "./lib/documentNeighbors";
 import { loadDocumentHeaderOpen, saveDocumentHeaderOpen } from "./lib/documentHeader";
 import { useFloatingHeaderClearance } from "./lib/floatingHeader";
@@ -7028,6 +7028,21 @@ function WorkspaceAppContent({
     setSheet(next);
   }
 
+  /** The phone sheet's minimize button: the document drops to its peek, or comes back up from it. The peek isn't remembered. */
+  function handleMinimizeSheet() {
+    if (sheetEdge !== "top" || shownSheet.mode !== "docked") return;
+    const width = sheetArea?.width ?? window.innerWidth;
+    const height = sheetArea?.height ?? window.innerHeight;
+    const next = toggleMinimizedDocumentSheet(shownSheet, loadLastDocumentSheet(), width, height);
+    if (isDocumentSheetMinimized(next, "top", height)) { sheetRestRef.current = next; setSheet(next); return; }
+    restSheet(next);
+  }
+
+  /** The phone sheet's maximize button: the document takes the whole screen; the header's map button brings the split back at the same height. */
+  function handleMaximizeSheet() {
+    restSheet(PAGE_SHEET);
+  }
+
   function handleExpandSheet() {
     const width = sheetArea?.width ?? window.innerWidth;
     const height = sheetArea?.height ?? window.innerHeight;
@@ -9328,14 +9343,29 @@ function WorkspaceAppContent({
               </WorkspaceView>
               {/* The sheet's edge: always there on a computer, so the page itself can be dragged aside to show the map. */}
               {mainViewMode === "chat" && sheetArea && !showSpaceStart && shownSheet.mode !== "map" && (sheetEdge === "left" ? !isMobileViewport || sheetDocked : sheetDocked)
-                ? <div className={`document-sheet-handle is-${sheetEdge}${sheetDragging ? " is-dragging" : ""}${sheetDocked ? "" : " is-page"}`} role="separator"
+                ? <div className={`document-sheet-handle is-${sheetEdge}${sheetDragging ? " is-dragging" : ""}${sheetDocked ? "" : " is-page"}${isDocumentSheetMinimized(shownSheet, sheetEdge, sheetArea.height) ? " is-minimized" : ""}`} role="separator"
                   aria-orientation={sheetEdge === "top" ? "horizontal" : "vertical"} aria-label="Drag to show more or less of the map"
                   title={sheetDocked ? (sheetEdge === "left" ? "Drag to resize the map and document (double-click to split evenly)" : "Drag to show more or less of the map") : "Drag to show the map"}
                   style={sheetEdge === "top"
                     ? { top: sheetArea.top + (sheetDocked ? shownSheet.size : 0), left: sheetArea.left, width: sheetArea.width }
                     : { left: sheetArea.left + (sheetDocked ? shownSheet.size : 0), top: sheetArea.top, height: sheetArea.height }}
                   onPointerDown={handleDragSheet}
-                  onDoubleClick={sheetDocked && sheetEdge === "left" ? () => restSheet(getDefaultDocumentSheet(sheetEdge, sheetArea.width, sheetArea.height)) : undefined} /> : null}
+                  onDoubleClick={sheetDocked && sheetEdge === "left" ? () => restSheet(getDefaultDocumentSheet(sheetEdge, sheetArea.width, sheetArea.height)) : undefined}>
+                  {/* On a phone the bar carries minimize (left) and maximize (right), as the margin note sheet does. */}
+                  {sheetEdge === "top" ? (() => {
+                    const minimized = isDocumentSheetMinimized(shownSheet, "top", sheetArea.height);
+                    return <>
+                      <button type="button" className="document-sheet-size is-min-button" onPointerDown={(event) => event.stopPropagation()}
+                        aria-label={minimized ? "Restore the document" : "Minimize the document"} title={minimized ? "Restore" : "Minimize"} onClick={handleMinimizeSheet}>
+                        <svg viewBox="0 0 16 16" aria-hidden="true">{minimized ? <path d="M4 10l4-4 4 4" /> : <path d="M4 8h8" />}</svg>
+                      </button>
+                      <button type="button" className="document-sheet-size is-max-button" onPointerDown={(event) => event.stopPropagation()}
+                        aria-label="Maximize the document" title="Maximize" onClick={handleMaximizeSheet}>
+                        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 6V3h3M13 6V3h-3M3 10v3h3M13 10v3h-3" /></svg>
+                      </button>
+                    </>;
+                  })() : null}
+                </div> : null}
               {/* Closing the document beside the map leaves the map alone; the map's bar then has a button to bring it back.
                   It sits at the pane's own top left corner, by the divider, clear of the document's header buttons (which have their own ×). */}
               {mainViewMode === "chat" && sheetArea && sheetDocked && sheetEdge === "left" && !isMobileViewport
@@ -9541,7 +9571,7 @@ function WorkspaceAppContent({
                     onBringChats={() => setHistoryImportOpen(true)}
                     onNewDocument={() => handleCreateMainConversation()} /> : null}
                   <div className={`document-workspace-with-search${showMapModal ? ` is-sheet-${shownSheet.mode} is-sheet-edge-${sheetEdge}` : ""}${sheetDragging ? " is-sheet-dragging" : ""}`} ref={documentAreaRef}
-                    style={sheetDocked ? (sheetEdge === "top" ? { paddingTop: shownSheet.size + 20 } : { paddingLeft: shownSheet.size })
+                    style={sheetDocked ? (sheetEdge === "top" ? { paddingTop: shownSheet.size + 36 } : { paddingLeft: shownSheet.size })
                       : undefined}>
                   
                   {searchPanel ? <SearchResultsPanel initialQuery={searchPanel.query} initialScope={searchPanel.scope} provider={vaultSearchProvider}

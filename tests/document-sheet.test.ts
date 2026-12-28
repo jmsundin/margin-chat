@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { fitDocumentSheet, getDefaultDocumentSheet, getDocumentSheetEdge, loadLastDocumentSheet, getDocumentSheetMapBox, getDocumentSheetStops, settleDocumentSheet } from "../client/src/lib/documentSheet";
+import { fitDocumentSheet, getDefaultDocumentSheet, getDocumentSheetEdge, loadLastDocumentSheet, getDocumentSheetMapBox, getDocumentSheetStops, settleDocumentSheet, isDocumentSheetMinimized, toggleMinimizedDocumentSheet } from "../client/src/lib/documentSheet";
 
 describe("the document as a sheet on the map", () => {
   test("an upright phone slides the sheet up from the bottom; anything else drags its left edge", () => {
@@ -64,5 +64,24 @@ describe("the document as a sheet on the map", () => {
     expect(getDocumentSheetMapBox({ mode: "docked", size: 300 }, "left", 1000, 700)).toEqual({ left: 0, top: 0, width: 300, height: 700 });
     expect(getDocumentSheetMapBox({ mode: "docked", size: 322 }, "top", 390, 700)).toEqual({ left: 0, top: 0, width: 390, height: 322 });
     expect(getDocumentSheetMapBox({ mode: "map", size: 0 }, "left", 1000, 700)).toEqual({ left: 0, top: 0, width: 1000, height: 700 });
+  });
+});
+
+describe("phone sheet minimize button", () => {
+  const W = 390, H = 700;
+  test("drops a docked sheet to its peek", () => {
+    const next = toggleMinimizedDocumentSheet({ mode: "docked", size: 300 }, null, W, H);
+    expect(next).toEqual({ mode: "docked", size: H - 84 });
+    expect(isDocumentSheetMinimized(next, "top", H)).toBe(true);
+  });
+  test("comes back up to the last height", () => {
+    expect(toggleMinimizedDocumentSheet({ mode: "docked", size: H - 84 }, { mode: "docked", size: 250 }, W, H)).toEqual({ mode: "docked", size: 250 });
+  });
+  test("comes up to the even split when last left at the peek", () => {
+    expect(toggleMinimizedDocumentSheet({ mode: "docked", size: H - 84 }, { mode: "docked", size: H - 84 }, W, H)).toEqual(getDefaultDocumentSheet("top", W, H));
+    expect(toggleMinimizedDocumentSheet({ mode: "docked", size: H - 84 }, null, W, H)).toEqual(getDefaultDocumentSheet("top", W, H));
+  });
+  test("is never minimized beside a mouse divider", () => {
+    expect(isDocumentSheetMinimized({ mode: "docked", size: 900 }, "left", H)).toBe(false);
   });
 });
