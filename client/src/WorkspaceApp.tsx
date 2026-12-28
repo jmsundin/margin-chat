@@ -6994,7 +6994,8 @@ function WorkspaceAppContent({
     // The bar is taken hold of anywhere along its height, and moves with the finger from there.
     const grab = edge === "top" ? event.clientY - handle.getBoundingClientRect().top : 0;
     const at = (pointer: { clientX: number; clientY: number }) => Math.max(0, Math.min(limit, edge === "top" ? pointer.clientY - area.top - grab : pointer.clientX - area.left));
-    let size = shownSheet.mode === "docked" ? shownSheet.size : edge === "top" && shownSheet.mode === "map" ? limit : 0;
+    const putAway = shownSheet.mode === "map";
+    let size = shownSheet.mode === "docked" ? shownSheet.size : edge === "top" && putAway ? limit : 0;
     let moved = false;
     // iOS: the drag is this bar's alone, so the page behind never scrolls or stretches with it.
     const holdPage = (touch: TouchEvent) => { if (touch.cancelable) touch.preventDefault(); };
@@ -7006,15 +7007,17 @@ function WorkspaceAppContent({
       size = next;
       setSheet({ mode: "docked", size });
     };
-    const end = () => {
+    const end = (endEvent: PointerEvent) => {
       handle.removeEventListener("pointermove", move);
       handle.removeEventListener("pointerup", end);
       handle.removeEventListener("pointercancel", end);
       handle.removeEventListener("touchmove", holdPage);
-      if (!moved) return;
-      // The click the browser sends after a drag is not a tap on the bar.
+      // A plain tap on the bar of a sheet that is put away brings the document back.
+      if (!moved && !(edge === "top" && putAway && endEvent.type === "pointerup")) return;
+      // The click the browser sends after this is not a second tap on the bar.
       sheetDraggedRef.current = true;
       window.setTimeout(() => { sheetDraggedRef.current = false; }, 400);
+      if (!moved) { handleExpandSheet(); return; }
       setSheetDragging(false);
       restSheet(settleDocumentSheet(edge, size, area.width, area.height));
     };
@@ -9379,6 +9382,7 @@ function WorkspaceAppContent({
                   maximizeLabel="Maximize the document" maximizeTitle="Maximize" onMaximize={() => restSheet(PAGE_SHEET)}
                   handleLabel={shownSheet.mode === "map" ? "Show the document (or drag up)" : "Drag to show more or less of the map"}
                   onPointerDown={handleDragSheet}
+                  // From the keyboard; a finger's tap is taken where the press ends (handleDragSheet).
                   onTap={() => {
                     if (sheetDraggedRef.current) { sheetDraggedRef.current = false; return; }
                     if (shownSheet.mode === "map") handleExpandSheet();
