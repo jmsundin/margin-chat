@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { fitCircle, useCirclesCamera, useSize } from "./exploreCamera";
 import { getDocumentPreview } from "../lib/documentSources";
-import { groupLinks, layRooms, libraryPath, packLibrary, type ExploreLayout, type LibrarySection, type PackedCircle } from "../lib/exploreLibrary";
+import { groupLinks, layRooms, libraryPath, packLibrary, pathToNote, type ExploreLayout, type LibrarySection, type PackedCircle } from "../lib/exploreLibrary";
 import type { Conversation } from "../types";
 import type { DocumentSimilarity } from "../lib/similarityBlocks";
 import "./ExploreLibrary.css";
@@ -15,7 +15,7 @@ const ExploreSpace = lazy(() => import("./ExploreSpace"));
  * the sections inside as you zoom. Both share one path, shown as breadcrumbs, so switching layout
  * keeps your place.
  */
-export default function ExploreLibrary({ root, layout, conversations, titleOf: customTitle, previewOf: customPreview, noun = "note", emptyText, links, selectedId, similarity, leading, sourceMenu, onOpenNote }: {
+export default function ExploreLibrary({ root, layout, conversations, titleOf: customTitle, previewOf: customPreview, noun = "note", emptyText, links, selectedId, showNote, similarity, leading, sourceMenu, onOpenNote }: {
   root: LibrarySection;
   layout: Exclude<ExploreLayout, "canvas">;
   /** The vault's notes, for their titles and previews. Left out when `titleOf` names the things instead. */
@@ -29,6 +29,8 @@ export default function ExploreLibrary({ root, layout, conversations, titleOf: c
   emptyText?: string;
   links: Array<{ sourceId: string; targetId: string }>;
   selectedId?: string | null;
+  /** A note or topic picked somewhere else, such as in the sidebar: its section opens. A new `request` asks again. */
+  showNote?: { id: string; request: number } | null;
   /** How alike two notes are, for placing places by meaning in 3D. */
   similarity?: DocumentSimilarity;
   /** Controls before the breadcrumbs, such as the Layout menu. */
@@ -44,6 +46,13 @@ export default function ExploreLibrary({ root, layout, conversations, titleOf: c
   const [flyRequest, setFlyRequest] = useState(0);
   const goTo = useCallback((ids: string[]) => { setPathIds(ids); setFlyRequest((count) => count + 1); }, []);
   const follow = useCallback((ids: string[]) => setPathIds((current) => sameIds(current, ids) ? current : ids), []);
+  // Only a pick moves the view here; the library regrouping under it does not.
+  const rootRef = useRef(root);
+  rootRef.current = root;
+  useEffect(() => {
+    if (showNote && rootRef.current.allIds.includes(showNote.id)) goTo(pathToNote(rootRef.current, showNote.id));
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showNote?.request]);
   const noteTitle = useCallback((id: string) => conversations?.[id]?.title?.trim() || "Untitled", [conversations]);
   const notePreview = useCallback((id: string) => conversations?.[id] ? getDocumentPreview(conversations[id], 110) : "", [conversations]);
   const titleOf = customTitle ?? noteTitle;

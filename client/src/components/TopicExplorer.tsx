@@ -1,5 +1,7 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactElement, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import type { GraphDockControls } from "./ConversationGraphView";
+import ExploreSidebar from "./ExploreSidebar";
 import WikipediaPane from "./WikipediaPane";
 import { isPassageNote, type PassageNote } from "../lib/wikipediaReader";
 import type { PublicTopic } from "../lib/publicKnowledge";
@@ -79,7 +81,7 @@ const isPositions = (value: unknown): value is Positions => value !== null && ty
  * node, and grow a subgraph from Wikipedia or AI. Nothing reaches the
  * person's own map until they save a node.
  */
-export default function TopicExplorer({ workspaceKey, account, savedTopics, mapTitles, documents, renderDocument, onCreateDocument, onKeep, onOpenDocument, onClose, startTitle, topicGroups = NO_TOPIC_GROUPS, isOpenNote }: {
+export default function TopicExplorer({ workspaceKey, account, savedTopics, mapTitles, documents, renderDocument, onCreateDocument, onKeep, onOpenDocument, onClose, startTitle, topicGroups = NO_TOPIC_GROUPS, isOpenNote, sidebar, showRequest }: {
   workspaceKey: string;
   account?: PublicMapAccount;
   /** Wikidata ids already in the vault, to the document each became. */
@@ -102,6 +104,10 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
   topicGroups?: readonly string[];
   /** Whether a note still exists and may be shown as near a topic (not hidden from AI). */
   isOpenNote?: (id: string) => boolean;
+  /** The sidebar's Explore tab: where the list of this map's topics is drawn, and what follows a pick there (a phone closes the sidebar). */
+  sidebar?: { container: HTMLElement | null; onPicked?: () => void };
+  /** A topic or a saved walk picked in that tab while Explore was closed. A new `request` asks again. */
+  showRequest?: { topicId?: string; walk?: SavedWalkMeta; request: number } | null;
 }) {
   /** A GitHub repository being explored instead of topics. */
   const [repoUrl, setRepoUrl] = useState<string | null>(null);
@@ -568,6 +574,51 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
     rememberSavedWalks((ids) => Object.fromEntries(Object.entries(ids).filter(([, saved]) => saved.id !== id)));
   }
 
+  /* ---------- The sidebar's Explore tab: this map's topics as a list ---------- */
+
+  /** The topic last picked in the sidebar, so a landscape can open the group it is in. */
+  const [shownTopic, setShownTopic] = useState<{ id: string; request: number } | null>(null);
+  /** A topic picked inside a saved walk that is still being put on the map. */
+  const pendingTopic = useRef<string | null>(null);
+  /** A topic picked in the sidebar: chosen, with its options, and brought into view only if it was out of sight. */
+  function showTopic(id: string) {
+    pendingTopic.current = null;
+    sidebar?.onPicked?.();
+    if (!latest.current.state.items[id]) return;
+    setRepoUrl(null); setSelectedId(id);
+    if (arrangement === "brain") setFocusId(id);
+    setShownTopic({ id, request: ++counter.current });
+    reveal([id]);
+  }
+  /** A saved walk picked in the sidebar: put on this map, then the topic picked inside it is shown. */
+  function showWalk(walk: SavedWalkMeta, topicId?: string) {
+    setRepoUrl(null);
+    pendingTopic.current = topicId ?? null;
+    sidebar?.onPicked?.();
+    openSavedWalk(walk);
+  }
+  useEffect(() => {
+    const id = pendingTopic.current;
+    if (!id || busy) return;
+    pendingTopic.current = null;
+    if (state.items[id]) showTopic(id);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state, busy]);
+  useEffect(() => {
+    if (!showRequest) return;
+    if (showRequest.walk) showWalk(showRequest.walk, showRequest.topicId);
+    else if (showRequest.topicId) showTopic(showRequest.topicId);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showRequest?.request]);
+  const sidebarActions = useRef({ showTopic, showWalk, onAuthExpired: account?.onAuthExpired });
+  sidebarActions.current = { showTopic, showWalk, onAuthExpired: account?.onAuthExpired };
+  const sidebarContainer = sidebar?.container ?? null;
+  // Drawn again only when the map or the choice changes, not on every pan of the map.
+  const sidebarList = useMemo(() => sidebarContainer ? createPortal(<ExploreSidebar state={state} selectedId={selectedId} savedRoots={savedWalks}
+    userId={account?.userId} walksChanged={walksChanged} onAuthExpired={() => sidebarActions.current.onAuthExpired?.()}
+    onPickTopic={(id) => sidebarActions.current.showTopic(id)} onOpenWalk={(walk, topicId) => sidebarActions.current.showWalk(walk, topicId)} />, sidebarContainer) : null,
+  [sidebarContainer, state, selectedId, savedWalks, account?.userId, walksChanged]);
+
   /** The explore node an article belongs to: the topic it was opened from, or one with its title. */
   function articleNode(article: string): string | null {
     const wanted = article.replace(/_/g, " ").toLowerCase();
@@ -723,6 +774,8 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
   });
 
   function onKeyDown(event: KeyboardEvent) {
+    // Keys pressed in the sidebar's list reach here through React, though the list is not inside this view.
+    if (!event.currentTarget.contains(event.target as Node)) return;
     if (event.key !== "Escape" || event.defaultPrevented) return;
     event.stopPropagation();
     if (selectedId) setSelectedId(null);
@@ -768,10 +821,10 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
           onRemove={() => remove(selected.id)}
           onClose={() => setSelectedId(null)} />;
 
-  if (repoUrl !== null) return <Suspense fallback={<section className="topic-explorer" aria-busy="true" />}>
+  if (repoUrl !== null) return <>{sidebarList}<Suspense fallback={<section className="topic-explorer" aria-busy="true" />}>
     <RepoExplorer initialUrl={repoUrl} account={account} onBack={() => setRepoUrl(null)} onClose={onClose}
       onSaveNote={onCreateDocument ? (note) => Boolean(onCreateDocument(note)) : undefined} />
-  </Suspense>;
+  </Suspense></>;
 
   return <section className="topic-explorer" aria-label="Explore any topic" onKeyDown={onKeyDown}>
     <header className="topic-explorer-bar">
@@ -826,7 +879,7 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
       </div> : landscape && walkLibrary ? <>
         <div className="topic-explorer-landscape">
           <ExploreLibrary root={walkLibrary} layout={landscape} titleOf={topicTitle} previewOf={topicPreview} noun="topic" links={landscapeLines} similarity={landscapeNearness}
-            selectedId={selectedId} onOpenNote={(id) => setSelectedId(selectedId === id ? null : id)} />
+            selectedId={selectedId} showNote={shownTopic && shownTopic.id === selectedId ? shownTopic : null} onOpenNote={(id) => setSelectedId(selectedId === id ? null : id)} />
         </div>
         {/* A topic picked in a landscape gets the same options as on the map, in a bar along the bottom. */}
         {selected ? nodeMenu(selected, { x: size.width / 2 - 1, y: size.height - 62, width: 2, height: 2 }) : null}
@@ -870,6 +923,7 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
     </div>
     </div>
     </div>
+    {sidebarList}
   </section>;
 }
 
