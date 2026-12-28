@@ -12,8 +12,11 @@ import "./MapPaths.css";
 export interface MapPathActions {
   /** A new path through these documents, in order; returns its id, or an error. */
   onCreatePath(title: string, docIds: string[]): { id: string } | { error: string };
-  /** A new roadmap with several stages (a public roadmap added to the vault), carrying over progress by document id. */
-  onCreateCourse?(title: string, stages: { title: string; docIds: string[]; optional: string[] }[], statuses?: Record<string, RoadmapStatus>): { id: string } | { error: string };
+  /**
+   * A new roadmap with several stages (a public roadmap added to the vault). A lesson with `docId` points at
+   * that note; any other is kept in the roadmap's own page, under a heading with its notes.
+   */
+  onCreateCourse?(title: string, stages: { title: string; lessons: { docId?: string; title: string; notes?: string; optional?: boolean; status?: RoadmapStatus }[] }[]): { id: string } | { error: string };
   /** A new path note that AI drafts from a goal or a link; returns its id, or an error. */
   onDraftPath(goal: string): { id: string } | { error: string };
   /** Ask AI to change a path as the user describes (add, remove, reorder, rename steps); returns why it couldn't start, or null. */
@@ -23,8 +26,15 @@ export interface MapPathActions {
   /** Explain a step with AI, or Dive deeper (the step becomes a path of its own); returns why it couldn't start, or null. */
   /** `context` says where an explained lesson sits in its roadmap. AI writes only when asked here: opening a lesson never starts it. */
   onStepAI(pathId: string, docId: string, action: "explain" | "deeper", context?: string): string | null;
-  /** A stage opens as a document: its index of lessons, under the roadmap. */
+  /** `docId` is the step as the path names it; a step kept in the roadmap's page becomes a document first. */
+  /** A stage opens its heading in the roadmap's own page. */
   onOpenStage?(pathId: string, stageId: string): void;
+  /** Make a step kept in the roadmap's page a document of its own; returns its id, or an error. */
+  onMakeDocument?(pathId: string, stepId: string): { id: string } | { error: string };
+  /** What folding would do: how many of the roadmap's lesson documents were never written in, of how many, and why the rest stay. */
+  onPlanFold?(pathId: string): RoadmapFoldCount;
+  /** Fold the lessons that were never written in back into headings in the roadmap's page; returns why it couldn't, or null. */
+  onFold?(pathId: string): string | null;
   /** Keep or discard the path AI drafted; returns why it couldn't, or null. Drafts are kept on their own, so this is for older callers. */
   onDraftDecision(pathId: string, messageId: string, proposalId: string, action: "approve" | "dismiss"): string | null;
   onStopDraft(pathId: string): void;
@@ -35,13 +45,34 @@ export interface MapPathActions {
   onLoadDocuments?(ids: string[]): void;
 }
 
+export interface RoadmapFoldCount {
+  /** Lesson documents that were never written in, and how many of the roadmap's steps are documents. */
+  fold: number; of: number;
+  /** Untouched stage index documents that would go too. */
+  stages: number;
+  /** Documents that stay: ones with something of the user's in them, and ones something else points at. */
+  written: number; linked: number;
+}
+
+/** What the fold confirmation says, from the count. */
+export function foldSummary(count: RoadmapFoldCount): string {
+  if (!count.fold && !count.stages) {
+    return count.of ? "Every lesson that is a document here has something of yours in it, or is linked from somewhere else, so nothing would be folded." : "This roadmap has no lesson documents to fold.";
+  }
+  const stays = [count.written ? `${count.written} you wrote in` : "", count.linked ? `${count.linked} that something else links to or that you had before` : ""].filter(Boolean).join(" and ");
+  return `${count.fold} of ${count.of} lesson${count.of === 1 ? "" : "s"} ${count.fold === 1 ? "was" : "were"} never written in. ${count.fold === 1 ? "It becomes a heading" : "They become headings"} in this roadmap's page, with ${count.fold === 1 ? "its" : "their"} text under ${count.fold === 1 ? "it" : "them"}, and ${count.fold === 1 ? "its document is" : "their documents are"} removed.${count.stages ? ` ${count.stages} untouched stage index${count.stages === 1 ? "" : "es"} ${count.stages === 1 ? "goes" : "go"} too.` : ""}${stays ? ` Staying as documents: ${stays}.` : ""} Progress and prerequisites stay.`;
+}
+
 const PathIcon = () => <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="18.5" r="2.4" /><circle cx="19" cy="5.5" r="2.4" /><path d="M7.2 17.2C14 15 9 9.5 16.8 6.8" /></svg>;
 
 /**
  * The roadmap's name in Learn's header, as a menu: switch to another roadmap, see them all, change this
  * one with AI, or start one. It names the roadmap on screen, so it never reads as a switch left on.
  */
-export function MapPathsMenu({ paths, activeId, nameShownElsewhere = false, actionsOnly = false, onPick, onNew, onDraft, onRevise, onShowAll, publicTopics = false }: {
+export function MapPathsMenu({ paths, activeId, nameShownElsewhere = false, actionsOnly = false, onPick, onNew, onDraft, onRevise, onShowAll, publicTopics = false, onPlanFold, onFold }: {
+  /** Fold lessons back in: offered when the roadmap on screen still has lessons that are documents. */
+  onPlanFold?(): RoadmapFoldCount;
+  onFold?(): string | null;
   /** No list of roadmaps to switch between (the roadmap follows the note you're on): just change it or start one. */
   actionsOnly?: boolean;
   /** Public roadmaps: lessons are public topics, and drafts come from a goal (no links). */
@@ -59,12 +90,13 @@ export function MapPathsMenu({ paths, activeId, nameShownElsewhere = false, acti
   onShowAll?(): void;
 }) {
   const [drafting, setDrafting] = useState<false | "new" | "change">(false);
+  const [folding, setFolding] = useState<RoadmapFoldCount | null>(null);
   const [goal, setGoal] = useState("");
   const [error, setError] = useState<string | null>(null);
   const active = paths.find((path) => path.id === activeId);
-  const close = (element: HTMLElement) => { element.closest("details")?.removeAttribute("open"); setDrafting(false); setError(null); };
+  const close = (element: HTMLElement) => { element.closest("details")?.removeAttribute("open"); setDrafting(false); setFolding(null); setError(null); };
   const link = roadmapDraftLink(goal);
-  return <DismissibleDetails className={`map-paths-menu${active && !actionsOnly ? " is-title" : ""}`} onToggle={(event) => { if (!event.currentTarget.open) { setDrafting(false); setError(null); } }}>
+  return <DismissibleDetails className={`map-paths-menu${active && !actionsOnly ? " is-title" : ""}`} onToggle={(event) => { if (!event.currentTarget.open) { setDrafting(false); setFolding(null); setError(null); } }}>
     {actionsOnly ? <summary className="map-paths-ai" aria-label="Change this roadmap or start a new one" title="Change this roadmap with AI, or start a new one">
       <span aria-hidden="true">✦</span>
     </summary> : <summary aria-label={active ? `Roadmap: ${active.name}. Switch or change roadmaps` : "Roadmaps"} title={active ? "Switch to another roadmap, or change this one" : "Roadmaps"}>
@@ -72,7 +104,19 @@ export function MapPathsMenu({ paths, activeId, nameShownElsewhere = false, acti
       <svg className="map-paths-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
     </summary>}
     <div role="menu">
-      {drafting === "change" && active && onRevise ? <form className="map-paths-draft" onSubmit={(event) => {
+      {folding && onFold ? <form className="map-paths-draft" onSubmit={(event) => {
+        event.preventDefault();
+        const reason = onFold();
+        if (reason) { setError(reason); return; }
+        close(event.currentTarget);
+      }}>
+        <label>Fold lessons back in</label>
+        <small>{foldSummary(folding)}</small>
+        {folding.fold || folding.stages ? <small>Nothing you wrote is touched, and Undo brings every document back.</small> : null}
+        {error ? <p role="alert">{error}</p> : null}
+        <div>{folding.fold || folding.stages ? <button type="submit">Fold {folding.fold} lesson{folding.fold === 1 ? "" : "s"}</button> : null}
+          <button type="button" onClick={() => { setFolding(null); setError(null); }}>Back</button></div>
+      </form> : drafting === "change" && active && onRevise ? <form className="map-paths-draft" onSubmit={(event) => {
         event.preventDefault();
         const reason = onRevise(goal);
         if (reason) { setError(reason); return; }
@@ -103,6 +147,8 @@ export function MapPathsMenu({ paths, activeId, nameShownElsewhere = false, acti
         {onShowAll && !actionsOnly ? <button type="button" role="menuitem" onClick={(event) => { close(event.currentTarget); onShowAll(); }}>All roadmaps</button> : null}
         <button type="button" role="menuitem" onClick={(event) => { close(event.currentTarget); onNew(); }}>{publicTopics ? "+ New roadmap: tap topics in order" : "+ New roadmap: click notes in order"}</button>
         {active && onRevise ? <button type="button" role="menuitem" onClick={() => { setGoal(""); setDrafting("change"); }}>✦ Change this roadmap with AI…</button> : null}
+        {active && onPlanFold && onFold ? <button type="button" role="menuitem" title="Lessons you never wrote in become headings in this roadmap's page, and their documents are removed"
+          onClick={() => { setError(null); setFolding(onPlanFold()); }}>Fold lessons back in…</button> : null}
         <button type="button" role="menuitem" onClick={() => { setGoal(""); setDrafting("new"); }}>✦ Draft a roadmap with AI…</button>
       </>}
     </div>
@@ -301,7 +347,9 @@ export function MapPathStepStrip({ path, step, conversations, actions, docked = 
   const run = (reason: string | null) => onMessage(reason);
   const stepActions = <div className="map-path-actions">
     {docked || inline ? null : <button type="button" onClick={() => onOpenStep(step.docId)}>Open</button>}
-    <button type="button" disabled={writing} onClick={() => run(actions.onStepAI(path.id, step.docId, "explain", lessonContext(path, step)))}>{writing ? "AI is writing…" : "✦ Explain"}</button>
+    {step.inPage && actions.onMakeDocument ? <button type="button" title="Give this step a document of its own: its notes move there, and its heading in the roadmap's page keeps a link"
+      onClick={() => { const made = actions.onMakeDocument!(path.id, step.docId); run("error" in made ? made.error : null); }}>Make this a document</button> : null}
+    <button type="button" disabled={writing} title={step.inPage ? "AI writes the lesson in a document of its own, made for this step" : undefined} onClick={() => run(actions.onStepAI(path.id, step.docId, "explain", lessonContext(path, step)))}>{writing ? "AI is writing…" : "✦ Explain"}</button>
     {stepIsPath ? <button type="button" onClick={() => onGoIn(step.docId)}>Go into its roadmap ›</button>
       : <button type="button" onClick={() => { const reason = actions.onStepAI(path.id, step.docId, "deeper"); run(reason ?? "AI is breaking this step into a path of its own. When it's done, Go into its path."); }}>↘ Dive deeper</button>}
   </div>;

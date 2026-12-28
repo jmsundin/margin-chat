@@ -29,7 +29,7 @@ export const PROPOSE_DOCUMENT_DEFINITION = {
 
 export const PROPOSE_ROADMAP_DEFINITION = {
   name: "propose_roadmap",
-  description: "Draft a learning roadmap for the user to approve: ordered stages of steps, with the steps each one needs first. Cover the whole subject, not only what the vault holds: a step points at one of the user's own documents that teaches it, or, for every topic the vault has no document for, carries notes for a new document created under the roadmap. Cite only documents your tools returned. The roadmap is added to the roadmap document when your run ends, and the user can undo it.",
+  description: "Draft a learning roadmap for the user to approve: ordered stages of steps, with the steps each one needs first. Cover the whole subject, not only what the vault holds: a step points at one of the user's own documents that teaches it, or, for every topic the vault has no document for, carries notes that are kept under the step's own heading in the roadmap's page (no document is made for it). Cite only documents your tools returned. The roadmap is added to the roadmap document when your run ends, and the user can undo it.",
   parameters: { type: "object", properties: {
     roadmap_id: documentRef("The roadmap document the stages are added to"),
     goal: { type: "string", description: "What the roadmap is for, in a few words, such as \"Understand the biology of aging\"." },
@@ -38,9 +38,9 @@ export const PROPOSE_ROADMAP_DEFINITION = {
       steps: { type: "array", description: "The stage's steps, in a sensible order.", items: { type: "object", properties: {
         key: { type: "string", description: "A short ID for this step, unique in the roadmap, used in needs." },
         document_id: { type: "string", description: "The document that teaches this step: an ID from search_vault, read_document or list_related. An empty string when the vault has no document for it and notes is given." },
-        title: { type: "string", description: "A short name for the step, or an empty string to use the document's title. Required for a step with notes: it names the new document." },
+        title: { type: "string", description: "A short name for the step, or an empty string to use the document's title. Required for a step with notes: it is the step's heading in the roadmap's page." },
         // Strict tool schemas need every property in required, so "none" is null.
-        notes: { type: ["string", "null"], description: "null for a step with a document_id. For a step the vault has no document for: the new document's starting text in Markdown: the key ideas to cover as a short list, then the best sources you found as Markdown links. Keep it short; the full lesson is written when the user opens it." },
+        notes: { type: ["string", "null"], description: "null for a step with a document_id. For a step the vault has no document for: the notes kept under the step's heading in the roadmap's page, in Markdown: the key ideas to cover as a short list, then the best sources you found as Markdown links. Keep it short, with no headings; the full lesson is written when the user asks for it." },
         why: { type: "string", description: "One short line on what the step covers or why it is here." },
         needs: { type: "array", items: { type: "string" }, description: "Keys of steps that must come first. Only real prerequisites; never a loop." },
       }, required: ["key", "document_id", "title", "notes", "why", "needs"], additionalProperties: false } },
@@ -58,9 +58,9 @@ export const REVISE_ROADMAP_DEFINITION = {
       steps: { type: "array", description: "The stage's steps, in order.", items: { type: "object", properties: {
         step_id: { type: "string", description: "For a step already on the roadmap, its step_id from `roadmap`. For a new step, a new short ID that starts with \"new-\", used in needs." },
         document_id: { type: "string", description: "Empty for a step already on the roadmap. For a new step, a document that teaches it (an ID your tools returned), or an empty string when notes is given." },
-        title: { type: "string", description: "For a step already on the roadmap: an empty string to keep its name, or a new name when the user asked for one. Required for a new step with notes: it names the new document." },
+        title: { type: "string", description: "For a step already on the roadmap: an empty string to keep its name, or a new name when the user asked for one. Required for a new step with notes: it is the step's heading in the roadmap's page." },
         // Strict tool schemas need every property in required, so "none" is null.
-        notes: { type: ["string", "null"], description: "null for a step already on the roadmap or one with a document_id. For a new step the vault has no document for: the new document's starting text in Markdown (key ideas as a short list, then the best sources as Markdown links)." },
+        notes: { type: ["string", "null"], description: "null for a step already on the roadmap or one with a document_id. For a new step the vault has no document for: the notes kept under the step's heading in the roadmap's page, in Markdown (key ideas as a short list, then the best sources as Markdown links; no headings)." },
         why: { type: "string", description: "One short line on what the step covers, or an empty string." },
         needs: { type: "array", items: { type: "string" }, description: "step_ids of the steps that must come first: all of them, so copy a kept step's current needs unless the change is about them. Never a loop." },
       }, required: ["step_id", "document_id", "title", "notes", "why", "needs"], additionalProperties: false } },
@@ -196,11 +196,11 @@ export function createProposalTools({ chatRequest, snapshots, reachable = () => 
         const cited = String(step?.document_id ?? "").trim();
         const stepTitle = line(step?.title, 200);
         // A step cites the user's own material only where the run could read it. Any other step with a
-        // title becomes a new document under the roadmap on approval, carrying its notes: a roadmap built
+        // title is written into the roadmap's own page on approval, as a heading carrying its notes: a roadmap built
         // from a page or from the model's own knowledge shouldn't be thrown out over one bad citation.
         const documentId = cited && allowed(cited) && cited !== roadmapId ? cited : "";
         const notes = documentId ? null : (typeof step?.notes === "string" ? step.notes.trim() : "").slice(0, ROADMAP_NOTES_CHARACTERS);
-        if (!documentId && !stepTitle) return { ok: false, error: `Step "${key}" has no document you can reach and no title. Give it a title (and notes) to make a new document, or cite a document ID your tools returned.` };
+        if (!documentId && !stepTitle) return { ok: false, error: `Step "${key}" has no document you can reach and no title. Give it a title (and notes) to keep it as a step in the roadmap's page, or cite a document ID your tools returned.` };
         if (!documentId && cited) replaced += 1;
         const why = line(step?.why, 300);
         const needs = [...new Set((Array.isArray(step?.needs) ? step.needs : []).map((value) => String(value).trim()).filter(Boolean))];
@@ -225,7 +225,7 @@ export function createProposalTools({ chatRequest, snapshots, reachable = () => 
       return { ok: false, error: `These steps' needs loop back on each other: ${stuck.join(", ")}. A roadmap can't loop; remove one of the needs.` };
     }
     const added = add({ kind: "roadmap", roadmapId, roadmapTitle: line(titleOf(roadmapId), 300), goal, stages, summary: line(args.summary, 200) }, size);
-    return added.ok && replaced ? { ...added, note: `${added.note} ${replaced} step${replaced === 1 ? "" : "s"} cited documents you can't reach, so each will be made as a new document instead. Don't call propose_roadmap again for that.` } : added;
+    return added.ok && replaced ? { ...added, note: `${added.note} ${replaced} step${replaced === 1 ? "" : "s"} cited documents you can't reach, so each will be kept as a step with notes in the roadmap's page instead. Don't call propose_roadmap again for that.` } : added;
   }
 
   /**
@@ -264,7 +264,7 @@ export function createProposalTools({ chatRequest, snapshots, reachable = () => 
         const cited = String(step?.document_id ?? "").trim();
         const documentId = cited && allowed(cited) && cited !== currentId ? cited : "";
         const notes = documentId ? null : (typeof step?.notes === "string" ? step.notes.trim() : "").slice(0, ROADMAP_NOTES_CHARACTERS);
-        if (!documentId && !stepTitle) return { ok: false, error: `New step "${key}" has no document you can reach and no title. Give it a title (and notes) to make a new document, or cite a document ID your tools returned.` };
+        if (!documentId && !stepTitle) return { ok: false, error: `New step "${key}" has no document you can reach and no title. Give it a title (and notes) to keep it as a step in the roadmap's page, or cite a document ID your tools returned.` };
         size += stepTitle.length + why.length + (notes?.length ?? 0) + 80;
         steps.push({ key, ...(notes !== null ? { notes } : { documentId }), ...(stepTitle ? { title: stepTitle } : {}), ...(why ? { why } : {}), needs });
       }

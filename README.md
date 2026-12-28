@@ -47,7 +47,7 @@ Press <kbd>Cmd</kbd>/<kbd>Ctrl</kbd> + <kbd>K</kbd> to search by words and by me
 
 ### Learn anything with a roadmap
 
-Type what you want to learn and AI drafts a roadmap: stages, lessons in order, and what each one unlocks. Open a lesson and it is a document of your own; choose **✦ Explain** and AI writes the lesson into it for you to annotate, question and keep. Or paste a link to a course outline and the roadmap follows it.
+Type what you want to learn and AI drafts a roadmap: stages, lessons in order, and what each one unlocks. The whole roadmap is one document: each lesson is a heading in its page with its notes under it. Choose **✦ Explain** and the lesson gets a document of its own that AI writes into, for you to annotate, question and keep. Or paste a link to a course outline and the roadmap follows it.
 
 ![Typing a goal, drafting a roadmap with AI, and opening the first lesson in Learn](docs/media/readme/roadmap-learn.gif)
 

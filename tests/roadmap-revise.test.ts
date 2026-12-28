@@ -4,7 +4,8 @@ import { createProposalTools, describeProposalStep } from "../server/chat/agent/
 import { buildAgentInstruction } from "../server/chat/systemPrompt.mjs";
 import { createEmptyState, createStandaloneNoteConversation } from "../client/src/initialState";
 import { buildDocumentAIMessage } from "../client/src/lib/documentAI";
-import { applyRoadmapDraft, buildRoadmapGraph, getRoadmap, isRoadmapReviseRequest, roadmapDraftIds, roadmapOutline, roadmapRevisePrompt } from "../client/src/lib/roadmap";
+import { applyRoadmapDraft, buildRoadmapGraph, getRoadmap, isRoadmapReviseRequest, roadmapDraftIds, roadmapNodeTitle, roadmapOutline, roadmapRevisePrompt } from "../client/src/lib/roadmap";
+import { pageStepNotes } from "../client/src/lib/roadmapPage";
 import type { AgentRoadmapProposal, AppState, Message } from "../client/src/types";
 
 const at = "2026-11-17T03:00:00.000Z";
@@ -110,22 +111,29 @@ describe("applying a roadmap change", () => {
     const ids = roadmapDraftIds(change, (prefix) => `${prefix}-new`);
     const result = applyRoadmapDraft(vault(), change, ids, { updatedAt: at })! as ReturnType<typeof applyRoadmapDraft> & { removed: number };
     expect(result.added).toBe(2);
-    expect(result.created).toBe(1);
+    // The new lesson is written into the roadmap's own page, so no document is made for it.
+    expect(result.created).toBe(0);
+    expect(result.written).toBe(1);
     expect(result.removed).toBe(1);
+    expect(Object.keys(result.state.conversations).sort()).toEqual(Object.keys(vault().conversations).sort());
     const roadmap = getRoadmap(result.state.conversations.roadmap);
     // Stages follow the change's order and keep their IDs when the names match.
-    expect(roadmap.stages).toEqual([{ id: "stage-b", title: "Aging" }, { id: "stage-a", title: "foundations" }]);
+    // Only the stage that got a lesson in the page has a heading there.
+    expect(roadmap.stages.map(({ id, title }) => ({ id, title }))).toEqual([{ id: "stage-b", title: "Aging" }, { id: "stage-a", title: "foundations" }]);
+    expect(roadmap.stages.map((stage) => Boolean(stage.blockId))).toEqual([false, true]);
     const cells = roadmap.nodes.find((node) => node.id === "node-cells")!;
     expect(cells).toMatchObject({ stage: "stage-a", status: "done", proof: "Read it twice" });
     expect(roadmap.nodes.some((node) => node.id === "node-dna")).toBe(false);
     // The removed step's document stays in the vault.
     expect(result.state.conversations.dna).toBeDefined();
     expect(roadmap.nodes.find((node) => node.id === "node-hall")!.title).toBe("The hallmarks");
-    const graph = buildRoadmapGraph(roadmap, result.state.conversations);
+    const graph = buildRoadmapGraph(roadmap, result.state.conversations, "roadmap");
     expect(graph.needs.get("node-hall")).toEqual(["node-cells"]);
     expect(graph.needs.get(ids.nodes["new-1"])).toEqual(["node-hall"]);
     const clock = roadmap.nodes.find((node) => node.id === ids.nodes["new-2"])!;
-    expect(result.state.conversations[clock.target.docId].title).toBe("Epigenetic clocks");
+    expect(clock.target.docId).toBe("roadmap");
+    expect(roadmapNodeTitle(clock, result.state.conversations)).toBe("Epigenetic clocks");
+    expect(pageStepNotes(result.state.conversations.roadmap, roadmap, clock.id)).toBe("- Horvath clock");
     expect(graph.needs.get(clock.id)).toEqual(["node-cells"]);
   });
 

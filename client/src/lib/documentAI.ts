@@ -104,7 +104,7 @@ export function pageBesideReference(beside: PageBeside) {
 }
 
 /** Tells the AI how to read a roadmap document's `roadmap` in the JSON. */
-export const ROADMAP_OUTLINE_LINE = "This document is a learning roadmap. `roadmap` in the JSON lists its stages in order and each step's step_id, title, document, progress (status) and the step_ids it needs first.";
+export const ROADMAP_OUTLINE_LINE = "This document is a learning roadmap. `roadmap` in the JSON lists its stages in order and each step's step_id, title, document (empty for a step kept in this document's own text, as a heading with its notes under it), progress (status) and the step_ids it needs first.";
 
 export function buildDocumentAIMessage(conversation: Conversation, prompt: Message, selection?: string, options: { replaceSelection?: boolean; instruction?: string | null; thinkOnRequest?: boolean; beside?: PageBeside | null;
   /** The document's roadmap, when it is one, so AI can read and change its steps. */

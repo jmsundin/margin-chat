@@ -3,7 +3,8 @@ import type { PdfOutlineEntry } from "../client/src/lib/pdfOutline";
 import { pdfContentsDraftGoal, pdfOutlineRoadmapProposal, pdfPageFromLinkTarget, pdfPageLink, pdfRoadmapTitle, PDF_ROADMAP_MAX_STEPS } from "../client/src/lib/pdfRoadmap";
 import { createDocumentLinkResolver } from "../client/src/lib/documentRelations";
 import { resolveWikiLinkDocument } from "../client/src/lib/wikiLinkSuggestions";
-import { applyRoadmapDraft, buildRoadmapGraph, getRoadmap, roadmapDraftIds } from "../client/src/lib/roadmap";
+import { applyRoadmapDraft, buildRoadmapGraph, getRoadmap, roadmapDraftIds, roadmapNodeTitle } from "../client/src/lib/roadmap";
+import { pageStepNotes } from "../client/src/lib/roadmapPage";
 import { createEmptyState, createStandaloneNoteConversation } from "../client/src/initialState";
 import type { AppState, Conversation } from "../client/src/types";
 
@@ -88,18 +89,24 @@ describe("links to a PDF page", () => {
 });
 
 describe("applying the roadmap", () => {
-  test("each step becomes a document under the roadmap, in order", () => {
+  test("each step becomes a heading in the roadmap's own page, in order, and no document is made", () => {
     const at = "2026-11-21T00:00:00.000Z";
     const roadmap = { ...createStandaloneNoteConversation({ id: "roadmap", noteId: "n3", createdAt: at }), title: "Biology roadmap" };
     const state: AppState = { ...createEmptyState(), conversations: { roadmap } };
     const proposal = pdfOutlineRoadmapProposal([entry("Ch 1", 1, [entry("1.1", 1), entry("1.2", 5)]), entry("Ch 2", 9)], options)!;
     let n = 0;
     const result = applyRoadmapDraft(state, proposal, roadmapDraftIds(proposal, (prefix) => `${prefix}-${n += 1}`), { updatedAt: at })!;
-    expect(result.created).toBe(3);
-    const graph = buildRoadmapGraph(getRoadmap(result.state.conversations.roadmap), result.state.conversations);
+    expect(result.created).toBe(0);
+    expect(result.written).toBe(3);
+    expect(Object.keys(result.state.conversations)).toEqual(["roadmap"]);
+    const page = result.state.conversations.roadmap;
+    const graph = buildRoadmapGraph(getRoadmap(page), result.state.conversations, "roadmap");
     expect(graph.stages.map((stage) => stage.title)).toEqual(["Ch 1", "Ch 2"]);
-    const titles = getRoadmap(result.state.conversations.roadmap).nodes.map((node) => result.state.conversations[node.target.docId].title);
-    expect(titles).toEqual(["1.1", "1.2", "Ch 2"]);
+    // Every step points at a heading of the roadmap's page, and its Read line sits under it.
+    const steps = getRoadmap(page).nodes;
+    expect(steps.every((node) => node.target.docId === "roadmap" && node.target.blockId)).toBe(true);
+    expect(steps.map((node) => roadmapNodeTitle(node, result.state.conversations))).toEqual(["1.1", "1.2", "Ch 2"]);
+    expect(pageStepNotes(page, getRoadmap(page), steps[1].id)).toContain("Biology.pdf#page=");
   });
 });
 

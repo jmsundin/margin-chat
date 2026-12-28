@@ -438,10 +438,16 @@ export interface DocumentRelation {
 }
 
 export type RoadmapStatus = "not-started" | "learning" | "done" | "skipped";
-export interface RoadmapStage { id: string; title: string }
+export interface RoadmapStage {
+  id: string;
+  title: string;
+  /** The stage's heading in the roadmap's own page, once it has one. */
+  blockId?: string;
+}
 export interface RoadmapNode {
   id: string;
-  /** The vault content this node points at; its text is never copied here. */
+  /** The vault content this node points at; its text is never copied here. When `docId` is the
+   * roadmap's own document, the step lives in the roadmap's page: `blockId` is its heading there. */
   target: { docId: string; blockId?: string };
   /** Overrides the target's title on the roadmap. */
   title?: string;

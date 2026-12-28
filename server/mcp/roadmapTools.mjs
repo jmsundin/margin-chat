@@ -4,10 +4,12 @@ import {
   ROADMAP_STATUSES,
   ROADMAP_VERSION,
   createMarkdownWorkspace,
+  demoteRoadmapNoteHeadings,
   discoverMarkdownWorkspace,
   normalizeRoadmap,
   parseMarkdownWorkspace,
   renderFrontmatterEntry,
+  roadmapPageHeading,
   setFrontmatterEntries,
 } from "@margin-chat/workspace-contracts";
 import { agentActor } from "./writeTools.mjs";
@@ -15,10 +17,12 @@ import { agentActor } from "./writeTools.mjs";
 /**
  * Roadmaps from connected apps. An app (Claude in Chrome, Gemini, Muse) reads a course or
  * certification page and sends the outline it found: stages, and steps in each stage.
- * The roadmap is an ordinary app document marked as a roadmap, and each step gets its own
- * document under it holding the app's notes and a link back to the lesson, the same shape
- * Draft with AI makes. Files are rendered by the app's own Markdown codec, so the app opens
- * them exactly like its own. Agents only add: steps and stages are never removed or changed.
+ * The roadmap is one ordinary app document marked as a roadmap. Each stage is a heading in
+ * its page and each step a heading under it, with the app's notes and a link back to the
+ * lesson on the lines below: the same shape Draft with AI makes, and no document per step.
+ * (A roadmap whose page can't be written to this way still gets a document per step.)
+ * Files are rendered by the app's own Markdown codec, so the app opens them exactly like
+ * its own. Agents only add: steps and stages are never removed or changed.
  */
 
 const MAX_STAGES = 50;
@@ -52,7 +56,7 @@ export const ROADMAP_TOOL_DEFINITIONS = [
     description: [
       "Create a study roadmap in the user's Margin Chat vault from a course, certification path, syllabus or any page you have read.",
       "Send the outline you found: stages (modules, sections) in order, and the steps (lessons, topics) in each, in order.",
-      "Each step becomes its own document under the roadmap with your notes and a link back to the lesson; the user tracks progress in Margin Chat's Learn view.",
+      "The roadmap is one document: each stage is a heading in its page and each step a heading under it, with your notes and a link back to the lesson below; the user tracks progress in Margin Chat's Learn view.",
       "Write titles and notes in the page's language. Give source_url so the same page isn't made into a roadmap twice: if it already was, you get that roadmap's document_id to read with read_roadmap and extend with add_to_roadmap.",
     ].join(" "),
     inputSchema: {
@@ -81,7 +85,7 @@ export const ROADMAP_TOOL_DEFINITIONS = [
   {
     name: "read_roadmap",
     title: "Read roadmap",
-    description: "Read a roadmap in the user's Margin Chat vault: its stages and steps in order, each step's step_id, document_id, progress (not-started, learning, done, skipped) and prerequisites. Also tells you whether a page already has a roadmap: give the page's link instead of an id.",
+    description: "Read a roadmap in the user's Margin Chat vault: its stages and steps in order, each step's step_id, progress (not-started, learning, done, skipped) and prerequisites. A step kept in the roadmap's own page has in_page true and its notes; a step that is a document of its own has a document_id to read with read_document. Also tells you whether a page already has a roadmap: give the page's link instead of an id.",
     inputSchema: {
       type: "object",
       properties: {
@@ -187,10 +191,70 @@ function readStages(input, { existingStages = null } = {}) {
   return { ok: true, stages };
 }
 
-function stepBody(step) {
+function stepBody(step, { titleFallback = true } = {}) {
   const parts = [step.notes || ""];
   if (step.sourceUrl) parts.push(`Source: ${markdownLink(step.title, step.sourceUrl)}`);
-  return parts.filter(Boolean).join("\n\n") || step.title;
+  return parts.filter(Boolean).join("\n\n") || (titleFallback ? step.title : "");
+}
+
+/** A block that is one heading line: its depth and words. */
+function headingOf(content) {
+  const lines = String(content ?? "").trim().split(/\r?\n/u);
+  if (lines.length !== 1) return null;
+  const match = /^ {0,3}(#{1,6})[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$/u.exec(lines[0]);
+  return match ? { depth: match[1].length, text: match[2].replace(/[*_`]+/gu, "").replace(/\s+/gu, " ").trim() } : null;
+}
+
+const sameTitle = (a, b) => String(a).replace(/\s+/gu, " ").trim().toLowerCase() === String(b).replace(/\s+/gu, " ").trim().toLowerCase();
+
+/**
+ * Where each stage's and each page step's heading sits in the roadmap's page, by index. A saved block id
+ * wins; a stage heading that lost its id is found again by its words. `owners` says what a heading block starts.
+ */
+function pageHeadings(blocks, roadmap, roadmapId) {
+  const indexOf = new Map(blocks.map((block, index) => [block.id, index]));
+  const stages = new Map();
+  const steps = new Map();
+  const owners = new Map();
+  for (const stage of roadmap.stages) {
+    if (stage.blockId && indexOf.has(stage.blockId) && !owners.has(stage.blockId)) { stages.set(stage.id, indexOf.get(stage.blockId)); owners.set(stage.blockId, "stage"); }
+  }
+  for (const node of roadmap.nodes) {
+    if (node.target.docId !== roadmapId || !node.target.blockId || !indexOf.has(node.target.blockId) || owners.has(node.target.blockId)) continue;
+    steps.set(node.id, indexOf.get(node.target.blockId));
+    owners.set(node.target.blockId, "step");
+  }
+  for (const stage of roadmap.stages) {
+    if (stages.has(stage.id) || !stage.blockId) continue;
+    const at = blocks.findIndex((block) => !owners.has(block.id) && headingOf(block.content)?.depth === 2 && sameTitle(headingOf(block.content).text, stage.title));
+    if (at >= 0) { stages.set(stage.id, at); owners.set(blocks[at].id, "stage"); }
+  }
+  return { stages, steps, owners };
+}
+
+/** The lines under a page step's heading: up to the next stage or step heading, or a heading of its own level or above. */
+function stepNotes(blocks, at, headings) {
+  const own = headingOf(blocks[at].content)?.depth ?? 3;
+  const notes = [];
+  for (const block of blocks.slice(at + 1)) {
+    if (headings.owners.has(block.id)) break;
+    const heading = headingOf(block.content);
+    if (heading && heading.depth <= own) break;
+    if (block.content.trim()) notes.push(block.content.trim());
+  }
+  return notes.join("\n\n").slice(0, MAX_NOTES);
+}
+
+/**
+ * The roadmap's page as blocks that steps can be written into: its saved document, or, for a note that
+ * was never edited as a document, its text as one block. Null when the page has neither (a chat).
+ */
+function pageOf(conversation) {
+  if (conversation.document?.blocks) return conversation.document;
+  const note = conversation.kind === "note" && conversation.notes?.length === 1 && conversation.notes[0].kind === "standalone" ? conversation.notes[0] : null;
+  if (!note) return null;
+  return { schemaVersion: 1, prompts: [], generations: [],
+    blocks: [{ id: `note:${note.id}`, kind: "markdown", content: note.content ?? "", createdAt: note.createdAt, updatedAt: note.updatedAt, authorship: "user" }] };
 }
 
 function aiDocument(blockId, content, at) {
@@ -262,13 +326,29 @@ export function createRoadmapTools({ userId, vault, agentName, agentId, quotaByt
   function outline(conversation, roadmap, state, listed) {
     const titles = new Map(listed.map((entry) => [entry.id, entry.title]));
     const hidden = new Set(listed.filter((entry) => entry.hiddenFromAI).map((entry) => entry.id));
-    const nodeByDoc = new Map(roadmap.nodes.map((node) => [node.target.docId, node.id]));
+    const nodeByDoc = new Map(roadmap.nodes.filter((node) => node.target.docId !== conversation.id).map((node) => [node.target.docId, node.id]));
+    const page = pageOf(conversation);
+    const headings = page ? pageHeadings(page.blocks, roadmap, conversation.id) : null;
     return {
       document_id: conversation.id,
       title: conversation.title,
       stages: roadmap.stages.map((stage) => ({
         stage_id: stage.id, title: stage.title,
         steps: roadmap.nodes.filter((node) => node.stage === stage.id).sort((a, b) => a.order - b.order).map((node) => {
+          // A step kept in the roadmap's own page: its heading names it and the lines under the heading are its notes.
+          if (node.target.docId === conversation.id) {
+            const at = headings?.steps.get(node.id);
+            const notes = at === undefined ? "" : stepNotes(page.blocks, at, headings);
+            return {
+              step_id: node.id,
+              title: (at === undefined ? null : headingOf(page.blocks[at].content)?.text) ?? node.title ?? "Untitled",
+              in_page: true,
+              ...(notes ? { notes } : {}),
+              status: node.status ?? "not-started",
+              ...(node.optional ? { optional: true } : {}),
+              needs: [...new Set(node.dependsOn ?? [])],
+            };
+          }
           const target = state.conversations[node.target.docId];
           // Whole-document prerequisites are depends-on relations on the step's document.
           const related = (target?.relations ?? []).filter((relation) => relation.type === "depends-on")
@@ -286,7 +366,63 @@ export function createRoadmapTools({ userId, vault, agentName, agentId, quotaByt
     };
   }
 
-  /** New step documents under the roadmap, and roadmap nodes pointing at them, for parsed stages. */
+  /**
+   * New steps written into the roadmap's own page: each stage's heading (added at the page's end when the
+   * stage has none), each step's heading at the end of its stage's part, its notes on the lines under it,
+   * and roadmap nodes pointing at the headings. No document is made. `page` is the roadmap's blocks.
+   */
+  function buildPageSteps(stages, roadmap, roadmapId, page, at) {
+    const blocks = [...page.blocks];
+    let nextStages = [...roadmap.stages];
+    const nodes = [...roadmap.nodes];
+    const existingNodeIds = new Set(roadmap.nodes.map((node) => node.id));
+    const byKey = new Map();
+    const pending = [];
+    const block = (content) => ({ id: `mcp-block-${createId()}`, kind: "markdown", content, createdAt: at, updatedAt: at, authorship: "ai" });
+    for (const stage of stages) {
+      let stageId = stage.stageId;
+      if (!stageId) {
+        stageId = `stage-${createId()}`;
+        nextStages.push({ id: stageId, title: stage.title });
+      }
+      let headings = pageHeadings(blocks, { stages: nextStages, nodes }, roadmapId);
+      if (!headings.stages.has(stageId)) {
+        const heading = block(roadmapPageHeading("stage", nextStages.find((item) => item.id === stageId).title));
+        blocks.push(heading);
+        nextStages = nextStages.map((item) => item.id === stageId ? { ...item, blockId: heading.id } : item);
+        headings = pageHeadings(blocks, { stages: nextStages, nodes }, roadmapId);
+      }
+      // The stage's part of the page ends before the next stage's heading.
+      const start = headings.stages.get(stageId);
+      let end = blocks.length;
+      for (let index = start + 1; index < blocks.length; index += 1) {
+        if (headings.owners.get(blocks[index].id) === "stage") { end = index; break; }
+      }
+      let order = Math.max(-1, ...nodes.filter((node) => node.stage === stageId).map((node) => node.order)) + 1;
+      for (const step of stage.steps) {
+        const nodeId = `node-${createId()}`;
+        const heading = block(roadmapPageHeading("step", step.title));
+        const body = stepBody(step, { titleFallback: false });
+        const under = body ? [block(demoteRoadmapNoteHeadings([body])[0])] : [];
+        blocks.splice(end, 0, heading, ...under);
+        end += 1 + under.length;
+        const node = { id: nodeId, target: { docId: roadmapId, blockId: heading.id }, title: step.title, stage: stageId, order: order++, ...(step.optional ? { optional: true } : {}) };
+        nodes.push(node);
+        if (step.key) byKey.set(step.key, nodeId);
+        pending.push({ node, needs: step.needs });
+      }
+    }
+    const unknown = [];
+    for (const { node, needs } of pending) {
+      const dependsOn = [...new Set(needs.map((need) => byKey.get(need) ?? (existingNodeIds.has(need) ? need : (unknown.push(need), null)))
+        .filter((id) => id && id !== node.id))];
+      if (dependsOn.length) node.dependsOn = dependsOn;
+    }
+    const next = normalizeRoadmap({ version: ROADMAP_VERSION, stages: nextStages, nodes });
+    return { conversations: {}, childIds: [], blocks, roadmap: next, added: pending.length, ignoredNeeds: [...new Set(unknown)] };
+  }
+
+  /** New step documents under the roadmap, and roadmap nodes pointing at them: only for a roadmap whose page can't be written to. */
   function buildSteps(stages, roadmap, roadmapId, prefs, at) {
     const conversations = {};
     const childIds = [];
@@ -329,10 +465,17 @@ export function createRoadmapTools({ userId, vault, agentName, agentId, quotaByt
   }
 
   /** Files the codec wrote that are new or changed, checked to read back as the roadmap with its steps. */
-  function changesFor(rendered, previousFiles, roadmapId, stepIds, taken, revisions) {
+  function changesFor(rendered, previousFiles, roadmapId, stepIds, taken, revisions, expected = null) {
     const parsed = parseMarkdownWorkspace(rendered.manifest, rendered.files);
     const roadmap = parsed?.conversations?.[roadmapId];
     if (!roadmap || roadmap.nodeType !== ROADMAP_NODE_TYPE || !stepIds.every((id) => parsed.conversations[id]?.parentId === roadmapId)) return null;
+    // Steps kept in the page must read back too: every node there, each pointing at a heading that is in the page.
+    if (expected) {
+      const read = normalizeRoadmap(roadmap.roadmap);
+      const blockIds = new Set((roadmap.document?.blocks ?? []).map((block) => block.id));
+      const nodes = new Map((read?.nodes ?? []).map((node) => [node.id, node]));
+      if (!expected.nodes.every((node) => nodes.has(node.id) && (node.target.docId !== roadmapId || blockIds.has(nodes.get(node.id).target.blockId)))) return null;
+    }
     const changes = [];
     for (const record of rendered.manifest.files) {
       const content = rendered.files[record.path];
@@ -370,19 +513,21 @@ export function createRoadmapTools({ userId, vault, agentName, agentId, quotaByt
     const prefs = await preferences();
     const at = now().toISOString();
     const intro = [goal, sourceUrl ? `Source: ${markdownLink(title, sourceUrl)}` : ""].filter(Boolean).join("\n\n");
-    const built = buildSteps(read.stages, { version: ROADMAP_VERSION, stages: [], nodes: [] }, roadmapId, prefs, at);
+    const opening = aiDocument(`mcp-block-${createId()}`, intro || title, at);
+    const built = buildPageSteps(read.stages, { version: ROADMAP_VERSION, stages: [], nodes: [] }, roadmapId, opening, at);
+    if (!built.roadmap) return fail("That roadmap couldn't be saved as a Margin Chat document.");
     const roadmap = {
       id: roadmapId, kind: "chat", title, parentId: null,
       serviceId: prefs.serviceId, modelId: prefs.modelId, branchAnchor: null,
       childIds: built.childIds, documents: [], messages: [], notes: [], createdAt: at, updatedAt: at,
       nodeType: ROADMAP_NODE_TYPE, roadmap: built.roadmap,
-      document: aiDocument(`mcp-block-${createId()}`, intro || title, at),
+      document: { ...opening, blocks: built.blocks },
     };
     let rendered = createMarkdownWorkspace(miniState({ [roadmapId]: roadmap, ...built.conversations }, roadmapId, prefs), at);
     if (parent) rendered = withParentLink(rendered, roadmapId, parent);
     const taken = new Set(listed.map((entry) => entry.path.toLowerCase()));
-    const changes = rendered && changesFor(rendered, {}, roadmapId, built.childIds, taken, new Map());
-    if (!changes) return fail("That roadmap couldn't be saved as Margin Chat documents.");
+    const changes = rendered && changesFor(rendered, {}, roadmapId, built.childIds, taken, new Map(), built.roadmap);
+    if (!changes) return fail("That roadmap couldn't be saved as a Margin Chat document.");
     const saved = await commit(changes);
     if (saved.ok === false) return saved;
     return { ok: true, document_id: roadmapId, title, stages: built.roadmap.stages.length, steps: built.added,
@@ -419,14 +564,18 @@ export function createRoadmapTools({ userId, vault, agentName, agentId, quotaByt
     if (!read.ok) return read;
     const prefs = await preferences();
     const at = now().toISOString();
-    const built = buildSteps(read.stages, loaded.roadmap, id, prefs, at);
     const conversation = loaded.state.conversations[id];
+    // Steps go into the roadmap's own page; only a roadmap with no page to write to gets a document per step.
+    const page = pageOf(conversation);
+    const built = page ? buildPageSteps(read.stages, loaded.roadmap, id, page, at) : buildSteps(read.stages, loaded.roadmap, id, prefs, at);
+    if (!built.roadmap) return fail("Those steps couldn't be added without damaging the roadmap.");
     const state = { ...loaded.state, conversations: { ...loaded.state.conversations, ...built.conversations,
-      [id]: { ...conversation, roadmap: built.roadmap, childIds: [...conversation.childIds, ...built.childIds], updatedAt: at } } };
+      [id]: { ...conversation, roadmap: built.roadmap, childIds: [...conversation.childIds, ...built.childIds], updatedAt: at,
+        ...(page ? { document: { ...page, blocks: built.blocks } } : {}) } } };
     const rendered = createMarkdownWorkspace(state, at, { manifest: loaded.workspace.manifest, files: loaded.workspace.files }, { preservePaths: true });
     const revisions = new Map(listed.map((entry) => [entry.path, entry.revision]));
     const taken = new Set(listed.map((entry) => entry.path.toLowerCase()));
-    const changes = changesFor(rendered, loaded.files, id, built.childIds, taken, revisions);
+    const changes = changesFor(rendered, loaded.files, id, built.childIds, taken, revisions, built.roadmap);
     if (!changes || !changes.some((change) => change.path === loaded.entry.path)) return fail("Those steps couldn't be added without damaging the roadmap.");
     const saved = await commit(changes);
     if (saved.ok === false) return saved;
