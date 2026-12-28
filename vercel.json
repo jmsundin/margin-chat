@@ -21,7 +21,7 @@
       "destination": "/api/handler?__margin_api_path=well-known/:__margin_api_path"
     },
     {
-      "source": "/:path((?!api/).*)",
+      "source": "/:path((?!api/|assets/).*)",
       "destination": "/index.html"
     }
   ]
