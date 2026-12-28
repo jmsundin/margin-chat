@@ -36,7 +36,7 @@ async function setUp() {
   const add = async (id: string, title: string, passages: Array<{ text: string; vector: number[] }>, kind: "conversation" | "vault-file" = "conversation") => {
     const sourceId = kind === "conversation" ? toWorkspaceEntityId("s1", id) : id;
     await pg.query(`insert into marginchat_vault_passage_sources (session_id, source_kind, source_id, item_kind, title, fingerprint, passage_count)
-      values ('s1', $4, $1, $5, $2, 'f', $3)`, [sourceId, title, passages.length, kind, kind === "conversation" ? "document" : "pdf"]);
+      values ('s1', $4, $1, $5, $2, 'f', $3)`, [sourceId, title, passages.length, kind, kind === "conversation" ? "document" : "file"]);
     for (const [index, passage] of passages.entries()) {
       hash += 1;
       await pg.query(`insert into marginchat_vault_passages (session_id, source_kind, source_id, content_hash, passage_index, title, content, embedding_model, embedding)
@@ -71,7 +71,8 @@ describe("topics from outside the vault that sit near a saved note", () => {
     vectors["Glymphatic system"] = direction(1, 2, 0.2);
     vectors["Memory consolidation"] = direction(0, 3, 0.1);
     vectors["Baroque music"] = direction(200);
-    const before = await pg.query("select count(*)::int as n from marginchat_vault_passages");
+    const count = async () => (await pg.query<{ n: number }>("select count(*)::int as n from marginchat_vault_passages")).rows[0].n;
+    const before = await count();
     const found = await service().nearTexts({ userId: "u1", texts: [
       { id: "topic:Q1", title: "Glymphatic system", content: "Waste clearance pathway of the brain" },
       { id: "topic:Q2", title: "Baroque music", content: "Style of Western music" },
@@ -86,7 +87,7 @@ describe("topics from outside the vault that sit near a saved note", () => {
     expect(embedded[0]).toHaveLength(3);
     expect(embedded[0][0]).toContain("Glymphatic system");
     // Read only: the index holds what it held.
-    expect(await pg.query("select count(*)::int as n from marginchat_vault_passages")).toEqual(before);
+    expect(await count()).toBe(before);
   });
 
   test("a note hidden from AI never matches, and the next nearest note does", async () => {

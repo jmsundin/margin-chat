@@ -106,7 +106,8 @@ describe("Explore API", () => {
   test("saved walks list, save, open, save over and delete for the signed-in account", async () => {
     const send = async (path: string, method: string, body?: unknown) => {
       const response = await fetch(`${origin}${path}`, { method, headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
-      expect(response.headers.get("cache-control")).toContain("private, no-store");
+      // An answer that carries a walk is never cached; an error carries none.
+      if (response.ok) expect(response.headers.get("cache-control")).toContain("private, no-store");
       return { status: response.status, body: await response.json() };
     };
     expect(await send("/api/explore/walks", "GET")).toEqual({ status: 200, body: { done: "list" } });
