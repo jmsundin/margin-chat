@@ -7,6 +7,7 @@ import {
 import { wikipediaConnectionKind } from "./publicTopicWorkspace";
 import { wikipediaRelationLabel, wikipediaTitle } from "./wikipedia";
 import type { WalkArticle, WalkLink } from "./exploreWalk";
+import { placePinned, type Pins } from "./explorePins";
 
 /**
  * Explore mode: a scratch map of Wikipedia topics, separate from the vault.
@@ -125,6 +126,15 @@ export function walkItems(state: MapExploration, articles: WalkArticle[], batch:
       { via: `Wikipedia · ${label}`, connection: { kind: wikipediaConnectionKind(`wikipedia-${article.kind}`), label: `Wikipedia · ${label}` } });
     return state.items[item.id] ? [] : [item];
   });
+}
+
+/**
+ * One group of articles handed over while a walk is still running, as explore items. An article
+ * whose parent is no longer on the map is left out: the person removed that branch meanwhile, and
+ * it does not come back.
+ */
+export function foundItems(state: MapExploration, articles: WalkArticle[], batch: ExploredBatch, exploredAt: string): ExploredItem[] {
+  return walkItems(state, articles, batch, exploredAt).filter((item) => item.parent?.kind === "item" && Boolean(state.items[item.parent.id]));
 }
 
 /** Links between explore items that are not parent lines, as pairs of item ids. Kept beside the map, on this device. */
@@ -528,6 +538,24 @@ export function arrange(state: MapExploration, arrangement: ExplorerArrangement,
   if (arrangement === "brain") return layoutBrain(state, options.focusId ?? null);
   if (arrangement === "canvas") return layoutCanvas(state, options.positions ?? {}, layoutExplorer(state));
   return layoutExplorer(state);
+}
+
+/**
+ * The arrangement with every pinned topic held where it is pinned (lib/explorePins): topics that
+ * are not pinned yet take the first free spot beside their parent, so adding topics never moves
+ * one that is already placed. Focus shows one neighbourhood at a time and is left as it is.
+ */
+export function arrangePinned(state: MapExploration, arrangement: ExplorerArrangement, pins: Pins, options: { focusId?: string | null; positions?: Record<string, { x: number; y: number }> } = {}): ExplorerLayout {
+  const tidy = arrange(state, arrangement, options);
+  if (arrangement === "brain") return tidy;
+  const { order } = branchOrder(state);
+  const parentOf = (id: string) => { const parent = state.items[id]?.parent; return parent?.kind === "item" && state.items[parent.id] ? parent.id : null; };
+  const boxes = placePinned({ order, parentOf, pins, fallback: tidy.boxes, card: PREVIEW_CARD, ...(arrangement === "grid" ? { grid: GRID_CELL } : {}) });
+  // The tree's lines leave a card from its side, so a held tree keeps drawing them that way.
+  const sided = arrangement === "tree";
+  const edges = parentEdges(state, boxes).map((edge) => sided
+    ? { ...edge, side: center(boxes.get(edge.to)!).x >= center(boxes.get(edge.from)!).x ? "right" as const : "left" as const } : edge);
+  return { boxes, edges };
 }
 
 export function boundsOf(boxes: Iterable<PreviewBox>): PreviewBox | null {

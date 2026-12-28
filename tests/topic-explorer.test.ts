@@ -3,7 +3,9 @@ import { emptyExploration, PREVIEW_CARD, type ExploredBatch } from "../client/sr
 import {
   addExplorerLinks, addRoot, aiChildren, aiSearchQuestion, aiSubgraphContext, aiSubtopicQuestion, arrange, boundsOf, childrenIndex, descendants, explorerLinksKey, explorerStorageKey, fitView, layoutExplorer,
   liveExplorerLinks, MAX_EXPLORER_LINKS, readExplorer, readExplorerLinks, removeBranch, walkItems, walkKnown, walkLinkPairs, wikipediaChildren,
+  arrangePinned, foundItems, type ExplorerArrangement,
 } from "../client/src/lib/topicExplorer";
+import { pinsOf } from "../client/src/lib/explorePins";
 import type { WalkArticle } from "../client/src/lib/exploreWalk";
 import { keepExploredItems } from "../client/src/lib/keepExplored";
 import { findQuote, passageMarkdown, passageTitle, sanitizePageHtml, WIKIPEDIA_STYLESHEETS, wikipediaPageDocument } from "../client/src/lib/wikipediaReader";
@@ -248,6 +250,55 @@ describe("a walk on the explore map", () => {
     expect(childrenOf("topic:Q21")).toEqual(["topic:Q22"]);
     // Nothing that was on the map moved to a new parent.
     for (const id of Object.keys(state.items)) expect(next.items[id]).toBe(state.items[id]);
+  });
+
+  test("a group found while the walk runs leaves out branches of a topic that was removed meanwhile", () => {
+    const state = explored();
+    const items = foundItems(state, [
+      found("Q20", "Zebrafish", "Q11455", 1, "main"),
+      found("Q30", "Orphan", "Q999", 2),
+      found("Q2", "Senescence", "Q11455", 1),
+    ], batch, at);
+    expect(items.map((item) => item.id)).toEqual(["topic:Q20"]);
+  });
+
+  test("topics shown as they are found never move a topic that is already placed, in any arrangement that is held", () => {
+    for (const arrangement of ["tree", "radial", "network", "grid", "canvas"] as ExplorerArrangement[]) {
+      let state = explored();
+      // Held from the moment the walk starts, exactly as the tidy arrangement had it.
+      const tidy = arrange(state, arrangement);
+      let pins = pinsOf(tidy.boxes);
+      let shown = arrangePinned(state, arrangement, pins, { positions: pins });
+      for (const [id, box] of tidy.boxes) expect(shown.boxes.get(id)).toEqual(box);
+      // Three groups arrive: branches of the start, then branches of those, then more of both.
+      const groups = [
+        [found("Q20", "Zebrafish", "Q11455", 1, "main"), found("Q21", "Autophagy", "Q11455", 1), found("Q22", "Sirtuin", "Q11455", 1)],
+        [found("Q23", "Lysosome", "Q21", 2), found("Q24", "Mitophagy", "Q21", 2), found("Q25", "Danio", "Q20", 2), found("Q26", "Telomerase", "Q4", 2)],
+        [found("Q27", "Proteasome", "Q23", 3), found("Q28", "NAD", "Q22", 2), found("Q29", "Hayflick limit", "Q2", 2)],
+      ];
+      for (const [index, group] of groups.entries()) {
+        const before = shown.boxes;
+        state = addExplored(state, batch, foundItems(state, group, batch, new Date(Date.parse(at) + (index + 1) * 5000).toISOString()));
+        shown = arrangePinned(state, arrangement, pins, { positions: pins });
+        for (const [id, box] of before) expect(shown.boxes.get(id)).toEqual(box);
+        expect(shown.boxes.size).toBe(Object.keys(state.items).length);
+        // What was just placed is pinned, as the map does after showing it.
+        pins = { ...pinsOf(shown.boxes), ...pins };
+      }
+      const boxes = [...shown.boxes.values()];
+      for (let i = 0; i < boxes.length; i += 1) for (let j = i + 1; j < boxes.length; j += 1) {
+        const a = boxes[i], b = boxes[j];
+        expect(a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height).toBe(false);
+      }
+      // Every topic keeps its line to the topic that led to it; the tree's lines still leave from a side.
+      expect(shown.edges).toHaveLength(Object.values(state.items).filter((item) => item.parent).length);
+      if (arrangement === "tree") expect(shown.edges.every((edge) => edge.side === "left" || edge.side === "right")).toBe(true);
+      // Tidying is the plain arrangement again.
+      expect(arrange(state, arrangement).boxes.size).toBe(shown.boxes.size);
+    }
+    // Focus shows one neighbourhood at a time and is never held.
+    const state = explored();
+    expect(arrangePinned(state, "brain", {}, { focusId: "topic:Q11455" })).toEqual(arrange(state, "brain", { focusId: "topic:Q11455" }));
   });
 
   test("keeps links between topics once each, drops those whose ends are gone, and reads them back", () => {

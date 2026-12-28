@@ -185,7 +185,8 @@ describe("AI link picks for a walk: the client", () => {
 
   test("estimates the cost before the walk, never to more precision than it has", () => {
     const medium = estimateWalkPickTokens();
-    expect(medium.requests).toBe(4);
+    // A few articles at a time, so topics show up as they are found: 1 + 1 + 5 requests.
+    expect(medium.requests).toBe(7);
     expect(medium.inputTokens).toBeGreaterThan(5_000);
     expect(medium.inputTokens).toBeLessThan(20_000);
     // Even the largest walk stays under a cent at the fast model's list price.

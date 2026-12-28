@@ -8,7 +8,7 @@ import type { PublicTopic } from "../lib/publicKnowledge";
 import type { PublicMapAccount } from "./PublicTopicInsights";
 import { askAboutNote, type PrivateAnswer } from "../lib/publicMapApi";
 import { expandWikipediaTopic, resolveWikipediaTitles, searchWikipediaTopics, wikipediaArticleOutline, wikipediaTitle, wikipediaTitleForTopic } from "../lib/wikipedia";
-import { estimateWalk, runWalk, walkSettings, walkSummary, WALK_ARTICLE_CHOICES, WALK_LIMITS, type WalkProgress, type WalkResult, type WalkSettings } from "../lib/exploreWalk";
+import { estimateWalk, runWalk, walkSettings, walkSummary, WALK_ARTICLE_CHOICES, WALK_LIMITS, type WalkArticle, type WalkProgress, type WalkResult, type WalkSettings } from "../lib/exploreWalk";
 import { aiWalkPicker, estimateWalkPickCost, findNearNotes, formatWalkEstimate, walkPickSummary } from "../lib/exploreWalkApi";
 import { liveNearNotes, nearNotesKey, nearNotesLine, readNearNotes, type NearNote, type NearNotes, type NearNoteTopic } from "../lib/walkSteering";
 import { deleteSavedWalk, listSavedWalks, readSavedWalk, saveWalk, savedWalkLine, type SavedWalkMeta } from "../lib/exploreWalksApi";
@@ -16,11 +16,12 @@ import { askConfirm } from "./ConfirmDialog";
 import ExploreLibrary from "./ExploreLibrary";
 import { findCommunities } from "../lib/graphCommunities";
 import { buildWalkLibrary, walkLines, walkSimilarity } from "../lib/walkLibrary";
+import { pinsOf } from "../lib/explorePins";
 import { ApiError } from "../lib/apiError";
 import { addExplored, publicTopicFromAnswer, setExpansion, topicItem, type ExploredBatch, type ExploredItem, type MapExploration } from "../lib/mapExploration";
 import {
   addExplorerLinks, addRoot, aiChildren, aiSearchQuestion, aiSubgraphContext, aiSubtopicQuestion, arrange, ARRANGEMENTS, boundsOf, childrenIndex, clampScale, descendants, expansionKey, explorerLinksKey, explorerStorageKey, fitView,
-  addSavedWalk, isArrangement, liveExplorerLinks, readExplorer, readExplorerLinks, removeBranch, rootOf, SUGGESTED_TOPICS, treeDepth, walkItems, walkKnown, walkLinkPairs, walkTree, walkTreeSignature, wikipediaChildren,
+  addSavedWalk, arrangePinned, foundItems, isArrangement, liveExplorerLinks, readExplorer, readExplorerLinks, removeBranch, rootOf, SUGGESTED_TOPICS, treeDepth, walkKnown, walkLinkPairs, walkTree, walkTreeSignature, wikipediaChildren,
   type ExplorerArrangement, type ExplorerLinks, type ExplorerSource, type ExplorerView,
 } from "../lib/topicExplorer";
 import { githubRepoFromText, readRepoMemory } from "../lib/repoGraph";
@@ -66,8 +67,10 @@ type SavedWalkIds = Record<string, { id: string; signature: string; ai?: boolean
 const isSavedWalkIds = (value: unknown): value is SavedWalkIds => value !== null && typeof value === "object" && !Array.isArray(value)
   && Object.values(value).every((entry) => entry && typeof entry === "object" && typeof (entry as { id: unknown }).id === "string" && typeof (entry as { signature: unknown }).signature === "string");
 const walksKey = (workspaceKey: string) => `${explorerStorageKey(workspaceKey)}:walks`;
-const walkProgressText = (label: string, progress: WalkProgress) =>
-  `Walking from ${label} · step ${progress.step} of ${progress.steps} · ${progress.found} of up to ${progress.maxArticles} articles${progress.reading ? ` · reading ${progress.reading}` : ""}`;
+const walkProgressText = (label: string, progress: WalkProgress, newest = "") =>
+  `Walking from ${label} · step ${progress.step} of ${progress.steps} · ${progress.found} of up to ${progress.maxArticles} articles${progress.reading ? ` · reading ${progress.reading}` : ""}${newest ? ` · newest: ${newest}` : ""}`;
+/** The last few topics a walk found, for the notice of a landscape, which holds still until the walk ends. */
+const newestLine = (labels: string[]) => labels.slice(-3).map((label) => label.length > 40 ? `${label.slice(0, 39)}…` : label).join(", ");
 
 function readJson<T>(key: string, valid: (value: unknown) => value is T, fallback: T): T {
   try { const value = JSON.parse(browserStorage()?.getItem(key) ?? "null"); return valid(value) ? value : fallback; }
@@ -120,12 +123,21 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
   const [busy, setBusy] = useState<{ id: string | null; label: string; progress: string; controller: AbortController; stop?: boolean } | null>(null);
   /** Links between topics beyond the parent lines, found by walks. On this device, beside the map. */
   const [links, setLinks] = useState<ExplorerLinks>(() => readExplorerLinks(browserStorage(), workspaceKey));
-  const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null);
+  /** `tidy` offers the Tidy button beside a walk's closing line, while the map is still held as the walk left it. */
+  const [message, setMessage] = useState<{ text: string; error: boolean; tidy?: boolean } | null>(null);
   const [revealIds, setRevealIds] = useState<{ ids: string[]; request: number } | null>(null);
   const [arrangement, setArrangement] = useState<ExplorerArrangement>(() => readJson(ARRANGEMENT_KEY, isArrangement, "tree"));
   /** A landscape drawn in place of the map arrangement, or null for the map. */
   const [landscape, setLandscape] = useState<Landscape | null>(() => readJson<Landscape | null>(LANDSCAPE_KEY, (value): value is Landscape | null => value === null || isLandscape(value), null));
   const [positions, setPositions] = useState<Positions>(() => readJson(`${explorerStorageKey(workspaceKey)}:canvas`, isPositions, {}));
+  /**
+   * Where every topic sat when a walk began, plus where each topic it found was put. While this is
+   * set the map is held: topics are added beside the one that led to them and nothing already
+   * placed moves. It lasts until the person tidies the map or picks an arrangement; it is not saved.
+   */
+  const [hold, setHold] = useState<Positions | null>(null);
+  /** The map as it was when the running walk began, which is what a landscape keeps drawing until the walk ends. */
+  const [walkBase, setWalkBase] = useState<{ state: MapExploration } | null>(null);
   /** The topic in the middle of the Focus arrangement. */
   const [focusId, setFocusId] = useState<string | null>(null);
   const [dragging, setDragging] = useState<string | null>(null);
@@ -140,10 +152,12 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
   const canvasRef = useRef<HTMLDivElement>(null);
   // New nodes come into view: the whole map when it fits, otherwise the node and its branches.
   const fitted = useRef(false);
+  /** The walk that is running, or the last one that ran: a walk that another one replaced leaves the map's hold alone. */
+  const walkToken = useRef<object | null>(null);
   const busyRef = useRef<typeof busy>(null);
   const counter = useRef(0);
-  const latest = useRef({ state, view, size });
-  latest.current = { state, view, size };
+  const latest = useRef({ state, view, size, arrangement, landscape });
+  latest.current = { state, view, size, arrangement, landscape };
   const linksRef = useRef(links);
   linksRef.current = links;
   /** Topics a walk found near one of the person's notes. On this device, beside the map; the vault is only read. */
@@ -166,6 +180,7 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
     setPositions(readJson(`${explorerStorageKey(workspaceKey)}:canvas`, isPositions, {}));
     setLinks(readExplorerLinks(browserStorage(), workspaceKey));
     setSavedWalks(readJson(walksKey(workspaceKey), isSavedWalkIds, {}));
+    setHold(null); setWalkBase(null);
   }, [workspaceKey]);
   useEffect(() => {
     try { browserStorage()?.setItem(explorerLinksKey(workspaceKey), JSON.stringify(links)); } catch { /* Links between topics are optional. */ }
@@ -198,17 +213,38 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
     return () => observer.disconnect();
   }, []);
 
-  const layout = useMemo(() => arrange(state, arrangement, { focusId, positions }), [state, arrangement, focusId, positions]);
+  // A walk shows its topics as it finds them. So that none already placed moves, the map is held
+  // from the walk's start: on Canvas by the spots it keeps anyway, elsewhere by `hold`. Focus shows
+  // one neighbourhood and is never held.
+  const walking = Boolean(busy?.stop);
+  const pinned = !hold || arrangement === "brain" ? null : arrangement === "canvas" ? positions : hold;
+  const layout = useMemo(() => pinned ? arrangePinned(state, arrangement, pinned, { focusId, positions }) : arrange(state, arrangement, { focusId, positions }),
+    [state, arrangement, focusId, positions, pinned]);
+  // A topic placed while the map is held is pinned where it was put, so the next ones cannot move it.
+  useEffect(() => {
+    if (!pinned) return;
+    const fresh = [...layout.boxes].filter(([id]) => !pinned[id]);
+    if (!fresh.length) return;
+    if (arrangement === "canvas") setPositions((current) => ({ ...Object.fromEntries(fresh.map(([id, box]) => [id, { x: Math.round(box.x), y: Math.round(box.y) }])), ...current }));
+    else setHold((current) => current ? { ...pinsOf(fresh), ...current } : current);
+  }, [layout, pinned, arrangement]);
   const { childrenOf } = useMemo(() => childrenIndex(state), [state]);
   const empty = Object.keys(state.items).length === 0;
   // A new arrangement, or a new topic in the middle of Focus, shows the whole picture again.
   useEffect(() => { fitted.current = false; }, [arrangement, arrangement === "brain" ? focusId : null, landscape]);
-  // The landscape: topics grouped by their links, in levels. It regroups only when the map itself
-  // changes, which a walk does once, when it ends.
-  const liveLinks = useMemo(() => liveExplorerLinks(state, links), [state, links]);
-  const walkLibrary = useMemo(() => landscape ? buildWalkLibrary(state, liveLinks, findCommunities) : null, [landscape, state, liveLinks]);
-  const landscapeLines = useMemo(() => landscape ? walkLines(state, liveLinks) : [], [landscape, state, liveLinks]);
-  const landscapeNearness = useMemo(() => landscape === "space" ? walkSimilarity(state, liveLinks) : undefined, [landscape, state, liveLinks]);
+  // The landscape: topics grouped by their links, in levels. Its groups depend on every link, so a
+  // new topic can regroup all of it. While a walk runs it therefore keeps drawing the map as the
+  // walk found it (less anything removed since), and regroups once, when the walk ends.
+  const landscapeState = useMemo(() => {
+    if (!walkBase) return state;
+    const base = walkBase.state;
+    const gone = Object.keys(base.items).some((id) => !state.items[id]);
+    return gone ? { ...base, items: Object.fromEntries(Object.entries(base.items).filter(([id]) => state.items[id])) } : base;
+  }, [state, walkBase]);
+  const liveLinks = useMemo(() => liveExplorerLinks(landscapeState, links), [landscapeState, links]);
+  const walkLibrary = useMemo(() => landscape ? buildWalkLibrary(landscapeState, liveLinks, findCommunities) : null, [landscape, landscapeState, liveLinks]);
+  const landscapeLines = useMemo(() => landscape ? walkLines(landscapeState, liveLinks) : [], [landscape, landscapeState, liveLinks]);
+  const landscapeNearness = useMemo(() => landscape === "space" ? walkSimilarity(landscapeState, liveLinks) : undefined, [landscape, landscapeState, liveLinks]);
   const topicTitle = useMemo(() => (id: string) => state.items[id]?.label ?? "Untitled", [state]);
   const topicPreview = useMemo(() => (id: string) => {
     const detail = state.items[id]?.detail ?? "", note = nearShown[id];
@@ -246,7 +282,16 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
       return seeded;
     });
     if (next === "brain") setFocusId((current) => current && state.items[current] ? current : selectedId);
+    // Picking an arrangement lays the map out tidily, which is also how a held map is tidied. During
+    // a walk the new arrangement is held from this moment, so the topics still to come move nothing.
+    setHold(!busyRef.current?.stop || next === "brain" ? null : next === "canvas" ? {} : pinsOf(arrange(state, next, { focusId, positions }).boxes));
     setArrangement(next);
+  }
+
+  /** Lays a held map out again in its arrangement, and shows all of it. */
+  function tidy() {
+    fitted.current = false;
+    setHold(null);
   }
 
   /** Dragging a card on Canvas moves it; a press without moving still opens its menu. */
@@ -388,8 +433,9 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
   }
 
   /**
-   * A walk: follows Wikipedia links from a topic for a few steps. The map stays as it is while the
-   * walk runs; everything it found is added at once when it ends or is stopped.
+   * A walk: follows Wikipedia links from a topic for a few steps. Topics go on the map as the walk
+   * finds them, a few at a time, each beside the topic that led to it. Nothing already placed
+   * moves: the map is held from the moment the walk starts until the person tidies it.
    */
   function walk(id: string, settings: WalkSettings, options: WalkOptions) {
     const item = latest.current.state.items[id];
@@ -400,46 +446,88 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
     // With "use my map" on it is also told the names of the map's topic groups, and nothing else from the vault.
     const useMap = options.ai && options.useMap && Boolean(account?.canAsk);
     const ai = options.ai && account?.canAsk ? aiWalkPicker({ userId: account.userId, focus: options.focus, interests: useMap ? topicGroups : [], onAuthExpired: account.onAuthExpired }) : null;
+    // Hold every topic where it is on screen now. Canvas keeps spots of its own, so there they are filled in.
+    if (arrangement === "canvas") {
+      setPositions((current) => {
+        const seeded = { ...current };
+        for (const [boxId, box] of layout.boxes) seeded[boxId] ??= { x: Math.round(box.x), y: Math.round(box.y) };
+        return seeded;
+      });
+      setHold({});
+    } else if (arrangement !== "brain") setHold(pinsOf(layout.boxes));
+    const wasHeld = hold !== null;
+    const base = latest.current.state;
+    const batch = base.batches[item.batchId] ?? newBatch(topic.label);
+    const added: string[] = [];
+    const newest: string[] = [];
+    const frozen = { state: base };
+    walkToken.current = frozen;
     void run(id, `Walking from ${topic.label}…`, async (signal, progress) => {
+      setWalkBase(frozen);
       try {
         const startTitle = await wikipediaTitleForTopic(topic, signal);
         const result = await runWalk({ start: topic, startTitle, known: walkKnown(latest.current.state), settings,
           sources: { outline: wikipediaArticleOutline, resolve: resolveWikipediaTitles, ...(ai ? { pick: ai.pick } : {}) },
-          signal, onProgress: (step) => progress(walkProgressText(topic.label, step)) });
-        const added = addWalk(id, topic.label, result, ai ? walkPickSummary(ai.tally) : "", Boolean(ai?.tally.requests));
+          signal,
+          // A landscape holds still until the walk ends, so there the notice names the newest topics.
+          onProgress: (step) => progress(walkProgressText(topic.label, step, latest.current.landscape ? newestLine(newest) : "")),
+          onFound: (articles) => {
+            const items = addFound(id, batch, articles);
+            // The view moves once, to the first topics, and after that only when the person moves it.
+            if (items.length && !added.length) reveal([id, ...items.filter((child) => child.parent?.kind === "item" && child.parent.id === id).map((child) => child.id)]);
+            for (const child of items) { added.push(child.id); newest.push(child.label); }
+          },
+          // A branch the person removed while the walk ran is not walked any further.
+          keep: (topicId) => Boolean(latest.current.state.items[`topic:${topicId}`]) });
+        finishWalk(id, topic.label, result, added, ai ? walkPickSummary(ai.tally) : "", Boolean(ai?.tally.requests));
         // A walk that was stopped is left as it is; marking can be done by walking on from any topic.
         if (useMap && added.length && !signal.aborted) await markNear([id, ...added], signal, progress);
-      } finally { if (ai?.tally.requests) account?.onBillingRefresh?.(); }
+      } finally {
+        setWalkBase((current) => current === frozen ? null : current);
+        // A walk that found nothing leaves no hold behind, so there is nothing to tidy.
+        if (!added.length && !wasHeld && walkToken.current === frozen) setHold(null);
+        if (ai?.tally.requests) account?.onBillingRefresh?.();
+      }
     }, { stop: true });
   }
 
-  /** Puts a walk's articles on the map in one go, and saves them at once so a stop or a closed tab loses nothing. */
-  function addWalk(id: string, label: string, result: WalkResult, aiNote = "", usedAi = false) {
+  /**
+   * Puts one group of a running walk's articles on the map, and writes the map to this device at
+   * once, so a stop, a failure or a closed tab loses nothing that was shown.
+   */
+  function addFound(id: string, batch: ExploredBatch, articles: WalkArticle[]): ExploredItem[] {
     const current = latest.current.state;
-    const start = current.items[id];
     // The starting topic was removed while the walk ran, so its branches have nowhere to hang.
-    if (!start) return [];
-    const batch = current.batches[start.batchId] ?? newBatch(label);
-    const items = walkItems(current, result.articles, batch, new Date().toISOString());
-    if (items.length) {
-      const next = addExplored(current, batch, items);
-      latest.current.state = next;
-      setState(next);
-      try { browserStorage()?.setItem(explorerStorageKey(workspaceKey), JSON.stringify(next)); } catch { /* It is still on the map for this visit. */ }
-      const nextLinks = addExplorerLinks(liveExplorerLinks(next, linksRef.current), walkLinkPairs(result.links));
+    if (!current.items[id]) return [];
+    const items = foundItems(current, articles, batch, new Date().toISOString());
+    if (!items.length) return [];
+    const next = addExplored(current, batch, items);
+    latest.current.state = next;
+    setState(next);
+    try { browserStorage()?.setItem(explorerStorageKey(workspaceKey), JSON.stringify(next)); } catch { /* It is still on the map for this visit. */ }
+    return items.filter((child) => next.items[child.id]);
+  }
+
+  /** A walk has ended or was stopped: its topics are on the map already, so this adds the links between them, says how it went and saves it. */
+  function finishWalk(id: string, label: string, result: WalkResult, addedIds: string[], aiNote = "", usedAi = false) {
+    const current = latest.current.state;
+    const added = new Set(addedIds.filter((itemId) => current.items[itemId]));
+    if (added.size) {
+      const nextLinks = addExplorerLinks(liveExplorerLinks(current, linksRef.current), walkLinkPairs(result.links));
       linksRef.current = nextLinks;
       setLinks(nextLinks);
       try { browserStorage()?.setItem(explorerLinksKey(workspaceKey), JSON.stringify(nextLinks)); } catch { /* Links between topics are optional. */ }
-      reveal([id, ...items.filter((child) => child.parent?.kind === "item" && child.parent.id === id).map((child) => child.id)]);
     }
-    const added = new Set(items.map((child) => child.id));
     const summary = walkSummary(label, { ...result, articles: result.articles.filter((article) => added.has(`topic:${article.topic.id}`)) });
+    const shown = latest.current;
     // A big walk reads best grouped, so the first thing it says is where to find that.
-    const hint = items.length >= 20 && !landscape ? " To see it grouped, pick Tiles, Clusters or 3D in the arrangement menu." : "";
-    setMessage({ text: `${aiNote ? `${summary} ${aiNote}` : summary}${hint}`, error: result.end === "failed" });
-    const root = rootOf(latest.current.state, id);
-    if (items.length && root) void saveTree(root, { ai: usedAi, announce: true });
-    return items.map((child) => child.id);
+    const hint = added.size >= 20 && !shown.landscape ? " To see it grouped, pick Tiles, Clusters or 3D in the arrangement menu." : "";
+    // The map is still held as the walk left it; laying it out again is the person's to choose.
+    const held = added.size > 0 && !shown.landscape && shown.arrangement !== "brain" && shown.arrangement !== "canvas";
+    const still = held ? " Topics are where they appeared. Tidy lays the map out again." : "";
+    setMessage({ text: `${aiNote ? `${summary} ${aiNote}` : summary}${still}${hint}`, error: result.end === "failed", ...(held ? { tidy: true } : {}) });
+    const root = rootOf(current, id);
+    if (added.size && root) void saveTree(root, { ai: usedAi, announce: true });
   }
 
   /**
@@ -518,8 +606,10 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
   }
 
   // A tree that belongs to a saved walk is saved again a moment after it changes, by a walk or by hand.
+  // Not while a walk is adding to the map: that walk saves its tree itself when it ends, and until
+  // then every topic it shows is already written to this device.
   useEffect(() => {
-    if (!account?.userId || !Object.keys(savedWalks).length) return;
+    if (!account?.userId || !Object.keys(savedWalks).length || walking) return;
     const timer = window.setTimeout(() => {
       const current = latest.current.state;
       const gone: string[] = [];
@@ -533,7 +623,7 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
     }, 2500);
     return () => window.clearTimeout(timer);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state, links, savedWalks, account?.userId]);
+  }, [state, links, savedWalks, account?.userId, walking]);
 
   /** Puts a saved walk on this map. Topics already here stay where they are; nothing is removed. */
   function openSavedWalk(walk: SavedWalkMeta) {
@@ -710,14 +800,17 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
 
   function remove(id: string) {
     if (busy?.id && descendants(state, id).includes(busy.id)) busy.controller.abort();
+    // A running walk reads this at once, so it adds nothing under a branch that was just removed.
+    latest.current.state = removeBranch(latest.current.state, id);
     setState((current) => removeBranch(current, id));
     setSelectedId(null);
   }
 
   function startOver() {
     busyRef.current?.controller.abort();
-    setPositions({}); setFocusId(null); setPassageNotes([]); setArticleTitle(null); setLinks([]); setNear({});
+    setPositions({}); setHold(null); setFocusId(null); setPassageNotes([]); setArticleTitle(null); setLinks([]); setNear({});
     try { browserStorage()?.removeItem(nearNotesKey(explorerStorageKey(workspaceKey))); } catch { /* Nothing was stored. */ }
+    latest.current.state = { ...latest.current.state, items: {}, batches: {}, expansions: {} };
     setState((current) => ({ ...current, items: {}, batches: {}, expansions: {} }));
     setSelectedId(null); setMessage(null);
     fitted.current = false;
@@ -846,7 +939,9 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
     {busy || message ? <div className="topic-explorer-status" aria-live="polite">
       {busy ? <div className="map-workspace-notice" role="status"><span className="map-explore-spinner" aria-hidden="true" /><span>{busy.progress || busy.label}</span>
         <button type="button" title={busy.stop ? "Stop the walk and keep what it found" : undefined} onClick={() => busy.controller.abort()}>{busy.stop ? "Stop" : "Cancel"}</button></div> : null}
-      {message ? <div className={`map-workspace-notice${message.error ? " is-error" : ""}`} role={message.error ? "alert" : "status"}><span>{message.text}</span><button type="button" onClick={() => setMessage(null)}>Dismiss</button></div> : null}
+      {message ? <div className={`map-workspace-notice${message.error ? " is-error" : ""}`} role={message.error ? "alert" : "status"}><span>{message.text}</span>
+        {message.tidy && hold && !landscape ? <button type="button" title="Lay the topics out again in this arrangement" onClick={tidy}>Tidy</button> : null}
+        <button type="button" onClick={() => setMessage(null)}>Dismiss</button></div> : null}
     </div> : null}
     <div className={`topic-explorer-body${articleTitle || documentId ? " has-panes" : ""}`}>
     {articleTitle ? <WikipediaPane title={articleTitle} account={account} notes={passageNotes} onNotesChange={setPassageNotes}
@@ -912,6 +1007,8 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
           })}
         </div>
         {selected && selectedBox ? nodeMenu(selected, toScreen(selectedBox)) : null}
+        {hold && !walking && arrangement !== "brain" && arrangement !== "canvas"
+          ? <button type="button" className="topic-explorer-tidy" title="Topics are where the walk put them. Lay them out again in this arrangement." onClick={tidy}>Tidy</button> : null}
         <div className="topic-explorer-zoom" role="group" aria-label="Zoom">
           <button type="button" onClick={() => zoomBy(1.25)} aria-label="Zoom in" title="Zoom in">+</button>
           <button type="button" onClick={() => zoomBy(0.8)} aria-label="Zoom out" title="Zoom out">−</button>
@@ -1050,7 +1147,7 @@ function NodeMenu({ box, canvas, label, detail, url, savedAs, branchCount, wikip
       </label> : null}
       <div><small>Reads about {walkEstimate.reads} {walkEstimate.reads === 1 ? "article" : "articles"} on Wikipedia{aiWalk
         ? `. AI chooses which of each article's links to follow: ${formatWalkEstimate(estimateWalkPickCost(walkSize, useMap ? groupCount : 0))} of AI credit, as an estimate.`
-        : " and follows the best links of each. Free."} The map changes once, when the walk ends, and nothing is added to your vault.</small>
+        : " and follows the best links of each. Free."} Topics appear as they are found, the ones already placed stay where they are, and nothing is added to your vault.</small>
         <button type="submit" disabled={busy}>Walk</button></div>
     </form> : null}
   </div>;
