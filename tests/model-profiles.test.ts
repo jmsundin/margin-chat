@@ -48,7 +48,7 @@ describe("current automatic model profiles", () => {
 
   test("specialized requests select current coding, reasoning, and summary models", () => {
     for (const mode of ["balanced", "thorough"]) {
-      expect(selectProfileModel("huggingface-api", { mode, task: "coding" }, {})).toBe("zai-org/GLM-5.3");
+      expect(selectProfileModel("huggingface-api", { mode, task: "coding" }, {})).toBe("zai-org/GLM-5.4");
       expect(selectProfileModel("huggingface-api", { mode, task: "reasoning" }, {})).toBe("deepseek-ai/DeepSeek-V4-Pro-0813");
       expect(selectProfileModel("gemini-api", { mode, task: "reasoning" }, {})).toBe("gemini-4-neon");
     }

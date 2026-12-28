@@ -10,7 +10,7 @@
 //   Hugging Face https://router.huggingface.co/v1/models (each host sets its own price)
 // Cache writes are the short (5- or 30-minute) cache write. Hugging Face models are served
 // by whichever host the router picks, so they carry the lowest and highest host rates.
-export const MODEL_PRICES_CHECKED_AT = "2026-12-22";
+export const MODEL_PRICES_CHECKED_AT = "2026-12-28";
 
 const $ = (dollars) => Math.round(dollars * 1_000_000);
 /** input, cached input, cache write (or null), output, in dollars per million tokens. */
@@ -59,18 +59,19 @@ const PRICES = {
   // Meta: no cache-write fee and no long-context premium.
   "meta:muse-wonder-1.0": p(4, 0.2, 4, 20, { webSearch: $(0.0025) }),
   // Hugging Face: the lowest and highest rate any host charges (from the router's model list).
-  "huggingface:deepseek-ai/DeepSeek-V4.1-Flash-1214": hosts(p(0.034, 0.0001, null, 0.22), p(0.3, 0.0116, null, 1.2)),
-  "huggingface:deepseek-ai/DeepSeek-V4.1-Flash-1017": hosts(p(0.026, 0.001, null, 0.1), p(0.3, 0.0105, null, 1.2)),
+  "huggingface:deepseek-ai/DeepSeek-V4.1-Flash-1214": hosts(p(0.02, 0.0006, null, 0.1), p(0.9, 0.085, null, 3.65)),
+  "huggingface:deepseek-ai/DeepSeek-V4.1-Flash-1017": hosts(p(0.04, 0.00015, null, 0.23), p(0.39, 0.0111, null, 1.56)),
   "huggingface:deepseek-ai/DeepSeek-V4.1-Flash": hosts(p(0.05, 0.002, null, 0.2), p(0.3, 0.03, null, 1.2)),
-  "huggingface:deepseek-ai/DeepSeek-V4-Pro-0813": hosts(p(0.55, 0.04, null, 2), p(1.32, 0.3, null, 4.3)),
-  "huggingface:Qwen/Qwen4-35B-A3B": hosts(p(0.04, 0.003, null, 0.3), p(0.06, 0.04, null, 0.36)),
-  "huggingface:Qwen/Qwen3.8-27B": hosts(p(0.04, 0.018, null, 1.35), p(0.99, 0.99, null, 3.2)),
-  "huggingface:zai-org/GLM-5.3": hosts(p(0.0697, 0.03, null, 1.32), p(1.68, 0.312, null, 5.28)),
-  "huggingface:zai-org/GLM-5.3-Flash": hosts(p(0.0356, 0.012, null, 0.0784), p(0.225, 0.045, null, 0.75)),
-  "huggingface:moonshotai/Kimi-K3.1-Pro": hosts(p(0.2403, 0.1, null, 5), p(4, 0.25, null, 20)),
-  "huggingface:moonshotai/Kimi-K3": hosts(p(0.276, 0.107, null, 3.5), p(3, 0.3, null, 16.58)),
+  "huggingface:deepseek-ai/DeepSeek-V4-Pro-0813": hosts(p(0.9, 0.043, null, 2.6), p(1.32, 0.132, null, 3.96)),
+  "huggingface:Qwen/Qwen4-35B-A3B": hosts(p(0.02, 0.0015, null, 0.15), p(0.06, 0.02, null, 0.36)),
+  "huggingface:Qwen/Qwen3.8-27B": hosts(p(0.04, 0.018, null, 1.25), p(0.99, 0.99, null, 3.2)),
+  "huggingface:zai-org/GLM-5.4": hosts(p(0.9, 0.18, null, 2.4), p(1.4, 0.5, null, 6.5)),
+  "huggingface:zai-org/GLM-5.3": hosts(p(0.0774, 0.03, null, 1.5), p(1.68, 0.312, null, 5.28)),
+  "huggingface:zai-org/GLM-5.3-Flash": hosts(p(0.042, 0.012, null, 0.184), p(0.225, 0.05, null, 0.75)),
+  "huggingface:moonshotai/Kimi-K3.1-Pro": hosts(p(0.3, 0.05, null, 4.01), p(4, 0.25, null, 20)),
+  "huggingface:moonshotai/Kimi-K3": hosts(p(0.345, 0.118, null, 7.5), p(3, 0.3, null, 16.58)),
   "huggingface:Qwen/Qwen3.8-2.4T-A95B": p(2, 0.25, null, 6),
-  "huggingface:MiniMaxAI/MiniMax-M3.1-Flash": hosts(p(0.1, 0.013125, null, 0.3), p(0.15, 0.04, null, 0.6)),
+  "huggingface:MiniMaxAI/MiniMax-M3.1-Flash": hosts(p(0.09, 0.0075, null, 0.39), p(0.15, 0.015, null, 0.6)),
   "huggingface:MiniMaxAI/MiniMax-M3": hosts(p(0.23, 0.05, null, 0.96), p(0.3, 0.06, null, 1.2)),
   "huggingface:openai/gpt-oss-120b": hosts(p(0.03, 0.012, null, 0.15), p(0.35, 0.35, null, 0.95)),
   "huggingface:Qwen/Qwen3-Coder-480B-A35B-Instruct": p(0.3, 0.1, null, 1),

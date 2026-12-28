@@ -23,7 +23,7 @@ const EXPECTED_MODELS = {
     "deepseek-ai/DeepSeek-V4.1-Flash-1214",
     "deepseek-ai/DeepSeek-V4-Pro-0813",
     "Qwen/Qwen4-35B-A3B",
-    "zai-org/GLM-5.3",
+    "zai-org/GLM-5.4",
     "zai-org/GLM-5.3-Flash",
     "moonshotai/Kimi-K3.1-Pro",
     "Qwen/Qwen3.8-2.4T-A95B",

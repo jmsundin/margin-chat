@@ -41,7 +41,7 @@ describe("GPT-6 Luna (low reasoning) chat orchestration", () => {
     expect(analyses).toHaveLength(1);
     expect(analyses[0].routes).toEqual(expect.arrayContaining([
       expect.objectContaining({ key: "gemini-api:gemini-helium", tasks: ["summary"] }),
-      expect.objectContaining({ key: "huggingface-api:zai-org/GLM-5.3", tasks: ["coding"] }),
+      expect.objectContaining({ key: "huggingface-api:zai-org/GLM-5.4", tasks: ["coding"] }),
     ]));
     expect(result.metadata.execution).toMatchObject({ task: "summary", provider: "gemini-api", model: "gemini-helium",
       routing: { method: "luna", selectedModel: "gemini-helium" } });

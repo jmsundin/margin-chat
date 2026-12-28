@@ -14,7 +14,7 @@ export const PROFILE_EVIDENCE = Object.freeze({
     "https://docs.x.ai/developers/models",
     "https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1214",
     "https://huggingface.co/deepseek-ai/DeepSeek-V4-Pro-0813",
-    "https://huggingface.co/zai-org/GLM-5.3",
+    "https://huggingface.co/zai-org/GLM-5.4",
     "https://huggingface.co/zai-org/GLM-5.3-Flash",
     "https://huggingface.co/Qwen/Qwen4-35B-A3B",
     "https://huggingface.co/docs/inference-providers/index",
@@ -34,7 +34,7 @@ export function selectProfileModel(serviceId, { mode, task }, runtimeConfig) {
   let model = getRuntimeDefaultModelForService(runtimeConfig, serviceId);
   if (mode === "fast") model = FAST_MODELS[serviceId] ?? model;
   if (serviceId === "huggingface-api" && mode !== "fast") {
-    if (task === "coding") model = "zai-org/GLM-5.3";
+    if (task === "coding") model = "zai-org/GLM-5.4";
     if (task === "reasoning") model = "deepseek-ai/DeepSeek-V4-Pro-0813";
   }
   if (serviceId === "gemini-api" && mode !== "fast" && (task === "reasoning" || mode === "thorough")) {
