@@ -98,6 +98,67 @@ describe("walking Wikipedia without AI", () => {
     expect(calls.resolve.length).toBeLessThan(calls.outline.length);
   });
 
+  test("hands over what it finds a few articles at a time, each exactly once and in the order found", async () => {
+    const { sources, calls } = wiki();
+    const groups: string[][] = [];
+    const readsAtGroup: number[] = [];
+    const result = await runWalk({ start, settings: { steps: 3, maxArticles: 100, perArticle: 5 }, sources,
+      onFound: (articles) => { groups.push(articles.map((article) => article.topic.label)); readsAtGroup.push(calls.outline.length); } });
+    // Everything in the result was handed over, once, in the same order, before the walk returned.
+    expect(groups.flat()).toEqual(result.articles.map((article) => article.topic.label));
+    expect(new Set(groups.flat()).size).toBe(result.articles.length);
+    // Step 1 is one group, and after it no group waits for more than five articles to be read.
+    expect(groups[0]).toEqual(["Aging.1", "Aging.2", "Aging.3", "Aging.4", "Aging.5"]);
+    expect(readsAtGroup[0]).toBe(1);
+    expect(groups.length).toBe(1 + 1 + 5);
+    for (let index = 1; index < readsAtGroup.length; index += 1) expect(readsAtGroup[index] - readsAtGroup[index - 1]).toBeLessThanOrEqual(5);
+    expect(groups.every((group) => group.length > 0)).toBe(true);
+    // A parent is always handed over in an earlier group than its branches.
+    const groupOf = new Map(groups.flatMap((group, index) => group.map((label) => [label, index] as const)));
+    for (const label of groups.flat()) {
+      const parent = label.slice(0, label.lastIndexOf("."));
+      if (parent !== "Aging") expect(groupOf.get(parent)!).toBeLessThan(groupOf.get(label)!);
+    }
+  });
+
+  test("a stop keeps every group handed over so far, and hands over nothing after it", async () => {
+    const { sources } = wiki();
+    const controller = new AbortController();
+    const seen: string[] = [];
+    const result = await runWalk({ start, settings: { steps: 3, maxArticles: 100, perArticle: 5 }, sources, signal: controller.signal,
+      onFound: (articles) => { seen.push(...articles.map((article) => article.topic.label)); if (seen.length >= 30) controller.abort(); } });
+    expect(result.end).toBe("stopped");
+    expect(seen.length).toBeGreaterThanOrEqual(30);
+    expect(seen.length).toBeLessThan(100);
+    expect(result.articles.map((article) => article.topic.label)).toEqual(seen);
+  });
+
+  test("does not read on from an article that is no longer wanted", async () => {
+    const { sources, calls, idOf } = wiki();
+    const result = await runWalk({ start, settings: { steps: 3, maxArticles: 100, perArticle: 3 }, sources,
+      // The person removed Aging.2 from the map as soon as it appeared.
+      keep: (id) => id !== idOf("Aging.2") });
+    expect(calls.outline).not.toContain("Aging.2");
+    const labels = result.articles.map((article) => article.topic.label);
+    expect(labels).toContain("Aging.2");
+    expect(labels.some((label) => label.startsWith("Aging.2."))).toBe(false);
+    expect(labels).toContain("Aging.1.1.1");
+    expect(result.end).toBe("done");
+  });
+
+  test("uses bigger groups for a big step, so AI is not asked too often", async () => {
+    const { sources, calls } = wiki({ fanout: 8 });
+    sources.pick = async (request) => { calls.pick.push(request); return new Map(); };
+    await runWalk({ start, settings: { steps: 4, maxArticles: 300, perArticle: 5 }, sources });
+    expect(calls.pick.every((request) => request.articles.length <= 10)).toBe(true);
+    expect(calls.pick.filter((request) => request.step < 4).every((request) => request.articles.length <= 5)).toBe(true);
+    expect(calls.pick.some((request) => request.step === 4 && request.articles.length === 10)).toBe(true);
+    // The estimate shown before a walk is an upper one: the walk ends as soon as it has its 300.
+    expect(calls.pick.length).toBeLessThanOrEqual(estimateWalk({ steps: 4, maxArticles: 300, perArticle: 5 }).picks);
+    expect(estimateWalk({ steps: 4, maxArticles: 300, perArticle: 5 }).picks).toBe(1 + 1 + 5 + 13);
+    expect(estimateWalk().picks).toBe(7);
+  });
+
   test("stops at the article cap and gives every article of the last step a share of what is left", async () => {
     const { sources } = wiki({ fanout: 8 });
     const result = await runWalk({ start, settings: { steps: 3, maxArticles: 20, perArticle: 5 }, sources });

@@ -5,7 +5,8 @@ import type { WikipediaConnectionKind, WikipediaLinkCandidate } from "./wikipedi
  * A walk through Wikipedia (thread "Build the AI Wikipedia walk in the map"): from one article,
  * follow a few of its links, then a few links of each article found, for a set number of steps.
  * What comes back is a tree of articles and the links between them, for Explore to draw as one
- * landscape. Nothing here touches the vault.
+ * landscape. The articles are also handed over a few at a time while the walk runs (`onFound`), so
+ * Explore can show them as they are found. Nothing here touches the vault.
  *
  * The engine is pure: it reads Wikipedia only through the `sources` it is given, one request at a
  * time with a short pause between them, which is what Wikipedia's API etiquette asks of clients
@@ -24,8 +25,12 @@ export const WALK_ARTICLE_CHOICES = [25, 50, 100, 200, 300] as const;
 
 /** How many of an article's ranked links are offered to whoever picks (Wikipedia's order, or AI). */
 export const WALK_SHORTLIST = 24;
-/** Articles read, then picked and resolved together. Keeps an AI call and a stop both small. */
-const CHUNK = 20;
+/**
+ * Articles read, then picked and resolved together. What a group finds is handed over as soon as
+ * it is resolved (`onFound`), so groups are small: the map fills in every few seconds instead of
+ * once a step. A big step uses bigger groups, which keeps its AI calls few.
+ */
+export const walkGroupSize = (articlesInStep: number) => articlesInStep > 50 ? 10 : 5;
 /** Wikipedia resolves at most this many titles in one request. */
 const RESOLVE_BATCH = 50;
 /** Spare picks beyond the quota, since some links turn out to be redirects to pages already found. */
@@ -117,6 +122,17 @@ export interface WalkInput {
   sources: WalkSources;
   signal?: AbortSignal;
   onProgress?(progress: WalkProgress): void;
+  /**
+   * Called with each group of new articles as soon as it is found, in the order found. Every
+   * article of the result is handed over exactly once, before the walk returns, so a caller that
+   * shows them as they come has shown everything by the time the walk ends or is stopped.
+   */
+  onFound?(articles: WalkArticle[]): void;
+  /**
+   * Whether an article this walk found is still wanted, by its Wikidata id. One that is not, such
+   * as a topic the person removed from the map while the walk ran, is not read for its links.
+   */
+  keep?(id: string): boolean;
 }
 
 const titleKey = (title: string) => title.replace(/_/g, " ").replace(/\s+/g, " ").trim().toLocaleLowerCase("en-US");
@@ -140,8 +156,9 @@ export function estimateWalk(partial: Partial<WalkSettings> = {}): { reads: numb
     const quota = Math.min(perArticle, Math.max(1, Math.ceil(remaining / frontier)));
     const added = Math.min(remaining, frontier * quota);
     reads += frontier;
-    picks += Math.ceil(frontier / CHUNK);
-    requests += frontier + Math.ceil((frontier * (quota + SPARE)) / RESOLVE_BATCH);
+    const group = walkGroupSize(frontier), groups = Math.ceil(frontier / group);
+    picks += groups;
+    requests += frontier + groups * Math.ceil((Math.min(group, frontier) * (quota + SPARE)) / RESOLVE_BATCH);
     found += added;
     frontier = added;
   }
@@ -167,7 +184,7 @@ export function estimateWalkPickTokens(partial: Partial<WalkSettings> = {}, inte
  * found with `end` saying how it ended, so nothing already found is lost. It throws only when
  * the starting article itself cannot be read.
  */
-export async function runWalk({ start, startTitle, known = [], settings: partial, sources, signal, onProgress }: WalkInput): Promise<WalkResult> {
+export async function runWalk({ start, startTitle, known = [], settings: partial, sources, signal, onProgress, onFound, keep }: WalkInput): Promise<WalkResult> {
   const settings = walkSettings(partial);
   const pause = sources.pause ?? defaultPause;
   const stopped = () => signal?.aborted === true;
@@ -205,13 +222,15 @@ export async function runWalk({ start, startTitle, known = [], settings: partial
     // When the cap is near, every article of this step still gets a share of what is left.
     const quota = Math.min(settings.perArticle, Math.max(1, Math.ceil(remainingAtStep / frontier.length)));
     const next: string[] = [];
-    for (let at = 0; at < frontier.length; at += CHUNK) {
+    const group = walkGroupSize(frontier.length);
+    for (let at = 0; at < frontier.length; at += group) {
       if (articles.length >= settings.maxArticles) { end = "limit"; break walk; }
-      const chunk = frontier.slice(at, at + CHUNK);
+      const chunk = frontier.slice(at, at + group);
       // 1. Read each article's links, one request at a time.
       const offered: WalkPickArticle[] = [];
       for (const id of chunk) {
         if (stopped()) { end = "stopped"; break walk; }
+        if (id !== start.id && keep && !keep(id)) continue;
         const title = titleOf.get(id)!;
         onProgress?.({ step, steps: settings.steps, found: articles.length, maxArticles: settings.maxArticles, read, reading: title });
         let outline;
@@ -270,7 +289,7 @@ export async function runWalk({ start, startTitle, known = [], settings: partial
         }
       }
       // 4. Add what is new, each under the article that led to it first.
-      let addedHere = 0;
+      const foundFrom = articles.length;
       for (const article of offered) {
         let added = 0;
         for (const candidate of wanted.get(article.id) ?? []) {
@@ -285,10 +304,10 @@ export async function runWalk({ start, startTitle, known = [], settings: partial
           parentOf.set(topic.id, article.id);
           articles.push({ topic, parentId: article.id, depth: step, kind: candidate.kind, section: candidate.section });
           next.push(topic.id);
-          added += 1; addedHere += 1;
+          added += 1;
         }
       }
-      if (addedHere) stepsDone = step;
+      if (articles.length > foundFrom) { stepsDone = step; onFound?.(articles.slice(foundFrom)); }
       onProgress?.({ step, steps: settings.steps, found: articles.length, maxArticles: settings.maxArticles, read, reading: "" });
     }
     if (articles.length >= settings.maxArticles && step < settings.steps) end = "limit";
