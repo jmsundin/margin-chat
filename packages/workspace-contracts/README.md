@@ -59,5 +59,9 @@ Roadmaps (`roadmap.mjs`) are ordinary documents with frontmatter `type: "roadmap
 and a `roadmap: { version: 1, stages, nodes }` entry in the registry. Nodes point
 at a document or block (`target: { docId, blockId? }`) and carry personal
 `status`/`proof`; prerequisites come from `depends-on` relations between target
-documents plus a node's own `dependsOn` for block targets. Readers keep valid
-entries and drop malformed ones (`normalizeRoadmap`). Run `bun test tests/roadmap.test.ts`.
+documents plus a node's own `dependsOn` for block targets. A step can also live in
+the roadmap's own page: its target is then the roadmap document itself and
+`blockId` names a `###` heading there, with the step's notes on the lines under
+it; such a node keeps a `title`, and a stage may name its `##` heading with
+`blockId`. Readers keep valid entries and drop malformed ones
+(`normalizeRoadmap`). Run `bun test tests/roadmap.test.ts`.

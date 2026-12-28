@@ -83,7 +83,7 @@ export function MapRoadmapCourse({ path, trail, conversations, currentDocId, ste
   conversations: Record<string, Conversation>;
   currentDocId: string | null;
   onOpen(docId: string): void;
-  /** A stage opens as a document: an index of its lessons, like any other node. */
+  /** A stage opens its heading in the roadmap's own page (an older roadmap's stage may still open its index document). */
   onOpenStage(stageId: string): void;
   /** Go into a lesson that has its own roadmap. */
   onGoIn(pathId: string): void;
@@ -116,7 +116,7 @@ export function MapRoadmapCourse({ path, trail, conversations, currentDocId, ste
     hostRef.current?.querySelector(".is-current")?.scrollIntoView?.({ block: "nearest" });
   }, [currentDocId, path.id]);
   const layout = layoutCourse(path, width);
-  // A stage is a document like any other: its index is open when it is the document being read.
+  // A stage is marked open when it is what the map is on: its heading in the roadmap's page, or an older index document.
   const openStageId = layout.stages.find((stage) => currentDocId === stageDocumentId(path.id, stage.id))?.id ?? null;
   const openLesson = onOpen;
   const stageById = new Map(layout.stages.map((stage) => [stage.id, stage]));
@@ -170,8 +170,8 @@ export function MapRoadmapCourse({ path, trail, conversations, currentDocId, ste
       <div className="map-course-start" style={{ top: 12, left: layout.narrow ? 16 : layout.width / 2, transform: layout.narrow ? undefined : "translateX(-50%)" }}>Start</div>
       {layout.stages.map((stage) => <button key={stage.id} type="button" className={`map-course-stage${stage.id === openStageId ? " is-open" : ""}`}
         style={{ left: stage.x, top: stage.y, width: stage.width, height: stage.height }} aria-current={stage.id === openStageId ? "page" : undefined}
-        aria-label={`Stage ${stage.number}: ${stage.title}, ${stage.done} of ${stage.total} done. Open its index`}
-        title="Open this stage: what each of its lessons covers" onClick={() => onOpenStage(stage.id)}>
+        aria-label={`Stage ${stage.number}: ${stage.title}, ${stage.done} of ${stage.total} done. Open it in the roadmap's page`}
+        title="Open this stage in the roadmap's page" onClick={() => onOpenStage(stage.id)}>
         <span className="map-course-stage-number">{stage.number}</span>
         <strong>{stage.title}</strong>
         <em>{stage.done}/{stage.total}</em>
@@ -183,7 +183,7 @@ export function MapRoadmapCourse({ path, trail, conversations, currentDocId, ste
         return <div key={step.docId} className={`map-course-lesson is-${step.status}${step.optional ? " is-optional" : ""}${next ? " is-next" : ""}${step.docId === currentDocId ? " is-current" : ""}${marks}`}
           style={{ left: x, top: y, width: w, height: h }}>
           <button type="button" className="map-course-open" disabled={step.drafting} title={step.drafting ? "AI is still writing this roadmap" : undefined} onClick={() => openLesson(step.docId)}
-            aria-label={`Lesson ${step.number}: ${step.title}${step.optional ? " (optional)" : ""}, ${STATUS_WORDS[step.status]}${next ? ", next up" : ""}`}>
+            aria-label={`Lesson ${step.number}: ${step.title}${step.optional ? " (optional)" : ""}, ${STATUS_WORDS[step.status]}${next ? ", next up" : ""}${step.inPage ? ", in the roadmap's page" : ""}`}>
             <span className="map-course-title">{step.title}</span>
             {next ? <span className="map-course-next" aria-hidden="true">Next</span> : null}
             {step.status === "done" ? <span className="map-course-mark" aria-hidden="true">✓</span> : step.status === "learning" ? <span className="map-course-mark is-learning" aria-hidden="true" /> : null}

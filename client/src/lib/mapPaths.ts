@@ -2,6 +2,7 @@ import { createMapNote } from "./graphWorkspaceEdits";
 import { applyRoadmapChange, buildRoadmapGraph, getRoadmap, makeRoadmapDocument, newRoadmapId, roadmapNodeTitle, roadmapStatus } from "./roadmap";
 import type { RoadmapDraftPreview } from "./chatStream";
 import type { AgentRoadmapProposal, AppState, Conversation, RoadmapStatus } from "../types";
+import { isPageStep, pageStepId } from "./roadmapPage";
 
 /**
  * A path is a roadmap drawn on the Map: an ordered walk through notes that stay
@@ -11,7 +12,13 @@ import type { AgentRoadmapProposal, AppState, Conversation, RoadmapStatus } from
  */
 export interface MapPathStep {
   nodeId: string;
+  /**
+   * What the step goes by on the map: its document's id, or, for a step kept in the roadmap's
+   * own page, its page step id (`pageStepId`), which opens the page at the step's heading.
+   */
   docId: string;
+  /** The step lives in the roadmap's page: a heading there with its notes under it, not a document. */
+  inPage?: true;
   title: string;
   status: RoadmapStatus;
   stageId: string;
@@ -20,7 +27,7 @@ export interface MapPathStep {
   number: number;
   /** A side lesson: drawn dashed, and never marked next. */
   optional: boolean;
-  /** Doc ids this step needs first, and doc ids it unlocks. */
+  /** Steps (by `docId`) this step needs first, and the ones it unlocks. */
   needs: string[];
   unlocks: string[];
   /** A lesson AI is still writing: shown as it streams in, before the roadmap is saved. Not openable yet. */
@@ -48,24 +55,32 @@ export function listMapPaths(conversations: Record<string, Conversation>): MapPa
   return Object.values(conversations).filter(isPathDocument)
     .sort((a, b) => (b.updatedAt ?? "").localeCompare(a.updatedAt ?? "") || a.id.localeCompare(b.id))
     .map((conversation) => {
+      // Steps kept in the roadmap's own page count like any other.
       const nodes = getRoadmap(conversation).nodes.filter((node) => conversations[node.target.docId]);
       return { id: conversation.id, name: conversation.title || "Untitled path", total: nodes.length,
         finished: nodes.filter((node) => node.status === "done" || node.status === "skipped").length };
     });
 }
 
-/** A path's steps in reading order (stage by stage, prerequisites first). Steps whose document is gone are left out. */
+/**
+ * A path's steps in reading order (stage by stage, prerequisites first). Steps whose document is gone are left out.
+ * Steps kept in the roadmap's own page each count, though they share that one document.
+ */
 export function buildMapPath(conversation: Conversation, conversations: Record<string, Conversation>): MapPath {
-  const graph = buildRoadmapGraph(getRoadmap(conversation), conversations);
-  const docOf = (nodeId: string) => graph.nodesById.get(nodeId)?.target.docId;
+  const graph = buildRoadmapGraph(getRoadmap(conversation), conversations, conversation.id);
+  const docOf = (nodeId: string) => {
+    const node = graph.nodesById.get(nodeId);
+    return node && (isPageStep(node, conversation.id) ? pageStepId(conversation.id, node.id) : node.target.docId);
+  };
   const steps: MapPathStep[] = [];
   const seen = new Set<string>();
   for (const stage of graph.stages) {
     for (const row of stage.rows) for (const nodeId of row.nodeIds) {
       const node = graph.nodesById.get(nodeId);
-      if (!node || graph.missing.has(nodeId) || seen.has(node.target.docId)) continue;
-      seen.add(node.target.docId);
-      steps.push({ nodeId, docId: node.target.docId, title: roadmapNodeTitle(node, conversations), status: roadmapStatus(node),
+      const docId = docOf(nodeId);
+      if (!node || !docId || graph.missing.has(nodeId) || seen.has(docId)) continue;
+      seen.add(docId);
+      steps.push({ nodeId, docId, ...(isPageStep(node, conversation.id) ? { inPage: true as const } : {}), title: roadmapNodeTitle(node, conversations), status: roadmapStatus(node),
         stageId: stage.id, stageTitle: stage.title, number: steps.length + 1, optional: node.optional === true, needs: [], unlocks: [] });
     }
   }
@@ -177,6 +192,48 @@ export function createMapPath(state: AppState, args: { id: string; noteId: strin
       }
       if (!optional) before = nodeId;
     });
+  }
+  return next;
+}
+
+/** One lesson of a course made in one go: a document the vault already has, or a title and notes kept in the roadmap's own page. */
+export interface MapCourseLesson { docId?: string; title: string; notes?: string; optional?: boolean; status?: RoadmapStatus; nodeId: string; blockId: string }
+
+/**
+ * A new roadmap with several stages (a public roadmap added to the vault). A lesson the vault already
+ * has a note for points at that note; every other lesson is written into the roadmap's own page, as a
+ * heading in its stage with its notes under it, so adding a roadmap makes one document. Lessons need
+ * the one before them, side lessons hang off the main line, and progress carries over.
+ */
+export function createMapCourse(state: AppState, args: { id: string; noteId: string; title: string; createdAt: string;
+  stages: { title: string; stageId: string; blockId: string; lessons: MapCourseLesson[] }[] }): AppState {
+  const made = createMapNote(state, { id: args.id, noteId: args.noteId, createdAt: args.createdAt, title: args.title });
+  const note = made.conversations[args.id];
+  if (!note) return state;
+  const stages = args.stages.filter((stage) => stage.lessons.length);
+  let next: AppState = { ...made, activeConversationId: state.activeConversationId, rootId: state.rootId,
+    conversations: { ...made.conversations, [args.id]: { ...makeRoadmapDocument(note, args.createdAt), roadmap: { version: 1, stages: stages.map((stage) => ({ id: stage.stageId, title: stage.title })), nodes: [] } } } };
+  const change = (edit: Parameters<typeof applyRoadmapChange>[2]) => {
+    const result = applyRoadmapChange(next, args.id, edit, args.createdAt);
+    if (!result.error) next = result.state;
+    return !result.error;
+  };
+  const placed = new Set<string>();
+  let before: string | undefined;
+  for (const stage of stages) {
+    change({ kind: "stage-heading", stageId: stage.stageId, blockId: stage.blockId });
+    for (const lesson of stage.lessons) {
+      const existing = lesson.docId && next.conversations[lesson.docId] && lesson.docId !== args.id && !placed.has(lesson.docId) ? lesson.docId : null;
+      if (existing) placed.add(existing);
+      const added = existing ? change({ kind: "add-node", stageId: stage.stageId, target: { docId: existing }, nodeId: lesson.nodeId })
+        : Boolean(lesson.title.trim()) && change({ kind: "add-step", stageId: stage.stageId, title: lesson.title, notes: lesson.notes ?? "", nodeId: lesson.nodeId, blockId: lesson.blockId, authorship: "ai" });
+      if (!added) continue;
+      if (lesson.optional) change({ kind: "optional", nodeId: lesson.nodeId, optional: true });
+      if (lesson.status && lesson.status !== "not-started") change({ kind: "status", nodeId: lesson.nodeId, status: lesson.status });
+      // A loop is refused; the step simply has no arrow in.
+      if (before) change({ kind: "add-prerequisite", nodeId: lesson.nodeId, prerequisiteId: before });
+      if (!lesson.optional) before = lesson.nodeId;
+    }
   }
   return next;
 }

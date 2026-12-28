@@ -4,23 +4,14 @@ import type { MapPath } from "./mapPaths";
 import type { Conversation } from "../types";
 
 /**
- * A roadmap's stage opens as a document of its own, like every other node: an index that
- * says where the stage sits and links to each of its lessons with a line on what it covers.
- * It lives under the roadmap, made the first time the stage is opened, and is the user's
- * from then on. A link followed from it opens the lesson in the index's place.
+ * Older roadmaps: a stage opened as a document of its own, an index that says where the
+ * stage sits and links to each of its lessons with a line on what it covers. It lived under
+ * the roadmap, made the first time the stage was opened, and was the user's from then on.
+ * A stage now opens its heading in the roadmap's own page and no index is made; an index
+ * that already exists still opens, and a link followed from it opens the lesson in its place.
  */
 
-const STAGE_MARK = ".stage.";
-
-/** The stage's document id: the roadmap's, then the stage's, so the same stage always opens the same document. */
-export function stageDocumentId(pathId: string, stageId: string) {
-  return `${pathId}${STAGE_MARK}${stageId}`.slice(0, 200);
-}
-
-/** A document made as a roadmap stage's index. */
-export function isStageDocumentId(id: string) {
-  return id.includes(STAGE_MARK);
-}
+export { isStageDocumentId, stageDocumentId } from "./roadmapPage";
 
 /** One line on what a lesson covers: its first sentences, without the title it repeats. */
 export function lessonSummary(conversation: Conversation | undefined, limit = 150): string {

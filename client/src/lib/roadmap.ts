@@ -1,8 +1,11 @@
 import { createEmptyRoadmap, normalizeRoadmap, ROADMAP_NODE_TYPE } from "@margin-chat/workspace-contracts";
-import { addAIChildNodes } from "./aiChildNodes";
 import type { AgentRoadmapProposal, AppState, Conversation, Roadmap, RoadmapNode, RoadmapStatus } from "../types";
 import { setDocumentRelation } from "./documentRelations";
 import { LEARNING_LANGUAGES, languageName, type LanguagePair } from "./languageLearning";
+import { addPageStep, arrangeRoadmapPage, isPageStep, pageSegments, pageStepTitle, plainPreview, renamePageHeading, resolvePageHeadings, withStageHeading, withoutPageStepSection } from "./roadmapPage";
+import { getEditableDocument } from "./editableDocument";
+
+export { plainPreview };
 
 /** A prerequisite: `from` needs `to` first. `source` says where the edge is stored. */
 export interface RoadmapEdge { from: string; to: string; source: "relation" | "local" }
@@ -29,8 +32,18 @@ export const ROADMAP_STATUS_LABELS: Record<RoadmapStatus, string> = {
   "not-started": "Not started", learning: "Learning", done: "Done", skipped: "Skipped",
 };
 
+const normalized = new WeakMap<object, Roadmap>();
+
+/** A document's roadmap, checked once per saved value, so the same roadmap comes back while nothing changed. */
 export function getRoadmap(conversation: Conversation): Roadmap {
-  return normalizeRoadmap(conversation.roadmap) ?? createEmptyRoadmap();
+  const stored = conversation.roadmap;
+  if (!stored) return createEmptyRoadmap();
+  let roadmap = normalized.get(stored);
+  if (!roadmap) {
+    roadmap = normalizeRoadmap(stored) ?? createEmptyRoadmap();
+    normalized.set(stored, roadmap);
+  }
+  return roadmap;
 }
 
 export function roadmapStatus(node: RoadmapNode): RoadmapStatus {
@@ -87,7 +100,7 @@ export function findRoadmapCycle(edges: RoadmapEdge[], from: string, to: string)
  * prerequisite, stages keep their saved order, and each row is in saved node
  * order. The same roadmap draws the same picture on every device.
  */
-export function buildRoadmapGraph(roadmap: Roadmap, conversations: Record<string, Conversation>): RoadmapGraph {
+export function buildRoadmapGraph(roadmap: Roadmap, conversations: Record<string, Conversation>, roadmapId?: string): RoadmapGraph {
   const nodesById = new Map(roadmap.nodes.map((node) => [node.id, node]));
   const edges = roadmapEdges(roadmap, conversations);
   const needs = new Map<string, string[]>();
@@ -132,9 +145,12 @@ export function buildRoadmapGraph(roadmap: Roadmap, conversations: Record<string
   };
   for (const node of ordered) rowOf(node.id);
 
+  // A step in the roadmap's own page is never missing: it keeps its name on the roadmap even if its heading is lost.
   const missing = new Set(roadmap.nodes.filter((node) => {
     const target = conversations[node.target.docId];
-    return !target || (node.target.blockId && !target.document?.blocks.some((block) => block.id === node.target.blockId));
+    if (!target) return true;
+    if (roadmapId !== undefined && isPageStep(node, roadmapId)) return false;
+    return Boolean(node.target.blockId) && !getEditableDocument(target).blocks.some((block) => block.id === node.target.blockId);
   }).map((node) => node.id));
   const nextUp = new Set(roadmap.nodes.filter((node) => !isFinished(node) && !missing.has(node.id)
     && (needs.get(node.id) ?? []).every((id) => ignored.has(`${node.id}\0${id}`) || isFinished(nodesById.get(id)!))).map((node) => node.id));
@@ -157,8 +173,13 @@ export function buildRoadmapGraph(roadmap: Roadmap, conversations: Record<string
 }
 
 export function roadmapNodeTitle(node: RoadmapNode, conversations: Record<string, Conversation>): string {
-  if (node.title) return node.title;
   const target = conversations[node.target.docId];
+  // A step in the roadmap's own page is named by its heading there, so renaming it in the page renames the step.
+  if (target?.nodeType === ROADMAP_NODE_TYPE && node.target.blockId) {
+    const own = getRoadmap(target);
+    if (resolvePageHeadings(target, own).steps.has(node.id)) return pageStepTitle(target, own, node);
+  }
+  if (node.title) return node.title;
   if (!target) return "Missing document";
   if (node.target.blockId) {
     const block = target.document?.blocks.find((item) => item.id === node.target.blockId);
@@ -168,19 +189,7 @@ export function roadmapNodeTitle(node: RoadmapNode, conversations: Record<string
   return target.title || "Untitled document";
 }
 
-/** Plain text only: previews never render a target's HTML or interactive Markdown. */
-export function plainPreview(content: string): string {
-  return content
-    .replace(/^\s*(`{3,}|~{3,}).*$/gm, "")
-    .replace(/!?\[\[([^\]|#]*)(?:#[^\]|]*)?(?:\|([^\]]*))?\]\]/g, (_, target: string, label?: string) => label || target)
-    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/<[^>]*>/g, "")
-    .replace(/^\s*(?:#{1,6}\s+|>\s*|[-+*]\s+|\d+[.)]\s+)+/gm, "")
-    .replace(/[*`~]+/g, "")
-    .replace(/\s+/g, " ").trim();
-}
-
-export function newRoadmapId(prefix: "node" | "stage") {
+export function newRoadmapId(prefix: "node" | "stage" | "block") {
   return `${prefix}-${crypto.randomUUID().slice(0, 8)}`;
 }
 
@@ -197,6 +206,10 @@ export type RoadmapChange =
   | { kind: "proof"; nodeId: string; proof: string }
   | { kind: "optional"; nodeId: string; optional: boolean }
   | { kind: "add-node"; stageId: string; target: RoadmapNode["target"]; nodeId?: string }
+  /** A step written into the roadmap's own page: a heading in its stage, with its notes under it. */
+  | { kind: "add-step"; stageId: string; title: string; notes?: string; nodeId?: string; blockId?: string; stageBlockId?: string; authorship?: "ai" | "user" }
+  /** Give a stage its heading in the roadmap's page, if it has none. */
+  | { kind: "stage-heading"; stageId: string; blockId?: string }
   | { kind: "relink"; nodeId: string; target: RoadmapNode["target"] }
   | { kind: "remove-node"; nodeId: string }
   | { kind: "move-node"; nodeId: string; stageId?: string; direction?: -1 | 1 }
@@ -217,8 +230,31 @@ const swap = <T,>(items: T[], index: number, other: number) => {
   return next;
 };
 
+const replaceConversation = (state: AppState, conversation: Conversation): AppState =>
+  state.conversations[conversation.id] === conversation ? state : { ...state, conversations: { ...state.conversations, [conversation.id]: conversation } };
+
+/** Change the roadmap's page (its headings and the notes under them) through `change`; the roadmap it carries is kept checked. */
+function withPage(state: AppState, roadmapId: string, change: (conversation: Conversation, roadmap: Roadmap) => Conversation | null): AppState {
+  const conversation = state.conversations[roadmapId];
+  if (!conversation) return state;
+  const next = change(conversation, getRoadmap(conversation));
+  if (!next || next === conversation) return state;
+  const roadmap = normalizeRoadmap(next.roadmap);
+  return roadmap ? replaceConversation(state, { ...next, roadmap }) : state;
+}
+
+/** Put the page's sections in the roadmap's order: stage by stage, each stage's steps as the roadmap lists them. */
+export function arrangeRoadmapPageOrder(state: AppState, roadmapId: string, updatedAt: string): AppState {
+  return withPage(state, roadmapId, (conversation, roadmap) => {
+    const graph = buildRoadmapGraph(roadmap, state.conversations, roadmapId);
+    const order = graph.stages.filter((stage) => !stage.unknown).map((stage) => ({ stageId: stage.id, nodeIds: stage.rows.flatMap((row) => row.nodeIds) }));
+    return arrangeRoadmapPage(conversation, roadmap, order, updatedAt);
+  });
+}
+
 /**
- * Apply one edit. A prerequisite between two whole documents is written as a
+ * Apply one edit. A step that lives in the roadmap's page keeps its heading in step: renaming,
+ * moving or removing it changes the page too. A prerequisite between two whole documents is written as a
  * `depends-on` relation on the dependent document, so other views see it too;
  * otherwise it is kept on the roadmap. Loops are refused with the loop named.
  */
@@ -240,14 +276,33 @@ export function applyRoadmapChange(state: AppState, roadmapId: string, change: R
       return { state: nodes((node) => node.id !== change.nodeId ? node : (({ optional: _optional, ...rest }) => change.optional ? { ...rest, optional: true as const } : rest)(node)) };
     case "proof":
       return { state: nodes((node) => node.id !== change.nodeId ? node : (({ proof: _proof, ...rest }) => change.proof.trim() ? { ...rest, proof: change.proof } : rest)(node)) };
-    case "rename-node":
-      return { state: nodes((node) => node.id !== change.nodeId ? node : (({ title: _title, ...rest }) => change.title.trim() ? { ...rest, title: change.title } : rest)(node)) };
+    case "rename-node": {
+      const renamed = nodes((node) => node.id !== change.nodeId ? node : (({ title: _title, ...rest }) => change.title.trim() ? { ...rest, title: change.title } : rest)(node));
+      const node = roadmap.nodes.find((item) => item.id === change.nodeId);
+      if (!node || !isPageStep(node, roadmapId) || !change.title.trim()) return { state: node && isPageStep(node, roadmapId) ? state : renamed };
+      return { state: withPage(renamed, roadmapId, (page, current) => renamePageHeading(page, current, "step", change.nodeId, change.title, updatedAt)) };
+    }
     case "relink":
       return { state: nodes((node) => node.id === change.nodeId ? { ...node, target: change.target } : node) };
-    case "remove-node":
-      return { state: withRoadmap(state, roadmapId, (current) => ({ ...current, nodes: current.nodes
+    case "remove-node": {
+      const leaving = roadmap.nodes.find((node) => node.id === change.nodeId);
+      // Its section leaves the page with it, unless the user wrote in it: then the text stays as ordinary text.
+      const page = leaving && isPageStep(leaving, roadmapId) ? withPage(state, roadmapId, (conversation, current) => withoutPageStepSection(conversation, current, change.nodeId, updatedAt)) : state;
+      return { state: withRoadmap(page, roadmapId, (current) => ({ ...current, nodes: current.nodes
         .filter((node) => node.id !== change.nodeId)
         .map((node) => node.dependsOn?.includes(change.nodeId) ? { ...node, dependsOn: node.dependsOn.filter((id) => id !== change.nodeId) } : node) }), updatedAt) };
+    }
+    case "add-step": {
+      if (!change.title.trim()) return { state, error: "Give the step a name." };
+      const stageId = roadmap.stages.some((stage) => stage.id === change.stageId) ? change.stageId : roadmap.stages[0]?.id;
+      const staged = stageId ? state : withRoadmap(state, roadmapId, (current) => ({ ...current, stages: [{ id: newRoadmapId("stage"), title: "Stage 1" }] }), updatedAt);
+      const next = withPage(staged, roadmapId, (conversation, current) => addPageStep(conversation, current, {
+        nodeId: change.nodeId ?? newRoadmapId("node"), stageId: stageId ?? current.stages[0].id, title: change.title, notes: change.notes,
+        blockId: change.blockId ?? newRoadmapId("block"), stageBlockId: change.stageBlockId ?? newRoadmapId("block"), authorship: change.authorship ?? "user" }, updatedAt));
+      return next === staged ? { state, error: "Couldn't add the step to this roadmap's page." } : { state: next };
+    }
+    case "stage-heading":
+      return { state: withPage(state, roadmapId, (conversation, current) => withStageHeading(conversation, current, change.stageId, { blockId: change.blockId ?? newRoadmapId("block"), at: updatedAt })) };
     case "add-node": {
       const stageId = roadmap.stages.some((stage) => stage.id === change.stageId) ? change.stageId : roadmap.stages[0]?.id;
       const withStage = stageId ? roadmap : { ...roadmap, stages: [{ id: newRoadmapId("stage"), title: "Stage 1" }] };
@@ -261,10 +316,13 @@ export function applyRoadmapChange(state: AppState, roadmapId: string, change: R
       if (!moving) return { state };
       if (change.stageId !== undefined) {
         const order = Math.max(-1, ...roadmap.nodes.filter((node) => node.stage === change.stageId).map((node) => node.order)) + 1;
-        return { state: nodes((node) => node.id === moving.id ? { ...node, stage: change.stageId!, order } : node) };
+        const moved = nodes((node) => node.id === moving.id ? { ...node, stage: change.stageId!, order } : node);
+        // The step's section moves with it, under its new stage's heading.
+        const headed = isPageStep(moving, roadmapId) ? withPage(moved, roadmapId, (conversation, current) => withStageHeading(conversation, current, change.stageId!, { blockId: newRoadmapId("block"), at: updatedAt })) : moved;
+        return { state: arrangeRoadmapPageOrder(headed, roadmapId, updatedAt) };
       }
       // Earlier or later within the node's row: rows are set by prerequisites.
-      const graph = buildRoadmapGraph(roadmap, state.conversations);
+      const graph = buildRoadmapGraph(roadmap, state.conversations, roadmapId);
       const row = graph.stages.flatMap((stage) => stage.rows).find((item) => item.nodeIds.includes(moving.id));
       const index = row?.nodeIds.indexOf(moving.id) ?? -1;
       const neighbor = row?.nodeIds[index + (change.direction ?? 1)];
@@ -273,21 +331,31 @@ export function applyRoadmapChange(state: AppState, roadmapId: string, change: R
       const reordered = swap(row.nodeIds, index, index + (change.direction ?? 1));
       const base = Math.min(...row.nodeIds.map((id) => graph.nodesById.get(id)!.order));
       const orders = new Map(reordered.map((id, position) => [id, base + position]));
-      return { state: nodes((node) => orders.has(node.id) ? { ...node, order: orders.get(node.id)! } : node) };
+      return { state: arrangeRoadmapPageOrder(nodes((node) => orders.has(node.id) ? { ...node, order: orders.get(node.id)! } : node), roadmapId, updatedAt) };
     }
     case "add-stage":
       return { state: withRoadmap(state, roadmapId, (current) => ({ ...current,
         stages: [...current.stages, { id: change.stageId ?? newRoadmapId("stage"), title: change.title.trim() || `Stage ${current.stages.length + 1}` }] }), updatedAt) };
-    case "rename-stage":
-      return { state: withRoadmap(state, roadmapId, (current) => ({ ...current,
-        stages: current.stages.map((stage) => stage.id === change.stageId ? { ...stage, title: change.title.trim() || stage.title } : stage) }), updatedAt) };
+    case "rename-stage": {
+      const renamed = withRoadmap(state, roadmapId, (current) => ({ ...current,
+        stages: current.stages.map((stage) => stage.id === change.stageId ? { ...stage, title: change.title.trim() || stage.title } : stage) }), updatedAt);
+      return { state: change.title.trim() ? withPage(renamed, roadmapId, (conversation, current) => renamePageHeading(conversation, current, "stage", change.stageId, change.title, updatedAt)) : renamed };
+    }
     case "move-stage": {
       const index = roadmap.stages.findIndex((stage) => stage.id === change.stageId);
-      return { state: withRoadmap(state, roadmapId, (current) => ({ ...current, stages: swap(current.stages, index, index + change.direction) }), updatedAt) };
+      return { state: arrangeRoadmapPageOrder(withRoadmap(state, roadmapId, (current) => ({ ...current, stages: swap(current.stages, index, index + change.direction) }), updatedAt), roadmapId, updatedAt) };
     }
-    case "remove-stage":
+    case "remove-stage": {
       if (roadmap.nodes.some((node) => node.stage === change.stageId)) return { state, error: "Move or remove this stage's nodes first." };
-      return { state: withRoadmap(state, roadmapId, (current) => ({ ...current, stages: current.stages.filter((stage) => stage.id !== change.stageId) }), updatedAt) };
+      // An empty stage's heading goes with it; a heading with text under it stays as ordinary text.
+      const page = withPage(state, roadmapId, (conversation, current) => {
+        const segment = pageSegments(conversation, current).find((item) => item.kind === "stage" && item.id === change.stageId);
+        if (!segment || segment.blocks.length !== 1) return conversation;
+        const blocks = getEditableDocument(conversation).blocks.filter((block) => block !== segment.blocks[0]);
+        return blocks.length ? { ...conversation, document: { ...getEditableDocument(conversation), blocks }, updatedAt } : conversation;
+      });
+      return { state: withRoadmap(page, roadmapId, (current) => ({ ...current, stages: current.stages.filter((stage) => stage.id !== change.stageId) }), updatedAt) };
+    }
     case "add-prerequisite": {
       const node = roadmap.nodes.find((item) => item.id === change.nodeId);
       const prerequisite = roadmap.nodes.find((item) => item.id === change.prerequisiteId);
@@ -302,6 +370,7 @@ export function applyRoadmapChange(state: AppState, roadmapId: string, change: R
       const sourceId = node.target.docId;
       const targetId = prerequisite.target.docId;
       if (!node.target.blockId && !prerequisite.target.blockId && sourceId !== targetId
+        && !isPageStep(node, roadmapId) && !isPageStep(prerequisite, roadmapId)
         && state.conversations[sourceId] && state.conversations[targetId]) {
         const next = setDocumentRelation(state, { sourceId, targetId, type: "depends-on", updatedAt });
         if (next !== state) return { state: next };
@@ -334,18 +403,18 @@ export function unmakeRoadmapDocument(conversation: Conversation, updatedAt: str
   return { ...rest, updatedAt };
 }
 
-/** A roadmap's current stages and steps as the AI reads them: each step by its node ID, with its document, progress and needs. */
+/** A roadmap's current stages and steps as the AI reads them: each step by its node ID, with its document (empty for a step kept in the roadmap's own page), progress and needs. */
 export interface RoadmapOutline {
   stages: { title: string; steps: { step_id: string; title: string; document_id: string; status: RoadmapStatus; optional?: true; needs: string[] }[] }[];
 }
 
 export function roadmapOutline(conversation: Conversation, conversations: Record<string, Conversation>): RoadmapOutline | null {
   if (conversation.nodeType !== ROADMAP_NODE_TYPE) return null;
-  const graph = buildRoadmapGraph(getRoadmap(conversation), conversations);
+  const graph = buildRoadmapGraph(getRoadmap(conversation), conversations, conversation.id);
   return { stages: graph.stages.filter((stage) => stage.total).map((stage) => ({ title: stage.title,
     steps: stage.rows.flatMap((row) => row.nodeIds).map((id) => {
       const node = graph.nodesById.get(id)!;
-      return { step_id: id, title: roadmapNodeTitle(node, conversations), document_id: node.target.docId, status: roadmapStatus(node),
+      return { step_id: id, title: roadmapNodeTitle(node, conversations), document_id: isPageStep(node, conversation.id) ? "" : node.target.docId, status: roadmapStatus(node),
         ...(node.optional ? { optional: true as const } : {}), needs: graph.needs.get(id) ?? [] };
     }) })) };
 }
@@ -353,27 +422,31 @@ export function roadmapOutline(conversation: Conversation, conversations: Record
 export interface RoadmapDraftIds {
   stages: string[];
   nodes: Record<string, string>;
-  /** For steps that make a new document: the IDs it gets, by step key. */
-  documents?: Record<string, { conversation: string; block: string }>;
+  /** The heading block each stage gets in the roadmap's page, by its place in the draft. */
+  stageBlocks: string[];
+  /** For steps kept in the roadmap's page (those with notes instead of a document): the heading block each gets, by step key. */
+  blocks: Record<string, string>;
 }
 
 /** IDs made once per approval, so the state update gives the same roadmap however often it runs. */
 export function roadmapDraftIds(proposal: AgentRoadmapProposal, createId?: (prefix: string) => string): RoadmapDraftIds {
   const steps = proposal.stages.flatMap((stage) => stage.steps);
+  const blockId = () => createId ? createId("block") : newRoadmapId("block");
   return { stages: proposal.stages.map(() => newRoadmapId("stage")),
     nodes: Object.fromEntries(steps.map((step) => [step.key, newRoadmapId("node")])),
-    ...(createId ? { documents: Object.fromEntries(steps.filter((step) => !step.documentId)
-      .map((step) => [step.key, { conversation: createId("conversation"), block: createId("block") }])) } : {}) };
+    stageBlocks: proposal.stages.map(blockId),
+    blocks: Object.fromEntries(steps.filter((step) => !step.documentId).map((step) => [step.key, blockId()])) };
 }
 
 /**
  * Add an approved AI draft to a roadmap: its stages after any already there, its steps, then its
  * prerequisites (written as `depends-on` like any other). Steps citing a document this vault doesn't
  * have are left out, and so is any prerequisite that would loop with what the roadmap already has.
- * A step with notes instead of a document gets a new document under the roadmap, holding the notes.
+ * A step with notes instead of a document is written into the roadmap's own page: a heading in its
+ * stage, with the notes under it. No document is made for it (`created` stays 0; `written` counts them).
  */
 export function applyRoadmapDraft(state: AppState, proposal: AgentRoadmapProposal, ids: RoadmapDraftIds,
-  options: { updatedAt: string; known?: (id: string) => boolean }): { state: AppState; added: number; skipped: number; created: number } | null {
+  options: { updatedAt: string; known?: (id: string) => boolean }): { state: AppState; added: number; skipped: number; created: number; written: number } | null {
   if (proposal.revise) return applyRoadmapRevision(state, proposal, ids, options);
   const conversation = state.conversations[proposal.roadmapId];
   if (!conversation) return null;
@@ -386,31 +459,30 @@ export function applyRoadmapDraft(state: AppState, proposal: AgentRoadmapProposa
   const placeholder = current.nodes.length === 0 ? current.stages.map((stage) => stage.id) : [];
   const keyed = new Map<string, string>();
   let skipped = 0;
-  let created = 0;
+  let written = 0;
   proposal.stages.forEach((stage, index) => {
-    const steps = stage.steps.flatMap((step) => {
-      if (step.documentId) {
-        if (known(step.documentId) && step.documentId !== conversation.id) return [{ ...step, documentId: step.documentId }];
-      } else if (step.title?.trim() && ids.documents?.[step.key]) {
-        const made = ids.documents[step.key];
-        const result = addAIChildNodes(next, conversation.id, [{ id: step.key, title: step.title, content: step.notes ?? "", blockId: "", from: 0, to: 0 }],
-          { now: updatedAt, createId: (prefix) => prefix === "conversation" ? made.conversation : made.block });
-        if (result.createdIds.length) {
-          next = result.state;
-          created += 1;
-          // The new document carries the step's name, so the step needs no name of its own.
-          return [{ ...step, documentId: made.conversation, title: undefined }];
-        }
-      }
-      skipped += 1;
-      return [];
+    const steps = stage.steps.filter((step) => {
+      const fits = step.documentId ? known(step.documentId) && step.documentId !== conversation.id : Boolean(step.title?.trim() && ids.nodes[step.key]);
+      if (!fits) skipped += 1;
+      return fits;
     });
     if (!steps.length) return;
-    next = applyRoadmapChange(next, conversation.id, { kind: "add-stage", title: stage.title, stageId: ids.stages[index] }, updatedAt).state;
+    const stageId = ids.stages[index];
+    next = applyRoadmapChange(next, conversation.id, { kind: "add-stage", title: stage.title, stageId }, updatedAt).state;
+    // Every stage gets its heading, so the page reads as the roadmap's outline even where its steps are documents.
+    next = applyRoadmapChange(next, conversation.id, { kind: "stage-heading", stageId, blockId: ids.stageBlocks?.[index] ?? `${stageId}:heading` }, updatedAt).state;
     for (const step of steps) {
       const nodeId = ids.nodes[step.key];
-      next = applyRoadmapChange(next, conversation.id, { kind: "add-node", stageId: ids.stages[index], target: { docId: step.documentId }, nodeId }, updatedAt).state;
-      if (step.title) next = applyRoadmapChange(next, conversation.id, { kind: "rename-node", nodeId, title: step.title }, updatedAt).state;
+      if (step.documentId) {
+        next = applyRoadmapChange(next, conversation.id, { kind: "add-node", stageId, target: { docId: step.documentId }, nodeId }, updatedAt).state;
+        if (step.title) next = applyRoadmapChange(next, conversation.id, { kind: "rename-node", nodeId, title: step.title }, updatedAt).state;
+      } else {
+        const added = applyRoadmapChange(next, conversation.id, { kind: "add-step", stageId, title: step.title!, notes: step.notes ?? "", nodeId,
+          blockId: ids.blocks?.[step.key] ?? `${nodeId}:heading`, authorship: "ai" }, updatedAt);
+        if (added.error) { skipped += 1; continue; }
+        next = added.state;
+        written += 1;
+      }
       keyed.set(step.key, nodeId);
     }
   });
@@ -423,7 +495,7 @@ export function applyRoadmapDraft(state: AppState, proposal: AgentRoadmapProposa
       if (prerequisiteId) next = applyRoadmapChange(next, conversation.id, { kind: "add-prerequisite", nodeId, prerequisiteId }, updatedAt).state;
     }
   }
-  return { state: next, added: keyed.size, skipped, created };
+  return { state: next, added: keyed.size, skipped, created: 0, written };
 }
 
 const DRAFT_LINK = /\bhttps?:\/\/[^\s<>"'`]+/iu;
@@ -441,7 +513,7 @@ export function roadmapDraftLink(input: string): string | null {
  * What every roadmap draft is told about scope: the whole subject, as an expert would teach it, not only
  * what the vault already holds. Vault documents are reused where they fit; every other topic becomes a new lesson.
  */
-const ROADMAP_SCOPE = "Lay out the whole subject the way an expert teacher would (like a roadmap.sh course): every topic needed to learn it, from first steps to advanced, drawing on your own knowledge and, if you can search the web, on current, reliable sources. Don't limit the roadmap to what my vault has. Search my vault too: where one of my documents already teaches a topic, point that step at it; for every other topic, make a step with a new document whose notes list the key ideas to cover and the best sources you found (title and link). ";
+const ROADMAP_SCOPE = "Lay out the whole subject the way an expert teacher would (like a roadmap.sh course): every topic needed to learn it, from first steps to advanced, drawing on your own knowledge and, if you can search the web, on current, reliable sources. Don't limit the roadmap to what my vault has. Search my vault too: where one of my documents already teaches a topic, point that step at it; for every other topic, make a step with notes that list the key ideas to cover and the best sources you found (title and link); the notes are kept under the step's heading in this roadmap's page. ";
 
 const LANGUAGE_LINE = "Language: my goal for this roadmap is";
 
@@ -506,7 +578,7 @@ export function roadmapDraftPrompt(input: string, options: { pair?: LanguagePair
   if (!link) return `Draft a learning roadmap for: ${input.trim()}\n\n${ROADMAP_SCOPE}Then use propose_roadmap to lay it out in stages with their prerequisites. Add the stages to this roadmap document.\n\n${language}`;
   const typedLink = DRAFT_LINK.exec(input)?.[0] ?? BARE_LINK.exec(input)?.[1] ?? "";
   const extra = input.replace(typedLink, " ").replace(/\s+/gu, " ").trim();
-  return `Build this roadmap from the page at ${link}\n\nRead the page, then use propose_roadmap to lay out its sections as stages and its topics as steps, in the page's order, adding any topic the page leaves out that a learner needs. Search my vault first: where one of my documents already teaches a topic, point the step at it; for every other topic, make a step with a new document whose notes list what the page says to cover and the best sources for it (title and link). Don't limit the roadmap to what my vault has. Add the stages to this roadmap document.${extra ? `\n\nAlso keep in mind: ${extra}` : ""}\n\n${language}`;
+  return `Build this roadmap from the page at ${link}\n\nRead the page, then use propose_roadmap to lay out its sections as stages and its topics as steps, in the page's order, adding any topic the page leaves out that a learner needs. Search my vault first: where one of my documents already teaches a topic, point the step at it; for every other topic, make a step with notes that list what the page says to cover and the best sources for it (title and link); the notes are kept under the step's heading in this roadmap's page. Don't limit the roadmap to what my vault has. Add the stages to this roadmap document.${extra ? `\n\nAlso keep in mind: ${extra}` : ""}\n\n${language}`;
 }
 
 /** What Explain with AI asks: a readable explanation of a step's topic, written into the step's document. */
@@ -518,14 +590,14 @@ export function roadmapExplainPrompt(topic: string, roadmapTitle: string, contex
 
 /** What Dive deeper asks Agent mode: the step's topic as a roadmap of its own, in the step's document. */
 export function roadmapDiveDeeperPrompt(topic: string, roadmapTitle: string, language = ""): string {
-  return `${language ? `${language}\n\n` : ""}Dive deeper into “${topic}”, a step in my roadmap “${roadmapTitle || "Untitled roadmap"}”: build a roadmap of its subtopics in this document.\n\nUse propose_roadmap with this document as the roadmap: 2 to 5 stages and 6 to 16 steps, from what to learn first to the most advanced, drawing on what this document already lists and on your own knowledge of the topic. Search my vault first: where one of my documents already teaches a subtopic, point the step at it; for every other subtopic, make a step with a new document whose notes list what to cover. Don't repeat the other steps of the parent roadmap.`;
+  return `${language ? `${language}\n\n` : ""}Dive deeper into “${topic}”, a step in my roadmap “${roadmapTitle || "Untitled roadmap"}”: build a roadmap of its subtopics in this document.\n\nUse propose_roadmap with this document as the roadmap: 2 to 5 stages and 6 to 16 steps, from what to learn first to the most advanced, drawing on what this document already lists and on your own knowledge of the topic. Search my vault first: where one of my documents already teaches a subtopic, point the step at it; for every other subtopic, make a step with notes that list what to cover. Don't repeat the other steps of the parent roadmap.`;
 }
 
 /** What Change with AI asks Agent mode: the roadmap open in this document, changed as the user asks. */
 export function roadmapRevisePrompt(request: string, options: { pair?: LanguagePair | null } = {}): string {
   const pair = options.pair && options.pair.target !== options.pair.base ? options.pair : null;
   const learning = pair ? `\n\nThis roadmap is for learning ${languageName(pair.target)}: when you're done, nothing on it may be in ${languageName(pair.base)}. Name every stage in ${languageName(pair.target)}. A kept step whose name is in ${languageName(pair.base)} gets a ${languageName(pair.target)} title. A step whose document is in ${languageName(pair.base)} (read it if you can't tell) comes off: put a new step with a ${languageName(pair.target)} title and ${languageName(pair.target)} notes in its place, with the same needs, and point steps that needed it at the new one. New steps point only at documents written in ${languageName(pair.target)}.` : "";
-  return `Change this roadmap: ${request.trim()}\n\nRead its current stages and steps under \`roadmap\` in the JSON, then use revise_roadmap to give the whole roadmap as it should be afterwards. Keep every step my request doesn't mean to remove, with its step_id. For new steps, search my vault first and point a step at a document that already teaches it; for every other new topic, make a step with a new document whose notes list the key ideas and the best sources (title and link).${learning}`;
+  return `Change this roadmap: ${request.trim()}\n\nRead its current stages and steps under \`roadmap\` in the JSON, then use revise_roadmap to give the whole roadmap as it should be afterwards. Keep every step my request doesn't mean to remove, with its step_id. For new steps, search my vault first and point a step at a document that already teaches it; for every other new topic, make a step with notes that list the key ideas and the best sources (title and link).${learning}`;
 }
 
 /** A Change with AI request, as roadmapRevisePrompt writes it. */
@@ -581,8 +653,8 @@ No other text before or after the outline.`;
 
 /**
  * The roadmap in an outline answer (# goal, ## stages, ### steps with "- " points)
- * as a draft waiting for approval, each step a new document carrying its points as
- * notes and needing the step before it. Null when the answer has no steps.
+ * as a draft waiting for approval, each step carrying its points as notes (kept under its
+ * heading in the roadmap's page) and needing the step before it. Null when the answer has no steps.
  */
 export function roadmapOutlineProposal(reply: string, roadmapId: string, roadmapTitle: string, fallbackGoal: string): AgentRoadmapProposal | null {
   const stages: { title: string; steps: { key: string; title: string; notes: string; needs: string[] }[] }[] = [];
@@ -614,13 +686,15 @@ export function roadmapOutlineProposal(reply: string, roadmapId: string, roadmap
 
 /**
  * Apply an AI change to a roadmap: `proposal.stages` is the whole roadmap afterwards. Steps already on it
- * (by `nodeId`) keep their document, status and proof and move to their new stage and place; new steps
- * are added as in a draft; steps left out come off the roadmap, but their documents are kept. Stages
- * keep their IDs when their names match. Prerequisites are set to the ones the change lists, through the
- * same edits as by hand, so `depends-on` relations stay in step and loops are refused.
+ * (by `nodeId`) keep their target, status and proof and move to their new stage and place; new steps
+ * are added as in a draft (one with notes is written into the roadmap's page); steps left out come off
+ * the roadmap. A removed step's document is kept; a removed step that lived in the page takes its section
+ * with it unless the user wrote in it. Stages keep their IDs and headings when their names match. The page's
+ * sections are then put in the roadmap's new order. Prerequisites are set to the ones the change lists,
+ * through the same edits as by hand, so `depends-on` relations stay in step and loops are refused.
  */
 export function applyRoadmapRevision(state: AppState, proposal: AgentRoadmapProposal, ids: RoadmapDraftIds,
-  options: { updatedAt: string; known?: (id: string) => boolean }): { state: AppState; added: number; skipped: number; created: number; removed: number; kept: number } | null {
+  options: { updatedAt: string; known?: (id: string) => boolean }): { state: AppState; added: number; skipped: number; created: number; written: number; removed: number; kept: number } | null {
   const conversation = state.conversations[proposal.roadmapId];
   if (!conversation || conversation.nodeType !== ROADMAP_NODE_TYPE) return null;
   const { updatedAt } = options;
@@ -629,18 +703,19 @@ export function applyRoadmapRevision(state: AppState, proposal: AgentRoadmapProp
   const nodesById = new Map(current.nodes.map((node) => [node.id, node]));
   const stageByTitle = new Map<string, string>();
   for (const stage of current.stages) if (!stageByTitle.has(stage.title.trim().toLowerCase())) stageByTitle.set(stage.title.trim().toLowerCase(), stage.id);
-  let next = state;
   const keyed = new Map<string, string>();
   const stages: Roadmap["stages"] = [];
   const nodes: RoadmapNode[] = [];
   const renames: { nodeId: string; title: string }[] = [];
+  /** New steps to write into the page once the roadmap holds its new stages. */
+  const pageSteps: { nodeId: string; stageId: string; title: string; notes: string; blockId: string; order: number }[] = [];
+  const stageBlocks = new Map<string, string>();
   let added = 0;
   let skipped = 0;
-  let created = 0;
   proposal.stages.forEach((stage, index) => {
     const reused = stageByTitle.get(stage.title.trim().toLowerCase());
     const stageId = reused && !stages.some((item) => item.id === reused) ? reused : ids.stages[index] ?? newRoadmapId("stage");
-    const members: RoadmapNode[] = [];
+    const members: (RoadmapNode | { page: (typeof pageSteps)[number] })[] = [];
     for (const step of stage.steps) {
       const existing = step.nodeId ? nodesById.get(step.nodeId) : undefined;
       if (existing) {
@@ -650,37 +725,45 @@ export function applyRoadmapRevision(state: AppState, proposal: AgentRoadmapProp
         keyed.set(step.key, existing.id);
         continue;
       }
-      let docId = "";
-      let title = step.title;
-      if (step.documentId) {
-        if (known(step.documentId) && step.documentId !== conversation.id) docId = step.documentId;
-      } else if (step.title?.trim() && ids.documents?.[step.key]) {
-        const made = ids.documents[step.key];
-        const result = addAIChildNodes(next, conversation.id, [{ id: step.key, title: step.title, content: step.notes ?? "", blockId: "", from: 0, to: 0 }],
-          { now: updatedAt, createId: (prefix) => prefix === "conversation" ? made.conversation : made.block });
-        if (result.createdIds.length) { next = result.state; created += 1; docId = made.conversation; title = undefined; }
-      }
       const nodeId = ids.nodes[step.key];
-      if (!docId || !nodeId) { skipped += 1; continue; }
-      members.push({ id: nodeId, target: { docId }, stage: stageId, order: members.length, ...(title?.trim() ? { title } : {}) });
+      const docId = step.documentId && known(step.documentId) && step.documentId !== conversation.id ? step.documentId : "";
+      if (!nodeId || (step.documentId ? !docId : !step.title?.trim())) { skipped += 1; continue; }
+      if (docId) members.push({ id: nodeId, target: { docId }, stage: stageId, order: members.length, ...(step.title?.trim() ? { title: step.title } : {}) });
+      else members.push({ page: { nodeId, stageId, title: step.title!, notes: step.notes ?? "", blockId: ids.blocks?.[step.key] ?? `${nodeId}:heading`, order: members.length } });
       keyed.set(step.key, nodeId);
       added += 1;
     }
     if (!members.length) return;
-    stages.push({ id: stageId, title: stage.title.trim() || (current.stages.find((item) => item.id === stageId)?.title ?? `Stage ${stages.length + 1}`) });
-    nodes.push(...members);
+    const before = current.stages.find((item) => item.id === stageId);
+    stages.push({ ...(before ?? {}), id: stageId, title: stage.title.trim() || (before?.title ?? `Stage ${stages.length + 1}`) });
+    stageBlocks.set(stageId, ids.stageBlocks?.[index] ?? `${stageId}:heading`);
+    for (const member of members) if ("page" in member) pageSteps.push(member.page); else nodes.push(member);
   });
-  if (!nodes.length) return null;
-  const keptIds = new Set(nodes.map((node) => node.id));
-  const removed = current.nodes.filter((node) => !keptIds.has(node.id)).length;
+  if (!nodes.length && !pageSteps.length) return null;
+  const keptIds = new Set([...nodes.map((node) => node.id), ...pageSteps.map((step) => step.nodeId)]);
+  const leaving = current.nodes.filter((node) => !keptIds.has(node.id));
+  // Removed steps that lived in the page take their sections with them, while the roadmap still knows their headings.
+  let next = state;
+  for (const node of leaving) if (isPageStep(node, conversation.id)) next = withPage(next, conversation.id, (page, roadmap) => withoutPageStepSection(page, roadmap, node.id, updatedAt));
   // Local prerequisites on removed steps go with them; the rest are set below.
   next = withRoadmap(next, conversation.id, () => ({ version: current.version, stages,
     nodes: nodes.map((node) => node.dependsOn ? { ...node, dependsOn: node.dependsOn.filter((id) => keptIds.has(id)) } : node) }), updatedAt);
+  // Only a stage that holds a step of the page gets a heading there: a roadmap of documents keeps its page as it was.
+  const paged = new Set([...nodes.filter((node) => isPageStep(node, conversation.id)).map((node) => node.stage), ...pageSteps.map((step) => step.stageId)]);
+  for (const stage of stages) {
+    if (paged.has(stage.id)) next = applyRoadmapChange(next, conversation.id, { kind: "stage-heading", stageId: stage.id, blockId: stageBlocks.get(stage.id) }, updatedAt).state;
+  }
+  let written = 0;
+  for (const step of pageSteps) {
+    const before = next;
+    next = withPage(next, conversation.id, (page, roadmap) => addPageStep(page, roadmap, { ...step, stageBlockId: stageBlocks.get(step.stageId) ?? `${step.stageId}:heading`, authorship: "ai" }, updatedAt));
+    if (next === before) { skipped += 1; added -= 1; keptIds.delete(step.nodeId); } else written += 1;
+  }
   for (const { nodeId, title } of renames) next = applyRoadmapChange(next, conversation.id, { kind: "rename-node", nodeId, title }, updatedAt).state;
   const wanted = new Map<string, Set<string>>();
   for (const step of proposal.stages.flatMap((stage) => stage.steps)) {
     const nodeId = keyed.get(step.key);
-    if (nodeId && !wanted.has(nodeId)) wanted.set(nodeId, new Set(step.needs.flatMap((need) => keyed.get(need) ?? [])));
+    if (nodeId && keptIds.has(nodeId) && !wanted.has(nodeId)) wanted.set(nodeId, new Set(step.needs.flatMap((need) => keyed.get(need) ?? []).filter((id) => keptIds.has(id))));
   }
   // Drop the needs the change no longer lists first, so adding the new ones can't loop through an old one.
   for (const edge of roadmapEdges(getRoadmap(next.conversations[conversation.id]), next.conversations)) {
@@ -691,5 +774,6 @@ export function applyRoadmapRevision(state: AppState, proposal: AgentRoadmapProp
   for (const [nodeId, needs] of wanted) for (const prerequisiteId of needs) {
     if (prerequisiteId !== nodeId) next = applyRoadmapChange(next, conversation.id, { kind: "add-prerequisite", nodeId, prerequisiteId }, updatedAt).state;
   }
-  return { state: next, added, skipped, created, removed, kept: nodes.length - added };
+  next = arrangeRoadmapPageOrder(next, conversation.id, updatedAt);
+  return { state: next, added, skipped, created: 0, written, removed: leaving.length, kept: keptIds.size - added };
 }

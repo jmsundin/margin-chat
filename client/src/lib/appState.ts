@@ -17,6 +17,7 @@ import {
   getConversationRootId,
   getRootConversations,
 } from "./tree";
+import { withPageStepDocuments } from "./roadmapPage";
 
 const STORAGE_KEY = "margin-chat-state";
 const STORAGE_SAVED_AT_KEY = "margin-chat-state-saved-at";
@@ -162,7 +163,8 @@ export function hydratePersistedState(input: unknown): AppState | null {
       conversations,
       defaultModelId,
       defaultServiceId,
-      graphLayouts: normalizeGraphLayouts(conversations, parsed.graphLayouts),
+      // Steps kept in a roadmap's page have a place on the map too, so theirs is kept with the documents'.
+      graphLayouts: normalizeGraphLayouts(withPageStepDocuments(conversations), parsed.graphLayouts),
       groups: normalizeConversationGroups(parsed.groups, conversations),
       pinnedThreadIds: sanitizePinnedThreadIds(
         parsed.pinnedThreadIds,

@@ -71,7 +71,7 @@ const tools = () => createProposalTools({
 });
 const args = (steps: unknown[]) => ({ roadmap_id: "", goal: "FastAPI", summary: "", stages: [{ title: "Introduction", steps }] });
 
-describe("roadmap steps that make new documents", () => {
+describe("roadmap steps kept in the roadmap's own page", () => {
   test("propose_roadmap takes steps with notes instead of a document", () => {
     const run = tools();
     const result = run.run("propose_roadmap", args([
@@ -92,7 +92,7 @@ describe("roadmap steps that make new documents", () => {
     expect(lenient.list()[0].stages[0].steps.map((item: any) => item.notes.length)).toEqual([0, 2_000]);
   });
 
-  test("approving creates the documents under the roadmap and points the steps at them", () => {
+  test("approving writes the steps into the roadmap's page, as headings with their notes, and makes no documents", () => {
     const state: AppState = createEmptyState();
     for (const id of ["roadmap", "python"]) {
       const note = createStandaloneNoteConversation({ createdAt: at, id, noteId: `${id}-note` });
@@ -106,21 +106,26 @@ describe("roadmap steps that make new documents", () => {
     let made = 0;
     const ids = roadmapDraftIds(proposal, (prefix) => `${prefix}-${made += 1}`);
     const once = applyRoadmapDraft(state, proposal, ids, { updatedAt: at })!;
-    expect(once).toMatchObject({ added: 3, created: 2, skipped: 0 });
+    expect(once).toMatchObject({ added: 3, created: 0, written: 2, skipped: 0 });
     // The same IDs give the same result, however often the state update runs.
     expect(applyRoadmapDraft(state, proposal, ids, { updatedAt: at })!.state).toEqual(once.state);
+    // One document: the roadmap. Nothing was made under it.
+    expect(Object.keys(once.state.conversations).sort()).toEqual(Object.keys(state.conversations).sort());
+    expect(once.state.conversations.roadmap.childIds).toEqual([]);
     const roadmap = getRoadmap(once.state.conversations.roadmap);
-    const web = once.state.conversations[ids.documents!.web.conversation];
-    expect(web.title).toBe("Web Concepts");
-    expect(web.parentId).toBe("roadmap");
-    expect(getEditableDocument(web).blocks.map((block) => block.content).join("\n")).toContain("HTTP protocol basics");
+    expect(getEditableDocument(once.state.conversations.roadmap).blocks.map((block) => block.content).filter(Boolean)).toEqual([
+      "## Introduction", "### Web Concepts", "- HTTP protocol basics\n- Request methods", "## Core", "### Path Parameters"]);
+    const web = roadmap.nodes.find((node) => node.id === ids.nodes.web)!;
+    expect(web.target).toEqual({ docId: "roadmap", blockId: ids.blocks.web });
     expect(roadmap.stages.map((stage) => stage.title)).toEqual(["Introduction", "Core"]);
+    expect(roadmap.stages.map((stage) => stage.blockId)).toEqual(ids.stageBlocks);
     expect(roadmap.nodes.map((node) => roadmapNodeTitle(node, once.state.conversations))).toEqual(["Python", "Web Concepts", "Path Parameters"]);
-    const graph = buildRoadmapGraph(roadmap, once.state.conversations);
+    const graph = buildRoadmapGraph(roadmap, once.state.conversations, "roadmap");
     expect(graph.edges).toHaveLength(2);
     expect(graph.missing.size).toBe(0);
-    // Without IDs for new documents (an older caller), those steps are left out rather than half made.
-    expect(applyRoadmapDraft(state, proposal, roadmapDraftIds(proposal), { updatedAt: at })).toMatchObject({ added: 1, skipped: 2, created: 0 });
+    // An older caller's ids (no heading ids) still write every step.
+    const { blocks: _blocks, stageBlocks: _stageBlocks, ...older } = roadmapDraftIds(proposal);
+    expect(applyRoadmapDraft(state, proposal, older as ReturnType<typeof roadmapDraftIds>, { updatedAt: at })).toMatchObject({ added: 3, skipped: 0, created: 0, written: 2 });
   });
 });
 

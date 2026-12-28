@@ -177,9 +177,11 @@ import { isBoardDocument, makeBoardDocument, unmakeBoardDocument } from "./lib/b
 import { buildBoardNoteMessage, type BoardNoteRequest } from "./lib/boardAI";
 import RoadmapView from "./components/RoadmapView";
 import type { MapPathActions } from "./components/MapPaths";
-import { buildMapPath, createMapPath, isPathDocument, listMapPaths, pathNameFromGoal } from "./lib/mapPaths";
+import { buildMapPath, createMapCourse, createMapPath, isPathDocument, listMapPaths, pathNameFromGoal } from "./lib/mapPaths";
 import { getCurrentDocumentText } from "./lib/documentSources";
-import { isStageDocumentId, missingLessonLines, stageDocumentId, stageDocumentMarkdown } from "./lib/roadmapStageDocument";
+import { isStageDocumentId, stageDocumentId } from "./lib/roadmapStageDocument";
+import { isPageStandIn, readPageStepId, resolveMapTarget, withPageStepDocuments } from "./lib/roadmapPage";
+import { foldRoadmapLessons, makeStepDocument, planRoadmapFold, unfoldRoadmapLessons } from "./lib/roadmapDocuments";
 import FlashcardReview from "./components/FlashcardReview";
 import { LanguageLibrary } from "./components/LanguageLibrary";
 import { scheduleCards, useFlashcards } from "./lib/useFlashcards";
@@ -1415,6 +1417,28 @@ function WorkspaceAppContent({
     };
     focusMovedBlock();
   }, [state]);
+  /** The step or stage kept in a roadmap's page that was opened last, while its page is the one being read. */
+  const openedPageStepRef = useRef<string | null>(null);
+  /** A heading to bring into view once its page is on screen: a roadmap step or stage opened from the map. */
+  const pendingBlockReveal = useRef<{ conversationId: string; blockId: string } | null>(null);
+  function revealDocumentBlock(conversationId: string, blockId: string) {
+    pendingBlockReveal.current = { conversationId, blockId };
+    let attempts = 0;
+    const reveal = () => {
+      const request = pendingBlockReveal.current;
+      if (!request || request.conversationId !== conversationId || request.blockId !== blockId) return;
+      const element = [panelRefs.current[conversationId], graphPanelRefs.current[conversationId]]
+        .flatMap((panel) => [...(panel?.querySelectorAll<HTMLElement>("[data-document-block-id]") ?? [])])
+        .find((item) => item.dataset.documentBlockId === blockId && item.getClientRects().length > 0);
+      // The page may still be opening: its lines mount a few frames after it is picked.
+      if (!element) { if (attempts++ < 60) window.setTimeout(reveal, 50); else pendingBlockReveal.current = null; return; }
+      pendingBlockReveal.current = null;
+      element.scrollIntoView({ behavior: "smooth", block: "start", inline: "nearest" });
+      element.classList.add("is-roadmap-step-shown");
+      window.setTimeout(() => element.classList.remove("is-roadmap-step-shown"), 1600);
+    };
+    window.setTimeout(reveal, 0);
+  }
   const selectionSyncFrameRef = useRef(0);
   const panelResizeStateRef = useRef<{
     conversationId: string;
@@ -1831,6 +1855,8 @@ function WorkspaceAppContent({
   const startTourFromRequest = useEffectEvent(startTour);
   useEffect(() => { if (tourRequest) startTourFromRequest(); }, [tourRequest]);
   const mapShown = isGraphView || (mainViewMode === "chat" && sheet.mode !== "page");
+  /** The vault as the map draws it: each step kept in a roadmap's page, and its stage, stands in as a document there. */
+  const mapConversations = useMemo(() => withPageStepDocuments(state.conversations), [state.conversations]);
   /** For each document, the roadmaps it is a step in: "Step 7 of Learn Kubernetes". */
   const roadmapSteps = useMemo(() => {
     const steps = new Map<string, { pathId: string; name: string; number: number; total: number }[]>();
@@ -2541,8 +2567,9 @@ function WorkspaceAppContent({
   }, [recentModelSelections, recentModelSelectionsStorageKey]);
 
   useEffect(() => {
+    // Steps kept in a roadmap's page have a place on the map too, so theirs is kept with the documents'.
     const normalizedGraphLayouts = normalizeGraphLayouts(
-      state.conversations,
+      withPageStepDocuments(state.conversations),
       state.graphLayouts,
     );
 
@@ -2746,7 +2773,10 @@ function WorkspaceAppContent({
     if (mapFollowIdRef.current === activeConversation.id) return;
     const first = mapFollowIdRef.current === null;
     mapFollowIdRef.current = activeConversation.id;
-    if (!first) setGraphFocusRequest({ conversationId: activeConversation.id, requestId: ++graphFocusRequestCounterRef.current, keepViewMode: true });
+    // A step kept in this page was just opened from the map: the map stays on the step, not on the page it lives in.
+    const step = openedPageStepRef.current;
+    const followId = step && resolveMapTarget(step, state.conversations).id === activeConversation.id ? step : activeConversation.id;
+    if (!first) setGraphFocusRequest({ conversationId: followId, requestId: ++graphFocusRequestCounterRef.current, keepViewMode: true });
   }, [showMapModal, activeConversation.id]);
 
   // Escape brings a sheet that was put away back as the page. In the split the map is part of the page
@@ -4478,7 +4508,7 @@ function WorkspaceAppContent({
         setMapEditMessage(`Changed “${proposal.roadmapTitle || "the roadmap"}”${proposal.summary ? `: ${proposal.summary}` : ""}${parts.length ? ` (${parts.join(", ")})` : ""}.`);
         return null;
       }
-      setMapEditMessage(`Added “${proposal.roadmapTitle || proposal.goal}”: ${steps} step${steps === 1 ? "" : "s"}${preview.created ? `, ${preview.created} new note${preview.created === 1 ? "" : "s"}` : ""}.`);
+      setMapEditMessage(`Added “${proposal.roadmapTitle || proposal.goal}”: ${steps} step${steps === 1 ? "" : "s"}${preview.written ? `, ${preview.written} kept in the roadmap's own page` : ""}.`);
       return null;
     }
     if (!currentStateRef.current.conversations[proposal.parentId]) return `Open \u201c${proposal.parentTitle || "the parent document"}\u201d first, then try again.`;
@@ -5109,7 +5139,7 @@ function WorkspaceAppContent({
     options?: { replace?: boolean },
   ) {
     setState((current) => {
-      const graphLayouts = mergeGraphNodeLayouts(current.conversations, current.graphLayouts, nextLayouts, options);
+      const graphLayouts = mergeGraphNodeLayouts(withPageStepDocuments(current.conversations), current.graphLayouts, nextLayouts, options);
       return graphLayouts === current.graphLayouts ? current : { ...current, graphLayouts };
     });
   }
@@ -6743,6 +6773,15 @@ function WorkspaceAppContent({
       replaceId?: string;
     } = {},
   ) {
+    // A step or stage kept in a roadmap's page opens that page at its heading.
+    const pageTarget = resolveMapTarget(conversationId, currentStateRef.current.conversations);
+    if (pageTarget.id !== conversationId) {
+      handleSelectConversation(pageTarget.id, options);
+      openedPageStepRef.current = conversationId;
+      if (pageTarget.blockId) revealDocumentBlock(pageTarget.id, pageTarget.blockId);
+      return;
+    }
+    openedPageStepRef.current = null;
     revealMarginAncestors(conversationId);
     suppressNextChatAutoCenterRef.current = false;
     if ((!pinnedDocumentIds.includes(conversationId) || familyPinnedDocumentIds.includes(conversationId)) && !isHostedLinkGuest(conversationId)) {
@@ -6877,6 +6916,8 @@ function WorkspaceAppContent({
 
   /** Move to a neighbour the way the navigator offers it: siblings take this pane's place, others focus. */
   function handleOpenNeighbor(conversationId: string, relation: NeighborRelation) {
+    // The next lesson may be kept in the roadmap's own page: that opens the page at its heading.
+    if (isPageStandIn(conversationId, state.conversations)) { handleSelectConversation(conversationId, { nextViewMode: "chat" }); return; }
     // A sibling already open or minimized comes back in its own place; others take this pane's place.
     const workspace = getDocumentWorkspace(state.conversations, conversationId);
     const open = isDocumentOnScreen(conversationId) || workspace.minimizedIds.includes(conversationId);
@@ -7311,21 +7352,53 @@ function WorkspaceAppContent({
     return null;
   }
 
-  /** A new step made on the roadmap: a new document of its own (not opened beside the roadmap), added to a stage. */
+  /** A new step made on the roadmap: a heading in its stage in the roadmap's own page, where its notes go. No document is made. */
   function handleCreateRoadmapStep(roadmapId: string, stageId: string, title: string, nodeId: string): string | null {
     if (!currentStateRef.current.conversations[roadmapId]) return "This roadmap isn't open any more.";
+    return handleRoadmapChange(roadmapId, { kind: "add-step", stageId, title: title.slice(0, 200), nodeId, blockId: createId("block"), stageBlockId: createId("block"), authorship: "user" });
+  }
+
+  /**
+   * A step kept in the roadmap's page becomes a document of its own, because the user asked (Make this a
+   * document, Explain, Dive deeper): its notes move there and its heading keeps a link. Returns the new
+   * document's id, or why it couldn't be made.
+   */
+  function handleMakeStepDocument(roadmapId: string, stepId: string): { id: string } | { error: string } {
+    const step = readPageStepId(stepId);
+    if (!step || step.roadmapId !== roadmapId) return currentStateRef.current.conversations[stepId] ? { id: stepId } : { error: "That step isn't on this roadmap any more." };
+    const ids = { conversation: createId("conversation"), block: createId("block") };
     const now = new Date().toISOString();
-    const note = { id: createId("note-conversation"), noteId: createId("note"), createdAt: now, title: title.slice(0, 100) };
-    // The new document stays in the background: the roadmap is still the page you're on.
-    const make = (current: AppState) => { const next = createMapNote(current, note); return { ...next, activeConversationId: current.activeConversationId, rootId: current.rootId }; };
-    const made = make(currentStateRef.current);
-    if (!made.conversations[note.id]) return "Couldn't make a document for this step.";
-    const result = applyRoadmapChange(made, roadmapId, { kind: "add-node", stageId, target: { docId: note.id }, nodeId }, now);
-    if (result.error) return result.error;
-    setState((current) => {
-      const next = make(current);
-      return next.conversations[note.id] ? applyRoadmapChange(next, roadmapId, { kind: "add-node", stageId, target: { docId: note.id }, nodeId }, now).state : current;
-    });
+    const made = makeStepDocument(currentStateRef.current, roadmapId, step.nodeId, ids, now);
+    if (!made) return { error: "This step couldn't be made a document just now. Try again when AI has finished writing in the roadmap." };
+    const before = currentStateRef.current;
+    currentStateRef.current = made.state;
+    setState((current) => current === before ? made.state : makeStepDocument(current, roadmapId, step.nodeId, ids, now)?.state ?? current);
+    return { id: made.documentId };
+  }
+
+  /** What Fold lessons back in would do to a roadmap: how many of its lesson documents were never written in. */
+  function handlePlanRoadmapFold(roadmapId: string) {
+    const plan = planRoadmapFold(currentStateRef.current, roadmapId);
+    return { fold: plan.lessons.length, of: plan.documents, stages: plan.stageDocuments.length,
+      written: Object.values(plan.kept).filter((reason) => reason === "written").length,
+      linked: Object.values(plan.kept).filter((reason) => reason !== "written").length };
+  }
+
+  /**
+   * Fold a roadmap's lessons that were never written in back into headings in its page, and remove their
+   * documents. Only ever run from the roadmap's menu, on this one roadmap. Undo brings every document back.
+   */
+  function handleFoldRoadmapLessons(roadmapId: string): string | null {
+    const before = currentStateRef.current;
+    if (chatExecutions.has(roadmapId) || pendingConversationIds[roadmapId] || plainRoadmapDrafts[roadmapId]) return "AI is still writing in this roadmap. Try again when it finishes.";
+    const now = new Date().toISOString();
+    const folded = foldRoadmapLessons(before, planRoadmapFold(before, roadmapId), now, createId);
+    if (!folded) return "Every lesson here has something of yours in it, so they all stay documents.";
+    currentStateRef.current = folded.state;
+    setState(folded.state);
+    mapUndoRef.current = (current) => unfoldRoadmapLessons(current, folded.record, new Date().toISOString());
+    const lessons = folded.record.nodes.length, documents = folded.record.documents.length;
+    setMapEditMessage(`Folded ${lessons} lesson${lessons === 1 ? "" : "s"} back into “${before.conversations[roadmapId]?.title || "the roadmap"}”. ${documents} document${documents === 1 ? "" : "s"} removed; Undo brings ${documents === 1 ? "it" : "them"} back.`);
     return null;
   }
 
@@ -7502,7 +7575,18 @@ function WorkspaceAppContent({
   }
 
   /** A roadmap step's Explain with AI (an answer written into the step's document) or Dive deeper (its topic as a roadmap of its own). */
-  function handleRoadmapStepAI(roadmapId: string, docId: string, action: "explain" | "deeper", context = ""): string | null {
+  function handleRoadmapStepAI(roadmapId: string, stepId: string, action: "explain" | "deeper", context = ""): string | null {
+    // A step kept in the roadmap's page becomes a document first: asking AI about it is choosing to give it one.
+    let docId = stepId;
+    if (readPageStepId(stepId)) {
+      const parent = currentStateRef.current.conversations[roadmapId];
+      if (parent && isHiddenFromAI(parent)) return HIDDEN_FROM_AI_MESSAGE;
+      if (action === "deeper" && parent && !supportsAgentMode(parent.serviceId)) return "Diving deeper needs Agent mode. Open the roadmap, choose a model that supports it in Ask AI, then try again.";
+      const made = handleMakeStepDocument(roadmapId, stepId);
+      if ("error" in made) return made.error;
+      docId = made.id;
+      setGraphFocusRequest({ conversationId: docId, requestId: ++graphFocusRequestCounterRef.current, keepViewMode: true });
+    }
     const roadmapDocument = currentStateRef.current.conversations[roadmapId];
     const conversation = currentStateRef.current.conversations[docId];
     if (!conversation) return "Open this step's document first, then try again.";
@@ -7539,16 +7623,16 @@ function WorkspaceAppContent({
     return args.id;
   }
 
-  function createCourseNote(title: string, stages: { title: string; docIds: string[]; optional: string[] }[], statuses?: Record<string, RoadmapStatus>) {
-    const args = { id: createId("note-conversation"), noteId: createId("note"), createdAt: new Date().toISOString(), title: title.trim().slice(0, 100) || "New roadmap", docIds: [],
-      stages: stages.map((stage) => ({ title: stage.title, stageId: newRoadmapId("stage"), docIds: [...new Set(stage.docIds)], nodeIds: [...new Set(stage.docIds)].map(() => newRoadmapId("node")), optional: stage.optional })),
-      statuses };
+  function createCourseNote(title: string, stages: { title: string; lessons: { docId?: string; title: string; notes?: string; optional?: boolean; status?: RoadmapStatus }[] }[]) {
+    const args = { id: createId("note-conversation"), noteId: createId("note"), createdAt: new Date().toISOString(), title: title.trim().slice(0, 100) || "New roadmap",
+      stages: stages.map((stage) => ({ title: stage.title, stageId: newRoadmapId("stage"), blockId: createId("block"),
+        lessons: stage.lessons.map((lesson) => ({ ...lesson, nodeId: newRoadmapId("node"), blockId: createId("block") })) })) };
     const before = currentStateRef.current;
-    const next = createMapPath(before, args);
+    const next = createMapCourse(before, args);
     if (!next.conversations[args.id]) return null;
     currentStateRef.current = next;
-    // Making its lessons' notes doesn't change the document you're reading.
-    setState((current) => ({ ...createMapPath(current, args), activeConversationId: before.activeConversationId, rootId: before.rootId }));
+    // Adding a roadmap doesn't change the document you're reading.
+    setState((current) => ({ ...createMapCourse(current, args), activeConversationId: before.activeConversationId, rootId: before.rootId }));
     return args.id;
   }
 
@@ -7603,34 +7687,21 @@ function WorkspaceAppContent({
   }
 
   /**
-   * A roadmap stage opens as a document, like every other node: its index under the roadmap, made the
-   * first time, with a link to each lesson. Lessons added since are linked at its end; the rest is the user's.
+   * A roadmap stage opens its heading in the roadmap's own page; the stage gets its heading the first time,
+   * and no index document is made. An older roadmap's stage that already has an index document opens that.
    */
   function handleOpenRoadmapStage(pathId: string, stageId: string) {
     const current = currentStateRef.current;
     const roadmap = current.conversations[pathId];
     if (!roadmap || !isPathDocument(roadmap)) return;
-    const path = buildMapPath(roadmap, current.conversations);
-    const stage = path.steps.find((step) => step.stageId === stageId);
-    if (!stage) return;
     const id = stageDocumentId(pathId, stageId);
-    const existing = current.conversations[id];
-    if (!existing) {
-      const args = { parentId: pathId, id, noteId: createId("note"), createdAt: new Date().toISOString(), title: stage.stageTitle,
-        content: stageDocumentMarkdown(path, stageId, current.conversations), activate: false };
-      const next = addMapChildNote(current, args);
-      if (!next.conversations[id]) return;
+    if (current.conversations[id]) { handleSelectConversation(id, { nextViewMode: "chat" }); return; }
+    const now = new Date().toISOString();
+    const change = { kind: "stage-heading" as const, stageId, blockId: createId("block") };
+    const next = applyRoadmapChange(current, pathId, change, now).state;
+    if (next !== current) {
       currentStateRef.current = next;
-      setState((latest) => latest.conversations[id] ? latest : addMapChildNote(latest, args));
-    } else if (!existing.document && existing.notes?.[0]) {
-      // Never written in yet: lessons the stage gained are added to its list.
-      const missing = missingLessonLines(path, stageId, existing.notes[0].content, current.conversations);
-      if (missing.length) setState((latest) => {
-        const note = latest.conversations[id];
-        if (!note?.notes?.[0] || note.document) return latest;
-        const content = `${note.notes[0].content.replace(/\s*$/u, "")}\n${missing.join("\n")}\n`;
-        return { ...latest, conversations: { ...latest.conversations, [id]: { ...note, notes: [{ ...note.notes[0], content }, ...note.notes.slice(1)] } } };
-      });
+      setState((latest) => applyRoadmapChange(latest, pathId, change, now).state);
     }
     handleSelectConversation(id, { nextViewMode: "chat" });
   }
@@ -7641,9 +7712,9 @@ function WorkspaceAppContent({
       const id = createPathNote(title, docIds);
       return id ? { id } : { error: "Couldn't make the path. Try again." };
     },
-    onCreateCourse: (title, stages, statuses) => {
-      if (!stages.some((stage) => stage.docIds.length)) return { error: "This roadmap has no lessons to add." };
-      const id = createCourseNote(title, stages, statuses);
+    onCreateCourse: (title, stages) => {
+      if (!stages.some((stage) => stage.lessons.length)) return { error: "This roadmap has no lessons to add." };
+      const id = createCourseNote(title, stages);
       return id ? { id } : { error: "Couldn't add the roadmap. Try again." };
     },
     onDraftPath: (goal) => {
@@ -7657,6 +7728,15 @@ function WorkspaceAppContent({
     onRevisePath: (pathId, request) => handleReviseRoadmap(pathId, request),
     onChange: handleRoadmapChange,
     onStepAI: (pathId, docId, action, context) => handleRoadmapStepAI(pathId, docId, action, context),
+    onMakeDocument: (pathId, stepId) => {
+      const made = handleMakeStepDocument(pathId, stepId);
+      if ("error" in made) return made;
+      setGraphFocusRequest({ conversationId: made.id, requestId: ++graphFocusRequestCounterRef.current, keepViewMode: true });
+      handleSelectConversation(made.id, { nextViewMode: "chat" });
+      return made;
+    },
+    onPlanFold: handlePlanRoadmapFold,
+    onFold: handleFoldRoadmapLessons,
     // Handled after the lesson has opened, so it runs on the state that opened it.
     onOpenStage: handleOpenRoadmapStage,
     onDraftDecision: (pathId, messageId, proposalId, action) => handleAgentProposal(pathId, messageId, proposalId, action),
@@ -8288,8 +8368,9 @@ function WorkspaceAppContent({
     const pathId = (roadmapSteps.get(conversation.id) ?? []).find((step) => step.pathId !== conversation.id)?.pathId;
     const roadmap = pathId ? state.conversations[pathId] : undefined;
     if (!roadmap) return null;
+    // Lessons kept in the roadmap's own page count too: each stands in as a document that opens the page at its heading.
     const steps = buildMapPath(roadmap, state.conversations).steps
-      .filter((step) => !step.drafting).map((step) => state.conversations[step.docId]).filter((document): document is Conversation => Boolean(document));
+      .filter((step) => !step.drafting).map((step) => mapConversations[step.docId]).filter((document): document is Conversation => Boolean(document));
     return { roadmap, steps };
   }
 
@@ -9309,7 +9390,7 @@ function WorkspaceAppContent({
                     workspaceKey={storageUserId}
                     threads={threadSummaries}
                     activeConversationId={activeConversation.id}
-                    conversations={state.conversations}
+                    conversations={mapConversations}
                     focusRequest={graphFocusRequest}
                     spotlight={mapSpotlight}
                     onClearSpotlight={() => setMapSpotlight(null)}
@@ -9343,7 +9424,9 @@ function WorkspaceAppContent({
                     onToggleGroup={handleToggleConversationGroup}
                     onUpdateGraphNodeLayouts={handleUpdateGraphNodeLayouts}
                     dockControlsInHeader
-                    renderDockedConversation={(conversationId, source, dock) => {
+                    renderDockedConversation={(mapId, source, dock) => {
+                      // A step or stage kept in a roadmap's page reads as that page.
+                      const conversationId = resolveMapTarget(mapId, state.conversations).id;
                       const conversation = state.conversations[conversationId];
   
                       return conversation
@@ -9356,8 +9439,8 @@ function WorkspaceAppContent({
                           </>
                         : null;
                     }}
-                    renderExpandedConversation={(conversationId) => {
-                      const conversation = state.conversations[conversationId];
+                    renderExpandedConversation={(mapId) => {
+                      const conversation = state.conversations[resolveMapTarget(mapId, state.conversations).id];
   
                       return conversation
                         ? renderDocumentWithMarginNotes(conversation, "graph")

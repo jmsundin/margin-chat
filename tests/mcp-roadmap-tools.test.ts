@@ -5,7 +5,8 @@ import { digest } from "../server/vault/storage.mjs";
 import { createRoadmapTools, normalizeSourceUrl, roadmapIdForSource } from "../server/mcp/roadmapTools.mjs";
 import { mcpToolsFor } from "../server/mcp/index.mjs";
 import { createEmptyState } from "../client/src/initialState";
-import { buildRoadmapGraph, getRoadmap } from "../client/src/lib/roadmap";
+import { buildRoadmapGraph, getRoadmap, roadmapNodeTitle } from "../client/src/lib/roadmap";
+import { pageStepNotes } from "../client/src/lib/roadmapPage";
 
 function memoryStorage() {
   const objects = new Map<string, Buffer>();
@@ -93,8 +94,8 @@ describe("roadmap tools for connected apps", () => {
     expect(normalizeSourceUrl("javascript:alert(1)")).toBeNull();
   });
 
-  test("creates a roadmap the app opens: stages, step documents under it with notes and lesson links, prerequisites", async () => {
-    const { tools, appState } = await setup();
+  test("creates a roadmap the app opens: stages and steps as headings in its own page, with notes and lesson links, prerequisites", async () => {
+    const { tools, appState, original } = await setup();
     const made = await tools.run("create_roadmap", COURSE);
     expect(made).toMatchObject({ ok: true, title: "Claude Developer path", stages: 2, steps: 4, ignored_needs: ["nope"] });
     expect(made.document_id).toBe(roadmapIdForSource("https://anthropic-partners.skilljar.com/path/claude-developer"));
@@ -103,19 +104,24 @@ describe("roadmap tools for connected apps", () => {
     const roadmap = state.conversations[made.document_id];
     expect(roadmap.nodeType).toBe("roadmap");
     expect(roadmap.relations).toEqual([expect.objectContaining({ type: "part-of", targetConversationId: "certs" })]);
-    expect(roadmap.document.blocks.map((block: any) => block.content).join("\n")).toContain(
-      "Source: [Claude Developer path](https://anthropic-partners.skilljar.com/path/claude-developer)");
-    const graph = buildRoadmapGraph(getRoadmap(roadmap), state.conversations);
+    const page = roadmap.document.blocks.map((block: any) => block.content);
+    expect(page.join("\n")).toContain("Source: [Claude Developer path](https://anthropic-partners.skilljar.com/path/claude-developer)");
+    const graph = buildRoadmapGraph(getRoadmap(roadmap), state.conversations, made.document_id);
     expect(graph.stages.map((stage: any) => [stage.title, stage.total])).toEqual([["Foundations", 2], ["Building", 2]]);
-    const steps = roadmap.roadmap.nodes.map((node: any) => state.conversations[node.target.docId]);
-    expect(steps.map((step: any) => [step.title, step.parentId])).toEqual([
-      ["Intro to the Claude API", made.document_id], ["Prompt engineering", made.document_id],
-      ["Tool use", made.document_id], ["MCP servers", made.document_id]]);
-    expect(roadmap.childIds).toEqual(steps.map((step: any) => step.id));
-    const first = steps[0].document.blocks.map((block: any) => block.content).join("\n");
+    expect(graph.missing.size).toBe(0);
+    // One file for the whole course: every step is a heading of the roadmap's page, and nothing sits under it.
+    expect(roadmap.childIds).toEqual([]);
+    expect(Object.keys(files)).toHaveLength(Object.keys(original).length + 2);
+    expect(roadmap.roadmap.nodes.every((node: any) => node.target.docId === made.document_id && node.target.blockId)).toBe(true);
+    expect(page.filter((line: string) => /^#{2,3} /.test(line))).toEqual([
+      "## Foundations", "### Intro to the Claude API", "### Prompt engineering", "## Building", "### Tool use", "### MCP servers"]);
+    expect(roadmap.roadmap.nodes.map((node: any) => roadmapNodeTitle(node, state.conversations))).toEqual([
+      "Intro to the Claude API", "Prompt engineering", "Tool use", "MCP servers"]);
+    const first = pageStepNotes(roadmap, getRoadmap(roadmap), roadmap.roadmap.nodes[0].id);
     expect(first).toContain("Messages API, models, tokens.");
     expect(first).toContain("Source: [Intro to the Claude API](https://anthropic-partners.skilljar.com/claude-api)");
-    expect(steps[0].document.blocks[0].authorship).toBe("ai");
+    const heading = roadmap.document.blocks.find((block: any) => block.id === roadmap.roadmap.nodes[0].target.blockId);
+    expect(heading.authorship).toBe("ai");
     const [api, prompts, tool, mcp] = roadmap.roadmap.nodes;
     expect(tool.dependsOn).toEqual([api.id, prompts.id]);
     expect(mcp).toMatchObject({ optional: true });
@@ -151,8 +157,15 @@ describe("roadmap tools for connected apps", () => {
       ["Exam", ["Practice exam", "Certification exam"]]]);
     expect(after.stages[0].steps[2].needs).toEqual([api.step_id]);
     expect(after.stages[2].steps[1].needs).toEqual([after.stages[2].steps[0].step_id]);
+    // What it read back are steps of the page: their notes come with them, and no document stands behind one.
+    expect(read.roadmap.stages[0].steps[0]).toMatchObject({ in_page: true, notes: expect.stringContaining("Messages API, models, tokens.") });
+    expect(read.roadmap.stages[0].steps[0].document_id).toBeUndefined();
     const { state } = await appState();
-    expect(state.conversations[made.document_id].childIds).toHaveLength(7);
+    const roadmap = state.conversations[made.document_id];
+    expect(roadmap.childIds).toEqual([]);
+    expect(roadmap.document.blocks.map((block: any) => block.content).filter((line: string) => /^#{2,3} /.test(line))).toEqual([
+      "## Foundations", "### Intro to the Claude API", "### Prompt engineering", "### Models and pricing",
+      "## Building", "### Tool use", "### MCP servers", "## Exam", "### Practice exam", "### Certification exam"]);
   });
 
   test("adds to a roadmap made in the app without losing its progress, links or other files", async () => {
@@ -165,10 +178,16 @@ describe("roadmap tools for connected apps", () => {
     expect(python.roadmap.nodes[0]).toMatchObject({ id: "n1", status: "done" });
     expect(python.roadmap.nodes[1]).toMatchObject({ stage: "s1", order: 1, dependsOn: ["n1"] });
     expect(python.linkedConversationIds).toEqual(["certs"]);
-    expect(python.childIds).toEqual(["basics", python.roadmap.nodes[1].target.docId]);
-    // Only the roadmap file changed, and one step file was added.
+    // The new step is a heading in the roadmap's page; the lesson that was a document stays one.
+    expect(python.roadmap.nodes[0].target).toEqual({ docId: "basics" });
+    expect(python.roadmap.nodes[1].target.docId).toBe("python");
+    expect(python.childIds).toEqual(["basics"]);
+    expect(roadmapNodeTitle(python.roadmap.nodes[1], state.conversations)).toBe("Loops");
+    expect(python.document.blocks[0].content).toBe("Python course text.");
+    // Only the roadmap file changed, and no file was added.
     const changed = Object.keys(files).filter((path) => before.files[path] !== files[path]);
-    expect(changed).toHaveLength(2);
+    expect(changed).toHaveLength(1);
+    expect(Object.keys(files)).toHaveLength(Object.keys(before.files).length);
     for (const path of Object.keys(original)) if (!path.startsWith("Python course")) expect(files[path]).toBe(original[path]);
     expect((await tools.run("read_roadmap", { roadmap: "python" })).roadmap.stages[0].steps.map((step: any) => step.title))
       .toEqual(["Python basics", "Loops"]);

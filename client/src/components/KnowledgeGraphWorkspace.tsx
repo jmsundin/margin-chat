@@ -25,6 +25,7 @@ import type { Conversation } from "../types";
 import { MapCourseEmpty, MapRoadmapCourse } from "./MapRoadmapCourse";
 import { draftingLabel, MapPathBar, MapPathLayer, MapPathStepStrip, MapPathPickBanner, MapPathPicker, MapPathsMenu, MapRoadmapFlags, type MapPathActions } from "./MapPaths";
 import { getRoadmap } from "../lib/roadmap";
+import { isPageStep, isStandInDocument, pageStepId, readPageStepId, readStageDocumentId } from "../lib/roadmapPage";
 import { buildMapPath, isPathDocument, withDraftPreview, listMapPaths, readActivePath, readPathLayout, rememberActivePath, rememberPathLayout } from "../lib/mapPaths";
 import type { MapSpotlight } from "../lib/mapSpotlight";
 import { PUBLIC_LAYOUTS, readExploreLayout, readPublicLayout, writeExploreLayout, writePublicLayout, type ExploreLayout } from "../lib/exploreLibrary";
@@ -286,8 +287,10 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
       const note = conversations[summary.id];
       if (!note) continue;
       for (const node of getRoadmap(note).nodes) {
-        const list = index.get(node.target.docId) ?? [];
-        if (!list.includes(summary.id)) { list.push(summary.id); index.set(node.target.docId, list); }
+        // A step kept in the roadmap's page goes by its own id on the map, not the page's.
+        const key = isPageStep(node, note.id) ? pageStepId(note.id, node.id) : node.target.docId;
+        const list = index.get(key) ?? [];
+        if (!list.includes(summary.id)) { list.push(summary.id); index.set(key, list); }
       }
     }
     return index;
@@ -296,6 +299,9 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
   const roadmapOf = useCallback((docId: string | null | undefined) => {
     if (!docId) return null;
     if (isPathDocument(conversations[docId])) return docId;
+    // A step or stage kept in a roadmap's page belongs to that roadmap.
+    const inPage = isStandInDocument(conversations[docId]) ? readPageStepId(docId)?.roadmapId ?? readStageDocumentId(docId)?.roadmapId : undefined;
+    if (inPage && isPathDocument(conversations[inPage])) return inPage;
     return roadmapsOfDoc.get(docId)?.[0] ?? null;
   }, [conversations, roadmapsOfDoc]);
   function chooseMapMode(next: "learn" | "explore") {
@@ -454,7 +460,8 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
   }, [activePathNote, conversations, pathActions]);
   function stepTo(docId: string) { setPersonalFocus({ conversationId: docId, requestId: -(++counter.current), keepViewMode: true }); }
   function startPicking() { setActivePath(null); setPicking([]); setSourcesFor(null); setHistoryOpen(false); setSelectedPreview(null); }
-  const pickIds = useMemo(() => picking ? Object.keys(conversations).filter((id) => !isPathDocument(conversations[id])) : [], [picking, conversations]);
+  // A new roadmap is picked from notes: steps kept in another roadmap's page are not documents to pick.
+  const pickIds = useMemo(() => picking ? Object.keys(conversations).filter((id) => !isPathDocument(conversations[id]) && !isStandInDocument(conversations[id])) : [], [picking, conversations]);
   function selectPreview(id: string | null) {
     setSelectedPreview(id);
     if (!id) return;
@@ -587,6 +594,8 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
   }
 
   function renderActions(conversation: Conversation) {
+    // A step or stage kept in a roadmap's page is not a note: it has no note actions of its own.
+    if (isStandInDocument(conversation)) return null;
     const aroundLabel = `Show Wikipedia topics around ${conversation.title}`;
     return <>
       {conversation.publicTopic && onExpandTopicWithAI ? <button type="button" className="conversation-graph-node-action map-topic-action" disabled={Boolean(expandingTopicId)} aria-label={`Expand ${conversation.title} with AI`} title="Create an editable subgraph of AI-generated notes" onClick={(event) => { event.stopPropagation(); onExpandTopicWithAI(conversation.id); }}>
@@ -612,6 +621,20 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
       : { text: action === "explain" ? `AI is explaining ${conversation.title || "this note"} in the note.` : `AI is breaking ${conversation.title || "this note"} into a roadmap of its own, in the note.`, error: false });
   }
   function renderMenuActions(conversation: Conversation) {
+    // A step or stage kept in a roadmap's page opens its heading there; a step can become a document of its own.
+    if (isStandInDocument(conversation)) {
+      const step = readPageStepId(conversation.id);
+      return <>
+        <button type="button" onClick={(event) => { event.currentTarget.closest("details")?.removeAttribute("open"); personalProps.onOpenConversation(conversation.id); }}>Open in the roadmap's page</button>
+        {step && pathActions?.onMakeDocument ? <button type="button" onClick={(event) => {
+          event.currentTarget.closest("details")?.removeAttribute("open");
+          const made = pathActions.onMakeDocument!(step.roadmapId, conversation.id);
+          if ("error" in made) setExploreMessage({ text: made.error, error: true });
+        }}>Make this a document</button> : null}
+        {step && pathActions ? <button type="button" onClick={(event) => { event.currentTarget.closest("details")?.removeAttribute("open"); noteAI(conversation, "explain"); }}>✦ Explain with AI</button> : null}
+        {step && pathActions ? <button type="button" onClick={(event) => { event.currentTarget.closest("details")?.removeAttribute("open"); noteAI(conversation, "deeper"); }}>↘ Dive deeper</button> : null}
+      </>;
+    }
     return <>
           {pathActions ? <button type="button" onClick={(event) => { event.currentTarget.closest("details")?.removeAttribute("open"); noteAI(conversation, "explain"); }}>✦ Explain with AI</button> : null}
           {pathActions ? <button type="button" onClick={(event) => { event.currentTarget.closest("details")?.removeAttribute("open"); noteAI(conversation, "deeper"); }}>↘ Dive deeper</button> : null}
@@ -767,21 +790,20 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
           return id ? { id } : { error: "That note could not be made. Try again." };
         }}
         trail={publicTrail}
-        roadmaps={pathActions ? { onAddRoadmap: pathActions.onCreateCourse && onCreateExploreDocument ? (view, progress) => {
-          // Each lesson becomes a note (or reuses the note already made from it), then one roadmap through them, stage by stage.
+        roadmaps={pathActions ? { onAddRoadmap: pathActions.onCreateCourse ? (view, progress) => {
+          // One roadmap document: a lesson you already have a note for points at it, and every other lesson is a heading
+          // in the roadmap's own page with what the public topic says under it.
           const nodes = new Map(view.nodes.map((node) => [node.id, node]));
-          const docOf = new Map<string, string>();
-          for (const stage of view.roadmap.stages) for (const step of stage.steps) {
+          const seen = new Set<string>();
+          const stages = view.roadmap.stages.map((stage) => ({ title: stage.title, lessons: stage.steps.flatMap((step) => {
             const node = nodes.get(step.nodeId);
-            if (!node || docOf.has(node.id)) continue;
-            const id = noteFor(node.label) ?? onCreateExploreDocument({ title: node.label.slice(0, 200), content: publicGraphNoteContent(node) });
-            if (id) docOf.set(node.id, id);
-          }
-          const stages = view.roadmap.stages.map((stage) => ({ title: stage.title,
-            docIds: stage.steps.flatMap((step) => docOf.get(step.nodeId) ?? []),
-            optional: stage.steps.filter((step) => step.optional).flatMap((step) => docOf.get(step.nodeId) ?? []) }));
-          const statuses = Object.fromEntries(Object.entries(progress).flatMap(([nodeId, status]) => docOf.has(nodeId) ? [[docOf.get(nodeId)!, status]] : []));
-          return pathActions.onCreateCourse!(view.roadmap.title, stages, statuses);
+            if (!node || seen.has(node.id)) return [];
+            seen.add(node.id);
+            const docId = noteFor(node.label) ?? undefined;
+            return [{ ...(docId ? { docId } : {}), title: node.label.slice(0, 200), notes: publicGraphNoteContent(node), ...(step.optional ? { optional: true } : {}),
+              ...(progress[step.nodeId] ? { status: progress[step.nodeId] } : {}) }];
+          }) }));
+          return pathActions.onCreateCourse!(view.roadmap.title, stages);
         } : null } : undefined}
         onOpenNote={(id) => personalProps.onOpenConversation(id)} onRead={setReaderTitle} /> : null}
       {exploring ? <TopicExplorer workspaceKey={personalProps.workspaceKey ?? "workspace"} account={publicMapAccount} savedTopics={savedTopics} mapTitles={mapTitles}
@@ -859,9 +881,14 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
           trail={pathTrail.flatMap((id) => pathSummaries.filter((item) => item.id === id))}
           onOpen={(id) => {
             if (conversations[id]?.nodeType === "roadmap") openedFromCourse.current = id;
+            // A lesson kept in the roadmap's page opens that page, which is this same roadmap: the course stays as it is.
+            else if (readPageStepId(id)?.roadmapId === activePath.id && personalProps.activeConversationId !== activePath.id) openedFromCourse.current = activePath.id;
             stepTo(id); personalProps.onOpenConversation(id);
           }}
-          onOpenStage={(stageId) => pathActions.onOpenStage?.(activePath.id, stageId)}
+          onOpenStage={(stageId) => {
+            if (personalProps.activeConversationId !== activePath.id) openedFromCourse.current = activePath.id;
+            pathActions.onOpenStage?.(activePath.id, stageId);
+          }}
           headActions={<MapPathsMenu actionsOnly paths={pathSummaries} activeId={activePath ? activePathId : null}
           onPick={(id) => { setPicking(null); setActivePath(id); }} onNew={startPicking}
           onDraft={(goal) => {
@@ -869,7 +896,9 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
             if ("error" in made) return made.error;
             setPicking(null); setActivePath(made.id); return null;
           }}
-          onRevise={activePath && pathActions.onRevisePath ? (request) => pathActions.onRevisePath!(activePath.id, request) : undefined} />}
+          onRevise={activePath && pathActions.onRevisePath ? (request) => pathActions.onRevisePath!(activePath.id, request) : undefined}
+          onPlanFold={pathActions.onPlanFold && activePath.steps.some((step) => !step.inPage) ? () => pathActions.onPlanFold!(activePath.id) : undefined}
+          onFold={pathActions.onFold ? () => pathActions.onFold!(activePath.id) : undefined} />}
           onGoIn={(id) => setActivePath(id, [...pathTrail, activePath.id])}
           onGoTo={(id) => { const index = pathTrail.indexOf(id); setActivePath(id, index >= 0 ? pathTrail.slice(0, index) : []); }}
           onClose={() => setActivePath(null)} /> : null}
