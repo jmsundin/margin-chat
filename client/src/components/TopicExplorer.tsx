@@ -1,5 +1,6 @@
+import { useContext } from "react";
 import { createPortal } from "react-dom";
-import type { MapSheetPane } from "../lib/documentSheet";
+import { MapSheetPaneContext } from "../lib/mapSheetPane";
 import { exploreSheetTarget } from "../lib/exploreSheet";
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactElement, type ReactNode } from "react";
 import type { GraphDockControls } from "./ConversationGraphView";
@@ -82,7 +83,7 @@ const isPositions = (value: unknown): value is Positions => value !== null && ty
  * node, and grow a subgraph from Wikipedia or AI. Nothing reaches the
  * person's own map until they save a node.
  */
-export default function TopicExplorer({ workspaceKey, account, savedTopics, mapTitles, documents, renderDocument, onCreateDocument, onKeep, onOpenDocument, onClose, startTitle, topicGroups = NO_TOPIC_GROUPS, isOpenNote, sheetPane }: {
+export default function TopicExplorer({ workspaceKey, account, savedTopics, mapTitles, documents, renderDocument, onCreateDocument, onKeep, onOpenDocument, onClose, startTitle, topicGroups = NO_TOPIC_GROUPS, isOpenNote }: {
   workspaceKey: string;
   account?: PublicMapAccount;
   /** Wikidata ids already in the vault, to the document each became. */
@@ -105,8 +106,6 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
   topicGroups?: readonly string[];
   /** Whether a note still exists and may be shown as near a topic (not hidden from AI). */
   isOpenNote?: (id: string) => boolean;
-  /** On an upright phone: the document's sheet under the map. A picked topic's article, or its note, shows there. */
-  sheetPane?: MapSheetPane;
 }) {
   /** A GitHub repository being explored instead of topics. */
   const [repoUrl, setRepoUrl] = useState<string | null>(null);
@@ -609,15 +608,22 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
     if (narrow()) setArticleTitle(null);
   }
   /**
-   * On a phone the sheet under the map shows the topic that was just picked, not whatever was open before:
-   * its note when the topic is already in the vault, else its Wikipedia article to read. Nothing is saved.
+   * On an upright phone the document's sheet under the map shows the topic that was just picked, not whatever
+   * was open before: its note when the topic is already in the vault, else its Wikipedia article to read.
+   * Nothing is made or saved for it.
    */
+  const sheetPane = useContext(MapSheetPaneContext);
   function showInSheet(id: string) {
     const target = sheetPane ? exploreSheetTarget(state.items[id], savedTopics) : null;
     if (!sheetPane || !target) return;
     if (target.kind === "document") { setArticleTitle(null); sheetPane.onOpenDocument(target.id); return; }
     setArticleTitle(target.title);
   }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { if (selectedId) showInSheet(selectedId); }, [selectedId]);
+  const articlePane = articleTitle ? <WikipediaPane title={articleTitle} account={account} notes={passageNotes} onNotesChange={setPassageNotes}
+    onNavigate={openArticle} onClose={() => setArticleTitle(null)}
+    onCreateDocument={createDocument} onExplore={exploreText} onAddTopics={addAnswerTopics} /> : null;
 
   /** A document made from an article passage, under the article's note when that is saved, and opened beside. */
   function createDocument(title: string, content: string, article: string) {
@@ -786,10 +792,6 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
           onRemove={() => remove(selected.id)}
           onClose={() => setSelectedId(null)} />;
 
-  const articlePane = articleTitle ? <WikipediaPane title={articleTitle} account={account} notes={passageNotes} onNotesChange={setPassageNotes}
-      onNavigate={openArticle} onClose={() => setArticleTitle(null)}
-      onCreateDocument={createDocument} onExplore={exploreText} onAddTopics={addAnswerTopics} /> : null;
-
   if (repoUrl !== null) return <Suspense fallback={<section className="topic-explorer" aria-busy="true" />}>
     <RepoExplorer initialUrl={repoUrl} account={account} onBack={() => setRepoUrl(null)} onClose={onClose}
       onSaveNote={onCreateDocument ? (note) => Boolean(onCreateDocument(note)) : undefined} />
@@ -846,7 +848,7 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
       </div> : landscape && walkLibrary ? <>
         <div className="topic-explorer-landscape">
           <ExploreLibrary root={walkLibrary} layout={landscape} titleOf={topicTitle} previewOf={topicPreview} noun="topic" links={landscapeLines} similarity={landscapeNearness}
-            selectedId={selectedId} onOpenNote={(id) => { setSelectedId(selectedId === id ? null : id); if (selectedId !== id) showInSheet(id); }} />
+            selectedId={selectedId} onOpenNote={(id) => setSelectedId(selectedId === id ? null : id)} />
         </div>
         {/* A topic picked in a landscape gets the same options as on the map, in a bar along the bottom. */}
         {selected ? nodeMenu(selected, { x: size.width / 2 - 1, y: size.height - 62, width: 2, height: 2 }) : null}
@@ -869,7 +871,6 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
               onClick={(event) => {
                 event.stopPropagation();
                 if (suppressClick.current) return;
-                if (selectedId !== id) showInSheet(id);
                 if (arrangement === "brain") { setFocusId(id); setSelectedId(id); return; }
                 setSelectedId(selectedId === id ? null : id);
               }}>

@@ -75,6 +75,7 @@ import { DocumentRelatedReading } from "./components/RelatedReading";
 import { DocumentCompass, DocumentKeepReading, DocumentMapButton, DocumentNavigationSwitcher, DocumentTopicOutline, type NeighborRelation } from "./components/DocumentNavigator";
 import { PAGE_SHEET, SHEET_BAR, SHEET_NARROW_MAP, fitDocumentSheet, getDefaultDocumentSheet, getDocumentSheetStops, getDocumentSheetEdge, getDocumentSheetMapBox, getReopenedDocumentSheet, loadLastDocumentSheet, saveLastDocumentSheet, settleDocumentSheet, type DocumentSheet, type DocumentSheetEdge } from "./lib/documentSheet";
 import SheetBar, { isSheetBarButton } from "./components/SheetBar";
+import { MapSheetPaneContext } from "./lib/mapSheetPane";
 import { getDocumentNeighbors, loadDocumentNavigationStyle, saveDocumentNavigationStyle, type DocumentNavigationStyle } from "./lib/documentNeighbors";
 import { loadDocumentHeaderOpen, saveDocumentHeaderOpen } from "./lib/documentHeader";
 import { useFloatingHeaderClearance } from "./lib/floatingHeader";
@@ -2744,6 +2745,14 @@ function WorkspaceAppContent({
   const sheetNarrowMap = sheetDocked && sheetEdge === "left" && shownSheet.size < SHEET_NARROW_MAP;
   // An upright phone: the document is a sheet under the map, with the same bar as a note's sheet.
   const sheetPhone = showMapModal && sheetEdge === "top";
+
+  // What is picked on the map shows in that sheet: the map gets the place to draw it and a way to bring the sheet up.
+  const mapSheetActionsRef = useRef<{ onShow(): void; onOpenDocument(id: string): void }>({ onShow: () => undefined, onOpenDocument: () => undefined });
+  const mapSheetPane = useMemo(() => sheetPhone ? {
+    container: sheetGuest,
+    onShow: () => mapSheetActionsRef.current.onShow(),
+    onOpenDocument: (id: string) => mapSheetActionsRef.current.onOpenDocument(id),
+  } : null, [sheetPhone, sheetGuest]);
 
   // While that sheet is out, a pull that runs past it must not drag the whole app (iOS rubber-bands the page).
   // Put away, its bar lies along the bottom, so the floating buttons there move up clear of it.
@@ -7068,6 +7077,10 @@ function WorkspaceAppContent({
   function showSheetForMap() {
     if (shownSheet.mode === "map") handleExpandSheet(); else raisePeekedSheet();
   }
+  mapSheetActionsRef.current = {
+    onShow: showSheetForMap,
+    onOpenDocument: (conversationId) => { handleSelectConversation(conversationId, { nextViewMode: "chat" }); showSheetForMap(); },
+  };
 
   /** Scrolling panes, pinned panes and the margin notes shown beside them. */
   function getOnScreenDocumentIds() {
@@ -9396,6 +9409,7 @@ function WorkspaceAppContent({
                   Every document is a dot. Notes and links you add become lines, so you can see how your ideas connect. Click a dot to open it.
                 </ViewIntro> : null}
                 <Suspense fallback={<div className="workspace-view-loading" role="status">Opening Map View…</div>}>
+                  <MapSheetPaneContext.Provider value={mapSheetPane}>
                   <MapShowDocumentContext.Provider value={showMapModal && shownSheet.mode === "map" && sheetEdge === "left" ? handleExpandSheet : null}>
                   <KnowledgeGraphWorkspace
                     onMoreFeatures={openFeatureSettings}
@@ -9419,7 +9433,6 @@ function WorkspaceAppContent({
                       onBillingRefresh: () => { void onRefreshBilling(); }, onAuthExpired }}
                     onSavePublicTopic={handleSavePublicTopic}
                     onShowPublicSpace={showMapModal ? lowerSheetForPublicGraph : undefined}
-                    sheetPane={sheetPhone ? { container: sheetGuest, onShow: showSheetForMap, onOpenDocument: (conversationId) => { handleSelectConversation(conversationId, { nextViewMode: "chat" }); showSheetForMap(); } } : undefined}
                     publicTopicRequest={publicTopicRequest}
                     topicRequest={mapTopicRequest}
                     onOpenSearch={() => handleOpenSearch()}
@@ -9501,6 +9514,7 @@ function WorkspaceAppContent({
                     }}
                   />
                   </MapShowDocumentContext.Provider>
+                  </MapSheetPaneContext.Provider>
                 </Suspense>
               </WorkspaceView>
               <WorkspaceView mode="chat" active={!isTileView && !isGraphView}>
