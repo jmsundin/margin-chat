@@ -154,6 +154,9 @@ button.map-course-stage.is-open { border-color: var(--accent); box-shadow: 0 0 0
   .map-path-step.is-inline .map-path-optional { display: none; }
 }
 .map-course.is-empty > .map-course-switch { display: flex; align-items: center; gap: 8px; padding: 8px 14px 6px; }
+/* With Explore in the row a small phone can run out of room: the row's last button wraps under it instead of being cut off. */
+.map-course-head > .map-course-switch { flex-wrap: wrap; max-width: 100%; }
+.map-course.is-empty > .map-course-switch { flex-wrap: wrap; }
 .map-course-roadmaps { max-width: 460px; margin: 18px auto 0; padding: 0 16px; }
 .map-course-roadmaps h3 { margin: 0 0 6px; color: var(--muted); font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
 .map-course-roadmaps button { display: flex; width: 100%; gap: 8px; align-items: center; padding: 7px 8px; border: 0; border-radius: 8px; background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }

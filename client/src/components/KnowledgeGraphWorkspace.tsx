@@ -22,6 +22,7 @@ import TopicExplorer from "./TopicExplorer";
 import { sameNames, topicGroupNames, type MapTopicGroup } from "../lib/walkSteering";
 import { type TopicVia } from "./ExploreTopicSearch";
 import MapSearchButton from "./MapSearchButton";
+import MapExploreButton from "./MapExploreButton";
 import type { Conversation } from "../types";
 import { MapCourseEmpty, MapRoadmapCourse } from "./MapRoadmapCourse";
 import { draftingLabel, MapPathBar, MapPathLayer, MapPathStepStrip, MapPathPickBanner, MapPathPicker, MapPathsMenu, MapRoadmapFlags, type MapPathActions } from "./MapPaths";
@@ -697,12 +698,16 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
   }} />;
   // The Map's one search opens the app's full search, where Explore any topic and Ask AI live too (Jon 12-07).
   const searchButton = onOpenSearch ? <MapSearchButton onOpen={onOpenSearch} /> : null;
+  const openExplore = () => { setExploringFrom(undefined); setExploring(true); setSelectedPreview(null); setHistoryOpen(false); setSourcesFor(null); setConnectingId(null); };
+  // Beside a document on a phone (or in a narrow margin) the map's bar is hidden, and its ⋯ menu with it, so Explore
+  // rides in the row that stays. Like the menu's entry, it comes with More map tools.
+  const exploreDocked = mapTools ? <MapExploreButton onOpen={openExplore} /> : null;
   // On a phone beside a document the map's bar is hidden, so the course's own row carries the same controls.
-  const learnLeading = onOpenSearch ? <span className="explore-leading-docked">{spaceSwitch}{roadmapLayoutMenu}{searchButton}</span>
-    : <><span className="explore-leading-docked">{spaceSwitch}</span>{roadmapLayoutMenu}</>;
+  const learnLeading = onOpenSearch ? <span className="explore-leading-docked">{spaceSwitch}{roadmapLayoutMenu}{exploreDocked}{searchButton}</span>
+    : <><span className="explore-leading-docked">{spaceSwitch}</span>{roadmapLayoutMenu}{exploreDocked ? <span className="explore-leading-docked">{exploreDocked}</span> : null}</>;
   const addActions = <>
     <button type="button" className="knowledge-map-explore-button" title="Explore any topic in a scratch map that stays out of your workspace"
-      onClick={() => { setExploringFrom(undefined); setExploring(true); setSelectedPreview(null); setHistoryOpen(false); setSourcesFor(null); setConnectingId(null); }}>
+      onClick={openExplore}>
       <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="m15.5 8.5-2 5-5 2 2-5 5-2Z" /></svg>
       <span>Explore</span>
     </button>
@@ -741,7 +746,7 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
     {onAddTopicConnections && publicMapAccount ? <button type="button" onClick={(event) => { closeMenu(event.currentTarget); openSources("add"); }}>Add from Wikipedia</button> : null}
     <button type="button" onClick={(event) => { closeMenu(event.currentTarget); setSourceFormOpen(true); }}>Add a web source</button>
     <button type="button" title="Explore any topic in a scratch map that stays out of your workspace"
-      onClick={(event) => { closeMenu(event.currentTarget); setExploringFrom(undefined); setExploring(true); setSelectedPreview(null); setHistoryOpen(false); setSourcesFor(null); setConnectingId(null); }}>Explore a topic</button>
+      onClick={(event) => { closeMenu(event.currentTarget); openExplore(); }}>Explore a topic</button>
     <button type="button" title="Explored history: previews you have not kept" aria-label={`Explored history${historyCount ? `, ${historyCount} items` : ""}`}
       onClick={(event) => { closeMenu(event.currentTarget); setHistoryOpen(true); setSelectedPreview(null); setSourcesFor(null); }}>
       Explored history{historyCount ? <span className="graph-map-lens-badge">{historyCount > 99 ? "99+" : historyCount}</span> : null}</button>
@@ -848,7 +853,7 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
         </>}
         renderNodeMenuActions={renderMenuActions} connectingConversationId={connectingId}
         toolbarLeading={<>{sidebarToggle}{sidebarToggle ? viewToggle : null}{spaceSwitch}</>}
-        exploreLeading={spaceSwitch}
+        exploreLeading={spaceSwitch} exploreActions={exploreDocked}
         onRoadmapLayout={pathActions ? () => chooseMapMode("learn") : undefined}
         onOpenSearch={onOpenSearch} toolbarLayout={mapMode === "learn" && pathActions ? roadmapLayoutMenu : undefined}
         renderExploreOverlay={topicWalk ? (leading) => <AroundRings start={topicWalk} leading={leading} search={!onOpenSearch} onAskAI={onOpenAskAI} titleOf={(id) => conversations[id]?.title?.trim() || "Untitled"}
