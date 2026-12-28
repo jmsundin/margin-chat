@@ -12,6 +12,8 @@ describe("Explore API", () => {
   let server: ReturnType<typeof createServer>, origin: string;
   const calls: any[] = [];
   const walkCalls: any[] = [];
+  const nearCalls: any[] = [];
+  const near = { near: [{ id: "topic:Q1", similarity: 0.61, note: { id: "n1", title: "Sleep and memory", kind: "document", sourceKind: "conversation" } }], indexed: true };
   const walkId = "11111111-1111-4111-8111-111111111111", missingId = "22222222-2222-4222-8222-222222222222";
   const headers = { "Content-Type": "application/json", "X-Test-Signed-In": "1", "X-Margin-Vault-User": "owner" };
   beforeAll(async () => {
@@ -23,6 +25,7 @@ describe("Explore API", () => {
         if (args.payload.fail) throw Object.assign(new Error("No AI credit left."), { statusCode: 402 });
         return picks;
       } },
+      exploreNearNotesService: { near: async (args: any) => { nearCalls.push(args); return near; } },
       exploreWalksService: Object.fromEntries(["list", "read", "create", "update", "remove"].map((name) => [name, async (args: any) => {
         walkCalls.push({ name, ...args });
         if (args.id === missingId) throw Object.assign(new Error("That walk is no longer in your walks."), { statusCode: 404 });
@@ -59,6 +62,28 @@ describe("Explore API", () => {
     expect(refused.status).toBe(402);
     expect((await refused.json()).error).toBe("No AI credit left.");
     expect((await fetch(`${origin}/api/explore/walk/picks`, { headers })).status).toBe(404);
+  });
+
+  test("topics near your notes are asked only by the signed-in account, from Margin Chat itself", async () => {
+    const topics = { topics: [{ id: "topic:Q1", label: "Glymphatic system", description: "Waste clearance pathway" }] };
+    for (const [overrides, status] of [
+      [{ "X-Test-Signed-In": "" }, 401], [{ "X-Margin-Vault-User": "other" }, 409],
+      [{ "Sec-Fetch-Site": "cross-site" }, 403], [{ "Content-Type": "text/plain" }, 403],
+    ] as const) {
+      const response = await fetch(`${origin}/api/explore/near-notes`, { method: "POST", headers: { ...headers, ...overrides }, body: JSON.stringify(topics) });
+      expect(response.status).toBe(status);
+    }
+    expect(nearCalls).toHaveLength(0);
+    expect((await fetch(`${origin}/api/explore/near-notes`, { headers })).status).toBe(404);
+    const tooBig = await fetch(`${origin}/api/explore/near-notes`, { method: "POST", headers, body: JSON.stringify({ topics: "x".repeat(64 * 1024) }) });
+    expect(tooBig.status).toBe(413);
+    const response = await fetch(`${origin}/api/explore/near-notes`, { method: "POST", headers, body: JSON.stringify(topics) });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toContain("private, no-store");
+    expect(await response.json()).toEqual(near);
+    expect(nearCalls.at(-1).user).toBe(user);
+    expect(nearCalls.at(-1).payload).toEqual(topics);
+    expect(nearCalls.at(-1).signal).toBeInstanceOf(AbortSignal);
   });
 
   test("saved walks need a signed-in account, and changes come only from Margin Chat itself", async () => {

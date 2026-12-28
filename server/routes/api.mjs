@@ -43,6 +43,7 @@ import { createPublicGraphService } from "../publicGraph/index.mjs";
 import { handlePublicGraphRequest, PUBLIC_GRAPH_ROUTES } from "./publicGraph.mjs";
 import { createExploreWalkService } from "../explore/walk.mjs";
 import { createExploreWalksService } from "../explore/walks.mjs";
+import { createExploreNearNotesService } from "../explore/nearNotes.mjs";
 import { EXPLORE_ROUTES, handleExploreRequest } from "./explore.mjs";
 import { createWebSearchService } from "../webSearch/index.mjs";
 import { createDictationService, MAX_DICTATION_AUDIO_BYTES } from "../dictation/index.mjs";
@@ -173,6 +174,7 @@ export function createApiHandler({
   publicGraphService,
   exploreWalkService,
   exploreWalksService,
+  exploreNearNotesService,
   publishedDocumentService,
   webSearchService,
   webImageReader = fetchPublicImage,
@@ -218,6 +220,7 @@ export function createApiHandler({
   const publicGraph = publicGraphService ?? createPublicGraphService({ database, executeChatReply });
   const exploreWalk = exploreWalkService ?? createExploreWalkService({ database, executeChatReply });
   const exploreWalks = exploreWalksService ?? createExploreWalksService({ database });
+  const exploreNearNotes = exploreNearNotesService ?? createExploreNearNotesService({ vaultPassages, createUsageContext: (context) => executeChatReply.createUsageContext(context), database });
   const webSearch = webSearchService ?? createWebSearchService({ env, billingService });
   const dictation = dictationService ?? createDictationService({ env, billingService });
   const desktopDownloads = desktopDownloadService ?? createDesktopDownloadService({ database, env });
@@ -770,7 +773,7 @@ export function createApiHandler({
       }
 
       if (EXPLORE_ROUTES.includes(route?.id)) {
-        await handleExploreRequest({ route, request, response, user: authContext.user, exploreWalk, exploreWalks, workspaceCredential });
+        await handleExploreRequest({ route, request, response, user: authContext.user, exploreWalk, exploreWalks, exploreNearNotes, workspaceCredential });
         return;
       }
 

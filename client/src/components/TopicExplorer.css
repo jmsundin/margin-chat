@@ -34,6 +34,13 @@
 .topic-explorer-node.is-ai { border-style: dashed; border-color: color-mix(in srgb, #a77bff 70%, var(--line-strong)); }
 .topic-explorer-node.is-saved { background: color-mix(in srgb, var(--accent-soft) 60%, var(--panel-bg)); }
 .topic-explorer-node.is-saved span { color: var(--accent); }
+/* A topic a walk found close to one of your notes: a quiet edge and a line, never a move. */
+.topic-explorer-node.is-near { box-shadow: inset 3px 0 0 color-mix(in srgb, var(--accent) 70%, transparent); }
+.topic-explorer-node.is-near span { color: var(--accent); }
+.topic-explorer-menu-near { display: flex; align-items: baseline; gap: 6px; width: 100%; margin-top: 6px; padding: 6px 8px; border: 0; border-radius: 8px; background: color-mix(in srgb, var(--accent-soft) 60%, transparent); color: inherit; font: inherit; font-size: 12.5px; text-align: left; cursor: pointer; }
+.topic-explorer-menu-near strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.topic-explorer-menu-near:hover { background: var(--accent-soft); }
+@media (hover: none) { .topic-explorer-menu-near { min-height: 40px; align-items: center; } }
 .topic-explorer-node.is-selected { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft), 0 6px 18px #0002; }
 .topic-explorer-node.is-loading::after { content: ""; position: absolute; right: 8px; bottom: 8px; width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--accent-soft); border-top-color: var(--accent); animation: map-explore-spin .8s linear infinite; }
 @media (prefers-reduced-motion: reduce) { .topic-explorer-node { transition: none; } .topic-explorer-node.is-loading::after { animation: none; } }

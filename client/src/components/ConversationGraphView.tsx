@@ -398,6 +398,8 @@ export interface ConversationGraphViewProps {
    */
   resizing?: boolean;
   renderNodeActions?: (conversation: Conversation) => ReactNode;
+  /** Told the map's topic groups (name and members) whenever they change, for Explore's walk to lean toward. */
+  onTopicGroups?: (groups: Array<{ name: string; documentIds: string[] }>) => void;
   /** Creates a vault document; the Landscape's library keeps a paper with it. */
   onCreateDocument?: (args: { title: string; content: string }) => string | null;
   renderNodeMenuActions?: (conversation: Conversation) => ReactNode;
@@ -1337,6 +1339,7 @@ export default function ConversationGraphView({
   covered = false,
   resizing = false,
   renderNodeActions,
+  onTopicGroups,
   onCreateDocument,
   renderNodeMenuActions,
   connectingConversationId,
@@ -1928,6 +1931,13 @@ export default function ConversationGraphView({
       label: clusterLabels.labels[cluster.id]?.label ?? (cluster.hubId ? layoutConversations[cluster.hubId]?.title : null) ?? "Topic",
       color: cluster.hubId ? `hsl(${topicHue(cluster.hubId)} 58% 52%)` : "var(--muted)" }));
   }, [canvasTopics, topicLayout?.clusters, clusterLabels.labels, layoutConversations]), JSON.stringify);
+  // Explore's walk may lean toward these names (lib/walkSteering); the map itself is not changed by it.
+  const reportTopicGroups = useRef(onTopicGroups);
+  reportTopicGroups.current = onTopicGroups;
+  useEffect(() => {
+    const named = canvasTopicList.filter((topic) => topic.hubId !== null && topic.memberIds.length);
+    if (named.length) reportTopicGroups.current?.(named.map((topic) => ({ name: topic.label, documentIds: topic.memberIds })));
+  }, [canvasTopicList]);
   const clusterCircles = useMemo(() => new Map<string, GravityCluster | GravityClusterGroup>(clusterLayout
     ? [...clusterLayout.clusters, ...clusterLayout.levels.flatMap((level) => level.groups)].map((circle) => [circle.id, circle]) : []),
   [clusterLayout]);

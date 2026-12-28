@@ -2,6 +2,7 @@ import { formatCost, getModelListPrice } from "@margin-chat/workspace-contracts/
 import { apiFetch } from "./apiTransport";
 import { ApiError } from "./apiError";
 import { estimateWalkPickTokens, type WalkPickRequest, type WalkSettings, type WalkSources } from "./exploreWalk";
+import { isNearNote, nearNoteBatches, type NearNotes, type NearNoteTopic } from "./walkSteering";
 
 /**
  * AI link picks for a walk (server/explore/walk.mjs). The device sends each article's ranked link
@@ -103,4 +104,56 @@ export function walkPickSummary(tally: WalkPickTally): string {
   }
   if (tally.fellBack) parts.push(`${tally.requests ? "For part of the walk" : "AI could not pick the links, so"} Wikipedia's own order was used: ${tally.fellBack}`);
   return parts.join(" ");
+}
+
+/** What one near-notes request found. `indexed` is false when the vault has nothing to compare with yet. */
+export interface NearNotesAnswer { marks: NearNotes; indexed: boolean }
+
+/**
+ * Which of these topics sit near a saved note (server/explore/nearNotes.mjs). Only the topics'
+ * names and Wikipedia's one-line descriptions are sent; the answer names the nearest note of each
+ * topic that is close. Nothing is written anywhere.
+ */
+export async function requestNearNotes({ userId, topics, signal }: { userId: string; topics: readonly NearNoteTopic[]; signal?: AbortSignal }): Promise<NearNotesAnswer> {
+  const response = await apiFetch("/api/explore/near-notes", {
+    method: "POST", credentials: "same-origin", signal,
+    headers: { "Content-Type": "application/json", Accept: "application/json", "X-Margin-Vault-User": userId },
+    body: JSON.stringify({ topics: topics.map((topic) => ({ id: topic.id, label: topic.label.slice(0, 200), description: topic.description.slice(0, 300) })) }),
+  });
+  const answer: unknown = await response.json().catch(() => null);
+  if (!response.ok) throw new ApiError(response.status, record(answer) && typeof answer.error === "string" ? answer.error.slice(0, 500) : "Could not compare the walk with your notes.");
+  const asked = new Set(topics.map((topic) => topic.id));
+  const marks: NearNotes = {};
+  if (record(answer) && Array.isArray(answer.near)) {
+    for (const entry of answer.near) {
+      if (!record(entry) || typeof entry.id !== "string" || !asked.has(entry.id) || !record(entry.note)) continue;
+      const note = { id: entry.note.id, title: entry.note.title, similarity: entry.similarity };
+      // Only notes and documents can be opened from the mark; a match inside an uploaded file is left out.
+      if (entry.note.sourceKind === "conversation" && isNearNote(note)) marks[entry.id] = note;
+    }
+  }
+  return { marks, indexed: record(answer) && answer.indexed === true };
+}
+
+/**
+ * Marks for a whole walk, 40 topics a request, one request at a time. It never fails the walk:
+ * on the first refusal or error it stops and returns what it has, with the reason.
+ */
+export async function findNearNotes({ userId, topics, signal, onAuthExpired }: {
+  userId: string; topics: readonly NearNoteTopic[]; signal?: AbortSignal; onAuthExpired?: () => void;
+}): Promise<{ marks: NearNotes; indexed: boolean; failed: string | null }> {
+  const marks: NearNotes = {};
+  let indexed = false;
+  for (const batch of nearNoteBatches(topics)) {
+    try {
+      const answer = await requestNearNotes({ userId, topics: batch, signal });
+      Object.assign(marks, answer.marks);
+      indexed ||= answer.indexed;
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      if (error instanceof ApiError && error.statusCode === 401) onAuthExpired?.();
+      return { marks, indexed, failed: error instanceof Error ? error.message : "Could not compare the walk with your notes." };
+    }
+  }
+  return { marks, indexed, failed: null };
 }

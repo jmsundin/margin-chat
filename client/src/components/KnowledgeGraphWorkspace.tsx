@@ -19,6 +19,7 @@ import { useMapExploration } from "../lib/useMapExploration";
 import { MapExploredHistory, MapPreviewDetails, MapPreviewLayer, MapSearchLookFurther, looksLikeQuestion } from "./MapPreviews";
 import { getStandaloneNote } from "../lib/standaloneNotes";
 import TopicExplorer from "./TopicExplorer";
+import { sameNames, topicGroupNames, type MapTopicGroup } from "../lib/walkSteering";
 import { type TopicVia } from "./ExploreTopicSearch";
 import MapSearchButton from "./MapSearchButton";
 import type { Conversation } from "../types";
@@ -185,6 +186,14 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
   const mapTitles = useMemo(() => Object.values(conversations)
     .filter((conversation) => !conversation.parentId && !conversation.hiddenFromAI && conversation.title.trim() && !/^(untitled|new chat)\b/i.test(conversation.title.trim()))
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 6).map((conversation) => conversation.title.trim().slice(0, 80)), [conversations]);
+  // The map's topic groups as it last showed them, for Explore's walk to lean toward. Names only,
+  // and never a group holding a document hidden from AI (lib/walkSteering).
+  const [mapTopicGroups, setMapTopicGroups] = useState<MapTopicGroup[]>([]);
+  const topicGroups = useMemo(() => topicGroupNames(mapTopicGroups, (id) => conversations[id]?.hiddenFromAI === true), [mapTopicGroups, conversations]);
+  const stableTopicGroups = useRef<string[]>([]);
+  if (!sameNames(stableTopicGroups.current, topicGroups)) stableTopicGroups.current = topicGroups;
+  /** Notes a mark on the explore map may point at: still in the vault and not hidden from AI. */
+  const isOpenNote = useCallback((id: string) => Boolean(conversations[id]) && conversations[id].hiddenFromAI !== true, [conversations]);
   const documentList = useMemo(() => Object.values(conversations)
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).map((conversation) => ({ id: conversation.id, title: conversation.title.trim() || "Untitled" })), [conversations]);
   const latest = useRef({ conversations, savedTopics, exploration });
@@ -785,7 +794,7 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
         } : null } : undefined}
         onOpenNote={(id) => personalProps.onOpenConversation(id)} onRead={setReaderTitle} /> : null}
       {exploring ? <TopicExplorer workspaceKey={personalProps.workspaceKey ?? "workspace"} account={publicMapAccount} savedTopics={savedTopics} mapTitles={mapTitles}
-        startTitle={exploringFrom}
+        startTitle={exploringFrom} topicGroups={stableTopicGroups.current} isOpenNote={isOpenNote}
         onKeep={(state, ids) => onKeepExplored?.(state, ids) ?? {}}
         documents={documentList} onCreateDocument={onCreateExploreDocument}
         renderDocument={personalProps.renderDockedConversation ? (id, dock) => personalProps.renderDockedConversation!(id, undefined, dock) : undefined}
@@ -796,6 +805,7 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
         {exploreMessage ? <div className={`map-workspace-notice${exploreMessage.error ? " is-error" : ""}`} role={exploreMessage.error ? "alert" : "status"}><span>{exploreMessage.text}</span><button type="button" onClick={() => setExploreMessage(null)}>Dismiss</button></div> : null}
       </div> : null}
       <ConversationGraphView {...personalProps} isVisible={isVisible && !exploring && !publicSpace} covered={mapMode === "learn"} renderNodeActions={renderActions} onCreateDocument={onCreateExploreDocument}
+        onTopicGroups={setMapTopicGroups}
         spotlight={personalProps.spotlight ?? (picking ? null : pathSpotlight)} onSelectionChange={setMapSelection}
         searchPlaceholder={narrowScreen() ? "Search or ask…" : "Search, ask, or paste a link…"} searchRequest={searchRequest} onSearchSubmit={submitSearch}
         renderSearchFallback={(query, close, matchedIds) => <MapSearchLookFurther query={query} matchedCount={matchedIds.length} canAsk={Boolean(publicMapAccount?.canAsk)}

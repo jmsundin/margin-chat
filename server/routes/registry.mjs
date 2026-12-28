@@ -132,6 +132,8 @@ export const API_ROUTES = Object.freeze([
   { id: "exploreWalkPicks", methods: ["POST"], path: "/api/explore/walk/picks" },
   { id: "exploreWalks", methods: ["GET", "POST"], path: "/api/explore/walks" },
   { id: "exploreWalk", methods: ["GET", "PUT", "DELETE"], path: "/api/explore/walks/:id", parameters: { id: "[0-9a-f-]{36}" } },
+  // Which topics on the explore map are near the account's notes: read only, names and descriptions in, note titles out.
+  { id: "exploreNearNotes", methods: ["POST"], path: "/api/explore/near-notes" },
   // Publish to web: the owner's switch, and the page anyone with the link reads and edits (server/publishedDocuments).
   { id: "documentPublish", methods: ["GET", "POST", "DELETE"], path: "/api/publish" },
   { id: "publishedRead", methods: ["GET"], path: "/api/published/:id", parameters: { id: "[A-Za-z0-9_-]{22,64}" } },
