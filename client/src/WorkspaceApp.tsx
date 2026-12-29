@@ -9082,11 +9082,11 @@ function WorkspaceAppContent({
     <div className={`app-shell${quietPage ? " is-quiet-page" : ""}${maximizedDocument ? " is-document-maximized" : ""}${vault.ready ? "" : " is-vault-opening"}`}
       aria-busy={!vault.ready || undefined} inert={!vault.ready || undefined}>
       <div className="app-chrome">
-        {/* On a computer, what the vault is loading or syncing shows small in the top right corner, never in the way. */}
-        {!isMobileViewport ? <VaultFetchIndicator status={vault.fetchStatus ?? null} corner /> : null}
+        {/* On a computer, loading and syncing is only a small ring in the top right corner; pointing at it names the documents. */}
+        {!isMobileViewport ? <VaultFetchIndicator status={vault.fetchStatus ?? null} corner onDismiss={vault.dismissSyncActivity} /> : null}
         <div className="workspace-notifications">
           {/* On a phone with the sidebar open its own line at the top of the list says what is syncing. */}
-          {isMobileViewport && !leftSidebarOpen ? <VaultFetchIndicator status={vault.fetchStatus ?? null} compact /> : null}
+          {isMobileViewport && !leftSidebarOpen ? <VaultFetchIndicator status={vault.fetchStatus ?? null} compact onDismiss={vault.dismissSyncActivity} /> : null}
           <NotificationToast message={documentLinkNotice?.message ?? null} kind="success"
             onDismiss={() => setDocumentLinkNotice(null)}
             action={documentLinkNotice?.conversationId ? { label: "Open link", onClick: () => handleNavigateDocumentConnector({
@@ -9255,7 +9255,7 @@ function WorkspaceAppContent({
               streamingThreadIds={streamingThreadIds}
               theme={theme}
               threads={documentSummaries}
-              fetchIndicator={isMobileViewport ? <VaultFetchIndicator status={vault.fetchStatus ?? null} /> : null}
+              fetchIndicator={isMobileViewport ? <VaultFetchIndicator status={vault.fetchStatus ?? null} onDismiss={vault.dismissSyncActivity} /> : null}
               pullSyncHint={isMobileViewport && cloudSyncEnabled && vault.ready && !vault.fetchStatus && showPullSyncHint}
               arrivingThreadIds={vault.arrivingIds}
               cloudIndex={<CloudVaultIndex documents={vault.cloudDocuments ?? []} openingPath={vault.openingPath ?? null}

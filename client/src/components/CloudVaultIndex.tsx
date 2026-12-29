@@ -41,27 +41,77 @@ function SyncRows({ rows }: { rows: SyncActivityRow[] }) {
 }
 
 /**
- * A quiet note that documents are arriving; the documents themselves show the progress. `corner` is the computer's
- * small pill in the top right corner, with how many files are done when that is known. When a sync is moving
- * documents, the line names them, and the corner and the phone's sidebar list each one (the phone's small pill
- * over a document has room only for the line).
+ * A quiet note that documents are arriving; the documents themselves show the progress. When a sync is moving
+ * documents, the line names them, and the phone's sidebar lists each one (the phone's small pill over a document
+ * has room only for the line). `corner` is the computer's: see CornerSyncIndicator.
  */
-export function VaultFetchIndicator({ status, compact = false, corner = false }: { status: VaultFetchStatus | null; compact?: boolean; corner?: boolean }) {
+export function VaultFetchIndicator({ status, compact = false, corner = false, onDismiss }: {
+  status: VaultFetchStatus | null; compact?: boolean; corner?: boolean;
+  /** Close a finished sync that names documents that didn't upload. */
+  onDismiss?: () => void;
+}) {
   if (!status) return null;
+  if (corner) return <CornerSyncIndicator status={status} onDismiss={onDismiss} />;
+  return <FetchCard status={status} compact={compact} onDismiss={onDismiss} />;
+}
+
+function fetchCount(status: VaultFetchStatus) {
   const counted = status.total ? Math.min(status.done ?? 0, status.total) : null;
   const count = counted !== null && status.total && !status.finished
     ? `${counted.toLocaleString("en-US")} of ${status.total.toLocaleString("en-US")}` : null;
+  return { counted, count };
+}
+
+const hasFailed = (status: VaultFetchStatus) => !!status.rows?.some((row) => row.state === "failed");
+
+function FetchCard({ status, compact = false, corner = false, onDismiss, className = "", live = true }: {
+  status: VaultFetchStatus; compact?: boolean; corner?: boolean; onDismiss?: () => void; className?: string; live?: boolean;
+}) {
+  const { counted, count } = fetchCount(status);
   const rows = !compact && status.rows?.length ? status.rows : null;
-  return <div className={`vault-fetch-indicator${compact ? " is-compact" : ""}${corner ? " is-corner" : ""}${rows ? " has-rows" : ""}${status.finished ? " is-finished" : ""}`}
-    role="status" aria-live="polite" title={count ? `${status.label} ${count}` : status.label}>
+  const failed = hasFailed(status);
+  const dismissable = failed && status.finished && onDismiss;
+  return <div className={`vault-fetch-indicator${compact ? " is-compact" : ""}${corner ? " is-corner" : ""}${rows ? " has-rows" : ""}${status.finished ? " is-finished" : ""}${failed ? " has-failed" : ""}${dismissable ? " is-dismissable" : ""}${className}`}
+    role={live ? "status" : undefined} aria-live={live ? "polite" : undefined} title={count ? `${status.label} ${count}` : status.label}>
     <span className="vault-fetch-head">
-      {status.finished ? <span className="vault-fetch-done" aria-hidden="true">✓</span> : <span className="vault-fetch-spinner" aria-hidden="true" />}
+      {failed && status.finished ? <span className="vault-fetch-failed" aria-hidden="true">!</span>
+        : status.finished ? <span className="vault-fetch-done" aria-hidden="true">✓</span> : <span className="vault-fetch-spinner" aria-hidden="true" />}
       <span className="vault-fetch-label">{status.label}</span>
       {count ? <span className="vault-fetch-count">{count}</span> : null}
+      {dismissable ? <button type="button" className="vault-fetch-close" aria-label="Close" onClick={onDismiss}>×</button> : null}
     </span>
     {rows ? <SyncRows rows={rows} /> : null}
     {corner && counted !== null && status.total && !status.finished
       ? <span className="vault-fetch-bar" aria-hidden="true"><span style={{ width: `${Math.round(counted / status.total * 100)}%` }} /></span> : null}
+  </div>;
+}
+
+/**
+ * On a computer, routine loading and syncing is only a small ring in the top right corner, filling as files finish
+ * when that is known, and gone the moment the work is done. Pointing at it (or tabbing to it) opens the card that
+ * says what is happening and names each document. A sync with documents that didn't upload shows the card
+ * itself, and keeps it until it is closed or the next sync starts.
+ */
+function CornerSyncIndicator({ status, onDismiss }: { status: VaultFetchStatus; onDismiss?: () => void }) {
+  if (hasFailed(status)) return <FetchCard status={status} corner onDismiss={onDismiss} />;
+  // A finished sync has nothing left to say in the corner.
+  if (status.finished) return null;
+  const { counted } = fetchCount(status);
+  const fraction = counted !== null && status.total ? counted / status.total : null;
+  const RADIUS = 7;
+  const circumference = 2 * Math.PI * RADIUS;
+  return <div className="vault-sync-corner">
+    <button type="button" className="vault-sync-dot" aria-label={status.label}>
+      {fraction === null ? <span className="vault-fetch-spinner" aria-hidden="true" />
+        : <svg className="vault-sync-ring" viewBox="0 0 18 18" aria-hidden="true">
+          <circle cx="9" cy="9" r={RADIUS} className="vault-sync-ring-track" />
+          <circle cx="9" cy="9" r={RADIUS} className="vault-sync-ring-fill"
+            strokeDasharray={circumference} strokeDashoffset={circumference * (1 - fraction)} />
+        </svg>}
+    </button>
+    <FetchCard status={status} corner className=" vault-sync-card" live={false} />
+    {/* Screen readers still hear what is happening, without the card on screen. */}
+    <span className="vault-sync-announce" role="status" aria-live="polite">{status.label}</span>
   </div>;
 }
 
