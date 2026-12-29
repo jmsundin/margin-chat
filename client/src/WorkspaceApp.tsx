@@ -101,6 +101,8 @@ import { QUIZ_RUN_FILE_NAME, QUIZ_RUN_HTML } from "./lib/quizRunGame";
 import PlaySourcesDialog from "./components/PlaySourcesDialog";
 import type { HtmlScreen } from "./lib/htmlDocuments";
 import { pickProactivePassage, stanceQuestionPrompt, thinkingThread, THINK_WITH_ME_PROMPT, type EnterCaret } from "./lib/proactiveQuestions";
+import { applyWorkReply, decisionPageMarkdown, emptyWork, parseWork, serializeWork, workAskPrompt, workKindOf, WORK_IT_OUT_TYPE, type WorkAsk, type WorkItOut, type WorkKind, type WorkStep } from "./lib/workItOut";
+import { WorkItOutPanel } from "./components/WorkItOutPanel";
 import { DEFAULT_NOTEBOOK_PREFS, THINKS_SHORTCUT_LABEL, isThinksShortcut, readNotebookPrefs, saveNotebookPrefs, subscribeNotebookPrefs } from "./lib/notebookPrefs";
 import MinimizedChildNodes, { getMinimizedChildNodesWidth, type MinimizedChildNode } from "./components/MinimizedChildNodes";
 import DocumentBreadcrumbs from "./components/DocumentBreadcrumbs";
@@ -2340,11 +2342,143 @@ function WorkspaceAppContent({
     // Only text the user wrote since the page opened; Enter in an old note never questions it.
     if (!block || block.updatedAt < proactiveSessionStart.current) return;
     proactiveAsked.current.add(passage.sectionKey);
+    // A choice or a problem: offer to work it out step by step, instead of a one-off answer.
+    const kind = features.workItOut ? workKindOf(passage.quote) : null;
+    if (kind) { startWorkItOut(conversationId, passage, kind, "offer"); return; }
     handleDocumentSubmit(conversationId, {
       blockId: passage.blockId, from: passage.from, to: passage.to, quote: passage.quote, sourceContent: passage.sourceContent,
       prompt: stanceQuestionPrompt(THINK_WITH_ME_PROMPT, readNotebookPrefs().stance), destination: "margin", replaceSelection: false, background: true,
     });
   };
+  /**
+   * Work it out (Settings → Features): a choice or a problem worked through in a margin note on its line.
+   * The note's text is plain Markdown (lib/workItOut.ts); its margin view is WorkItOutPanel.
+   */
+  const [workBusy, setWorkBusy] = useState<Record<string, Exclude<WorkAsk, "read"> | null>>({});
+  const [workErrors, setWorkErrors] = useState<Record<string, string | null>>({});
+  function startWorkItOut(conversationId: string, passage: { blockId: string; from: number; to: number; quote: string }, kind: WorkKind, step: WorkStep) {
+    const now = new Date().toISOString();
+    const id = createId("document");
+    const work = emptyWork(kind, passage.quote, step);
+    const note: ConversationNote = { id, content: serializeWork(work), kind: "comment", sourceMessageId: `document:${passage.blockId}`, sourceBlockId: passage.blockId,
+      startOffset: passage.from, endOffset: passage.to, quote: passage.quote, createdAt: now, updatedAt: now };
+    setState((current) => {
+      const original = current.conversations[conversationId];
+      if (!original) return current;
+      const parent = { ...original, document: getEditableDocument(original), childIds: [...original.childIds, id], updatedAt: now };
+      const made = createMarginDocument(parent, note);
+      const child: Conversation = { ...made, nodeType: WORK_IT_OUT_TYPE, title: `Work it out: ${passage.quote.replace(/\s+/gu, " ").trim().slice(0, 60)}`,
+        document: { ...made.document!, marginNote: { ...made.document!.marginNote!, size: { width: 560, height: 1000 } } } };
+      const next = { ...current, conversations: { ...current.conversations, [parent.id]: parent, [id]: child } };
+      // An offer appears while the person types; only a step they asked for takes them to it.
+      return step === "offer" ? next : focusDocument(next, id);
+    });
+    setClosedMarginNotes((current) => ({ ...current, [conversationId]: false }));
+    return id;
+  }
+  /** `/` → Work it out: the line it was typed on, or the line above when that line is empty. */
+  function handleWorkItOutCommand(conversationId: string, blockId: string) {
+    const conversation = currentStateRef.current.conversations[conversationId];
+    if (!conversation || isHiddenFromAI(conversation)) return;
+    const blocks = getEditableDocument(conversation).blocks;
+    let index = blocks.findIndex((block) => block.id === blockId);
+    while (index > 0 && !blocks[index].content.trim()) index -= 1;
+    const block = blocks[index];
+    const quote = block?.content.trim();
+    if (!block || !quote) { setDocumentErrors((current) => ({ ...current, [conversationId]: "Write the choice or the problem first, then type /work on the next line." })); return; }
+    const from = block.content.indexOf(quote);
+    startWorkItOut(conversationId, { blockId: block.id, from, to: from + quote.length, quote }, workKindOf(quote) ?? "decision", "goal");
+  }
+  function workOf(conversation: Conversation | undefined): WorkItOut | null {
+    if (conversation?.nodeType !== WORK_IT_OUT_TYPE) return null;
+    return parseWork(getEditableDocument(conversation).blocks.map((block) => block.content).join("\n\n"));
+  }
+  /** Writes the work back as the note's text: one block, keeping the first block's id. */
+  function saveWork(noteId: string, work: WorkItOut) {
+    setState((current) => {
+      const note = current.conversations[noteId];
+      if (!note) return current;
+      const document = getEditableDocument(note);
+      const now = new Date().toISOString();
+      const first = document.blocks[0];
+      const block = { id: first?.id ?? createId("block"), kind: "markdown" as const, content: serializeWork(work), createdAt: first?.createdAt ?? now, updatedAt: now, authorship: "user" as const };
+      const updated = { ...note, document: { ...document, blocks: [block] }, updatedAt: now };
+      const next = replaceDocumentConversation(current, updated);
+      currentStateRef.current = next;
+      return next;
+    });
+  }
+  async function askWork(noteId: string, ask: Exclude<WorkAsk, "read">, work: WorkItOut) {
+    const conversations = currentStateRef.current.conversations;
+    const note = conversations[noteId], page = note?.parentId ? conversations[note.parentId] : undefined;
+    if (!note || !page) return;
+    if (isHiddenFromAI(page)) { setWorkErrors((current) => ({ ...current, [noteId]: HIDDEN_FROM_AI_MESSAGE })); return; }
+    setWorkBusy((current) => ({ ...current, [noteId]: ask }));
+    setWorkErrors((current) => ({ ...current, [noteId]: null }));
+    const label = { options: "List my options", causes: "What could cause this?", fixes: "How could I fix it?", weigh: "Weigh my options", decide: "Draft my decision" }[ask];
+    const message: Message = { id: createId("message"), role: "user", createdAt: new Date().toISOString(),
+      content: workAskPrompt(ask, work, { title: page.title, text: getEditableDocumentText(page) }) };
+    try {
+      const { reply } = await requestChatReply({
+        ...prepareAIContext(conversations, page, [message]),
+        ai: withJevConsent(page.ai, jevEnabled), expectedUserId: user.id,
+        conversation: await conversationRequestPayload(conversations, page), messages: [message],
+        modelId: page.modelId, serviceId: page.serviceId,
+      });
+      // Fold the answer into the note as it is now: the person may have kept working while the AI thought.
+      const latest = workOf(currentStateRef.current.conversations[noteId]) ?? work;
+      const next = applyWorkReply(latest, ask, reply);
+      if (next === latest) setWorkErrors((current) => ({ ...current, [noteId]: `The AI's answer couldn't be read (${label.toLowerCase()}). Try again, or fill it in yourself.` }));
+      else saveWork(noteId, next);
+    } catch (error) {
+      if (isApiErrorStatus(error, 401)) onAuthExpired();
+      else if (isApiErrorStatus(error, 402)) onBillingRequired(getErrorText(error, "Add money to continue using hosted AI."));
+      setWorkErrors((current) => ({ ...current, [noteId]: getErrorText(error, "The AI couldn't answer just now. Try again, or fill it in yourself.") }));
+    } finally {
+      setWorkBusy((current) => ({ ...current, [noteId]: null }));
+      void onRefreshBilling();
+    }
+  }
+  /** "Just give me your read": the offer goes, and Thinks with you answers the line as it always has. */
+  function declineWork(noteId: string) {
+    const note = currentStateRef.current.conversations[noteId];
+    const anchor = note?.branchAnchor, pageId = note?.parentId;
+    const page = pageId ? currentStateRef.current.conversations[pageId] : undefined;
+    handleDeleteThread(noteId, { quiet: true });
+    const block = page && anchor?.sourceBlockId ? getEditableDocument(page).blocks.find((item) => item.id === anchor.sourceBlockId) : undefined;
+    if (!page || !block || !anchor) return;
+    const from = anchor.startOffset ?? 0, to = anchor.endOffset ?? block.content.length;
+    window.setTimeout(() => handleDocumentSubmit(page.id, {
+      blockId: block.id, from, to, quote: block.content.slice(from, to), sourceContent: block.content,
+      prompt: stanceQuestionPrompt(THINK_WITH_ME_PROMPT, readNotebookPrefs().stance), destination: "margin", replaceSelection: false, background: true,
+    }), 0);
+  }
+  /** The decision goes into the page under the line it answers, as plain text; written again, it's updated in place. */
+  function writeWorkDecision(noteId: string, work: WorkItOut) {
+    saveWork(noteId, work);
+    const decision = work.decision;
+    const note = currentStateRef.current.conversations[noteId];
+    const anchorId = note?.branchAnchor?.sourceBlockId, pageId = note?.parentId;
+    if (!decision || !pageId) return;
+    const content = decisionPageMarkdown(decision);
+    const now = new Date().toISOString();
+    setState((current) => {
+      const page = current.conversations[pageId];
+      if (!page) return current;
+      const document = getEditableDocument(page);
+      const at = document.blocks.findIndex((block) => block.id === anchorId);
+      const after = at < 0 ? document.blocks.length - 1 : at;
+      // Its earlier copy is the first decision block after the line (the person may have written under it).
+      const existing = document.blocks.slice(after + 1, after + 6).find((block) => block.content.startsWith("**Decision · "));
+      const updated = existing
+        ? { ...page, document: { ...document, blocks: document.blocks.map((block) => block.id === existing.id ? { ...block, content, updatedAt: now } : block) }, updatedAt: now }
+        : insertDocumentBlock(page, { id: createId("block"), kind: "markdown", content, createdAt: now, updatedAt: now, authorship: "user" },
+          document.blocks[after] ? { blockId: document.blocks[after].id, offset: document.blocks[after].content.length } : undefined, now);
+      const next = replaceDocumentConversation(current, updated);
+      currentStateRef.current = next;
+      return next;
+    });
+  }
   useEffect(() => {
     if (notebookPrefs.aiBehaviour !== "thinks") return;
     let timer = 0;
@@ -8467,6 +8601,13 @@ function WorkspaceAppContent({
   }
 
   /** A document's panel. `embedded`: opened beside a roadmap, so the page's own window controls stay with the roadmap. */
+  function renderWorkItOut(conversation: Conversation) {
+    const work = workOf(conversation);
+    if (!work) return undefined;
+    return <WorkItOutPanel work={work} busy={workBusy[conversation.id] ?? null} error={workErrors[conversation.id]}
+      onChange={(next) => saveWork(conversation.id, next)} onAsk={(ask, next) => { saveWork(conversation.id, next); void askWork(conversation.id, ask, next); }}
+      onDecline={() => declineWork(conversation.id)} onWriteDecision={(next) => writeWorkDecision(conversation.id, next)} />;
+  }
   function renderConversationChatPanel(conversation: Conversation, view: "chat" | "graph" = "chat", dock?: GraphDockControls, embedded = false, inMargin = false) {
     // Until the device's files are read there is only an empty placeholder document, hidden behind the opening
     // screen. Drawing its page and editor cost a phone about a second before the real document could start.
@@ -8528,6 +8669,8 @@ function WorkspaceAppContent({
       </div> : undefined}
       htmlPlay={view === "chat" && isPlayPage(conversation) ? playActions(conversation) : undefined}
       htmlControlsTarget={isMobileViewport && conversation.id === headerConversation.id ? htmlHeaderSlot : undefined}
+      customBody={view === "chat" ? renderWorkItOut(conversation) : undefined}
+      onWorkItOut={features.workItOut && !isCompactDocument(conversation) ? (blockId) => handleWorkItOutCommand(conversation.id, blockId) : undefined}
       roadmapFill={roadmapPage && view === "chat"}
       roadmap={roadmapPage ? <RoadmapView conversation={conversation} conversations={state.conversations} fill={view === "chat"}
         renderDocument={(docId) => state.conversations[docId] ? renderConversationChatPanel(state.conversations[docId], "chat", undefined, true) : null}

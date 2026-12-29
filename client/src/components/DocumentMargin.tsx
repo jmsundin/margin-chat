@@ -711,8 +711,10 @@ export default function DocumentMargin({ bodyRef, documentId, label, items, widt
   useEffect(() => {
     const known = knownIds.current;
     knownIds.current = new Set(items.map((item) => item.id));
-    if (!known || !beside) return;
-    for (const item of items) if (!known.has(item.id) && item.kind !== "document") show(item.id);
+    if (!beside) return;
+    // The page's first note mounts the margin with it, so "new" also means started in the last few seconds.
+    const fresh = (item: DocumentMarginItem) => known ? !known.has(item.id) : Boolean(item.createdAt && Date.now() - Date.parse(item.createdAt) < 8000);
+    for (const item of items) if (fresh(item) && item.kind !== "document") show(item.id);
   }, [itemKey, beside]);
   useEffect(() => { if (beside) setOpenId(null); }, [beside]);
   useEffect(() => { if (!marks) setOpenId(null); }, [marks]);

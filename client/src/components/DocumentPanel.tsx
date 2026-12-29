@@ -118,6 +118,10 @@ export interface DocumentPanelProps {
   onAskBoardNote?: (request: BoardNoteRequest) => Promise<string>;
   /** A roadmap document's stages and steps, drawn above its notes. */
   roadmap?: ReactNode;
+  /** Shown in place of the text editor: a note whose text is drawn as its own view (Work it out). */
+  customBody?: ReactNode;
+  /** `/` → Work it out on this line (Settings → Features → Work it out). */
+  onWorkItOut?: (blockId: string) => void;
   /** The roadmap is the page: it fills the panel, and the document's own text opens from it. */
   roadmapFill?: boolean;
   /** The "Tell the AI: …" line above the document's text. */
@@ -245,7 +249,7 @@ export default function DocumentPanel(props: DocumentPanelProps) {
   const [htmlViewFor, setHtmlViewFor] = useState<{ id: string; view: "page" | "notes" }>({ id: conversation.id, view: "page" });
   const htmlView = htmlViewFor.id === conversation.id ? htmlViewFor.view : "page";
   const setHtmlView = (view: "page" | "notes") => setHtmlViewFor({ id: conversation.id, view });
-  const showEditor = !board || editorBlocks.some((block) => block.content.trim());
+  const showEditor = !props.customBody && (!board || editorBlocks.some((block) => block.content.trim()));
   const bodyRef = useRef<HTMLDivElement>(null);
   const leaveHtmlFull = useCallback(() => setHtmlFullFor(null), []);
   // On a phone, a swipe in from the right edge of the page brings its notes in, as the margin sits to the page's right on a wider screen.
@@ -797,6 +801,7 @@ export default function DocumentPanel(props: DocumentPanelProps) {
       {props.notice}
       {(props.pageBar || props.quiet) && editorMounted ? null : props.aiInstruction}
       {props.roadmap}
+      {props.customBody}
       {agentFollowUps.get(TOP_OF_DOCUMENT)?.length ? <div className="document-proposals-top">{agentFollowUps.get(TOP_OF_DOCUMENT)}</div> : null}
       {board ? <Suspense fallback={<p className="document-board" role="status">Loading board…</p>}>
         <BoardCanvas key={`${conversation.id}:${board.id}`} markdown={board.content} theme={props.theme}
@@ -820,6 +825,12 @@ export default function DocumentPanel(props: DocumentPanelProps) {
         onHistory={historyAction}
         onReorderBlock={(id,beforeId) => {const current=latestDocument.current;const block=current.blocks.find((item)=>item.id===id);if(!block||id===beforeId)return;const blocks=current.blocks.filter((item)=>item.id!==id);const index=blocks.findIndex((item)=>item.id===beforeId);blocks.splice(index<0?blocks.length:index,0,block);change({...current,blocks}, { beforeFocus: { blockId: id, from: 0, to: 0 }, afterFocus: { blockId: id, from: 0, to: 0 } });}}
         onInvokeAI={(next) => {
+          if (next.quickAsk === "workitout") {
+            props.onClearSelection?.();
+            // After the edit that removed the typed command has reached the document.
+            setTimeout(() => props.onWorkItOut?.(next.blockId), 0);
+            return;
+          }
           if (next.quickAsk) {
             // A `/` command sends its ask straight away, written where the command was typed.
             if (props.isSubmitting) return;
