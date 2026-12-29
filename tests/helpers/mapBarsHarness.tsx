@@ -82,7 +82,8 @@ try {
   assert.equal(one(".topic-explorer-more").getAttribute("aria-expanded"), "true");
   await click(button("Clear this map", container));
   assert.equal(all(".topic-explorer-node").length, 0);
-  assert.equal(tools().classList.contains("is-open"), false);
+  // An empty map has nothing for the bar to do: no Layout, no Clear, so no More either.
+  assert.equal(tools(), null);
   assert.equal(one(".topic-explorer-clear"), null);
   assert.match(one(".topic-explorer-status").textContent, /Map cleared\. Saved notes and saved walks stay\./u);
   await click(button("Undo", one(".topic-explorer-status")));
