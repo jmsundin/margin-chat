@@ -1,6 +1,5 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactElement, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import type { GraphDockControls } from "./ConversationGraphView";
 import ExploreSidebar from "./ExploreSidebar";
 import WikipediaPane from "./WikipediaPane";
 import { isPassageNote, type PassageNote } from "../lib/wikipediaReader";
@@ -26,7 +25,6 @@ import {
   type ExplorerArrangement, type ExplorerLinks, type ExplorerSource, type ExplorerView,
 } from "../lib/topicExplorer";
 import { githubRepoFromText, readRepoMemory } from "../lib/repoGraph";
-import { getDocumentDockDropEdge } from "../lib/documentDock";
 import "./TopicExplorer.css";
 
 const RepoExplorer = lazy(() => import("./RepoExplorer"));
@@ -37,10 +35,6 @@ const browserStorage = () => { try { return window.localStorage; } catch { retur
 const MENU_WIDTH = 248;
 /** A walk: steps that lead on from one topic to the next. Used for Walk from here and for the list of saved walks. */
 const WALK_ICON = <><circle cx="4.5" cy="18.5" r="1.8" /><circle cx="11" cy="12.5" r="1.8" /><path d="M6 17.2 9.6 13.8M12.6 11.2 18.5 5.5M14 5.5h4.5V10" /></>;
-type DockSide = "left" | "right" | "top" | "bottom";
-const DOCK_SIDES: DockSide[] = ["left", "right", "top", "bottom"];
-const DOCK_SIDE_KEY = "margin-chat:topic-explorer-dock-side";
-const isDockSide = (value: unknown): value is DockSide => DOCK_SIDES.includes(value as DockSide);
 const ARRANGEMENT_KEY = "margin-topic-explorer-arrangement";
 /**
  * Landscapes: the same topics grouped by how they link to each other, in levels, drawn by the
@@ -87,7 +81,7 @@ const isPositions = (value: unknown): value is Positions => value !== null && ty
  * node, and grow a subgraph from Wikipedia or AI. Nothing reaches the
  * person's own map until they save a node.
  */
-export default function TopicExplorer({ workspaceKey, account, savedTopics, mapTitles, documents, renderDocument, onCreateDocument, onKeep, onOpenDocument, onClose, leading, startTitle, topicGroups = NO_TOPIC_GROUPS, isOpenNote, sidebar, showRequest }: {
+export default function TopicExplorer({ workspaceKey, account, savedTopics, mapTitles, onCreateDocument, onKeep, onOpenDocument, onClose, leading, startTitle, topicGroups = NO_TOPIC_GROUPS, isOpenNote, sidebar, showRequest }: {
   workspaceKey: string;
   account?: PublicMapAccount;
   /** Wikidata ids already in the vault, to the document each became. */
@@ -96,6 +90,7 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
   mapTitles: string[];
   /** Saves explored nodes into the vault; returns the document each became. */
   onKeep(exploration: MapExploration, ids: string[]): Record<string, string>;
+  /** Opens one of the person's documents in the app's own split beside the map (the one Map uses), not a second pane in Explore. */
   onOpenDocument(id: string): void;
   onClose(): void;
   /**
@@ -103,10 +98,6 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
    * map's spaces: there is no button back to the map, and Escape does not leave.
    */
   leading?: ReactNode;
-  /** Documents that can open in a pane beside the explore map. */
-  documents: Array<{ id: string; title: string }>;
-  /** The full document editor, for a document opened beside. */
-  renderDocument?: (id: string, dock: GraphDockControls) => ReactNode;
   /** Makes a document in the vault, under `parentId` when given; returns its id. */
   onCreateDocument?: (args: { title: string; content: string; parentId?: string }) => string | null;
   /** A Wikipedia article to start from, such as the topic Explore was on when Canvas was picked. */
@@ -163,13 +154,8 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
   /** The topic in the middle of the Focus arrangement. */
   const [focusId, setFocusId] = useState<string | null>(null);
   const [dragging, setDragging] = useState<string | null>(null);
-  /** Reading panes on the left: a Wikipedia article and one of the person's documents. */
+  /** The reading pane on the left: a Wikipedia article. A note opens in the app's split beside the map instead. */
   const [articleTitle, setArticleTitle] = useState<string | null>(null);
-  const [documentId, setDocumentId] = useState<string | null>(null);
-  /** Where the document beside sits, like an editor group in VS Code: right unless moved. */
-  const [dockSide, setDockSide] = useState<DockSide>(() => readJson(DOCK_SIDE_KEY, isDockSide, "right"));
-  const [dropSide, setDropSide] = useState<DockSide | null>(null);
-  const stageRef = useRef<HTMLDivElement>(null);
   const [passageNotes, setPassageNotes] = useState<PassageNote[]>(() => readJson(`${explorerStorageKey(workspaceKey)}:passages`, (value): value is PassageNote[] => Array.isArray(value) && value.every(isPassageNote), []));
   const canvasRef = useRef<HTMLDivElement>(null);
   // New nodes come into view: the whole map when it fits, otherwise the node and its branches.
@@ -759,16 +745,9 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
     return `topic:${topic.id}`;
   }
 
-  // A phone has room for one pane above the map, so opening one closes the other.
-  const narrow = () => typeof window !== "undefined" && window.matchMedia?.("(max-width: 760px)").matches;
   function openArticle(title: string) {
     setArticleTitle(title);
-    if (narrow()) setDocumentId(null);
     setSelectedId(null);
-  }
-  function openDocument(id: string) {
-    setDocumentId(id);
-    if (narrow()) setArticleTitle(null);
   }
 
   /** A document made from an article passage, under the article's note when that is saved, and opened beside. */
@@ -779,7 +758,7 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
     const parentId = item?.source.kind === "topic" ? savedTopics[item.source.topic.id] : undefined;
     const id = onCreateDocument({ title, content, ...(parentId ? { parentId } : {}) });
     if (!id) { setMessage({ text: "That document could not be made. Try again.", error: true }); return false; }
-    if (renderDocument) openDocument(id);
+    onOpenDocument(id);
     setMessage({ text: `“${title}” is now a document in your map${parentId ? `, under ${item!.label}` : ""}.`, error: false });
     return true;
   }
@@ -958,12 +937,12 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
           article={selected.source.kind === "topic" && hasWikipediaArticle(selected.source.topic)}
           onRead={selected.source.kind === "topic" && hasWikipediaArticle(selected.source.topic) ? () => openArticle((wikipediaTitle(selected.source.kind === "topic" ? selected.source.topic.wikipediaUrl : undefined) ?? selected.label).replace(/_/g, " ")) : undefined}
           onSave={(withBranches) => save(withBranches ? descendants(state, selected.id) : [selected.id])}
-          onOpen={(id) => { if (renderDocument) { openDocument(id); setSelectedId(null); } else onOpenDocument(id); }}
-          openLabel={renderDocument ? "Open the note beside" : "Open the note in my map"}
+          onOpen={(id) => { onOpenDocument(id); setSelectedId(null); }}
+          openLabel="Open the note beside"
           onRemove={() => remove(selected.id)}
           onClose={() => setSelectedId(null)} />;
 
-  const hasTools = !empty || Boolean(account?.userId) || Boolean(renderDocument && documents.length);
+  const hasTools = !empty || Boolean(account?.userId);
 
   if (repoUrl !== null) return <>{sidebarList}<Suspense fallback={<section className="topic-explorer" aria-busy="true" />}>
     <RepoExplorer initialUrl={repoUrl} account={account} onBack={() => setRepoUrl(null)} onClose={onClose} tabbed={Boolean(leading)}
@@ -991,7 +970,6 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
               </select>
             </label> : null}
             {account?.userId ? <WalksMenu account={account} changed={walksChanged} onOpen={(walk) => { setToolsOpen(false); openSavedWalk(walk); }} onDeleted={forgetSavedWalk} /> : null}
-            {renderDocument && documents.length ? <DocumentPicker documents={documents} openId={documentId} onOpen={(id) => { setToolsOpen(false); openDocument(id); }} /> : null}
           </div>
           {!empty ? <div className="topic-explorer-tools-menu">
             <button type="button" className="topic-explorer-clear" title="Empties this map. Saved notes and saved walks stay, and Undo puts it back." onClick={clearMap}>
@@ -1009,20 +987,11 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
         {message.undo ? <button type="button" title="Put every topic back where it was" onClick={undoClear}>Undo</button> : null}
         <button type="button" onClick={() => setMessage(null)}>Dismiss</button></div> : null}
     </div> : null}
-    <div className={`topic-explorer-body${articleTitle || documentId ? " has-panes" : ""}`}>
+    <div className={`topic-explorer-body${articleTitle ? " has-panes" : ""}`}>
     {articleTitle ? <WikipediaPane title={articleTitle} account={account} notes={passageNotes} onNotesChange={setPassageNotes}
       onNavigate={openArticle} onClose={() => setArticleTitle(null)}
       onCreateDocument={createDocument} onExplore={exploreText} onAddTopics={addAnswerTopics} /> : null}
-    <div ref={stageRef} className={`topic-explorer-stage is-dock-${dockSide}`}>
-    {documentId && renderDocument && documents.some((item) => item.id === documentId) ? <aside className="topic-explorer-pane is-document" aria-label="Document beside the explore map">
-      <div className="conversation-graph-dock-body">
-        {renderDocument(documentId, { leading: <DockMover side={dockSide} stage={stageRef} onPreview={setDropSide} onMove={(side) => {
-          setDockSide(side);
-          try { browserStorage()?.setItem(DOCK_SIDE_KEY, JSON.stringify(side)); } catch { /* It still moves for this visit. */ }
-        }} />, pinned: false, onTogglePin: () => undefined, onClose: () => setDocumentId(null), onOpenDocument: openDocument })}
-      </div>
-    </aside> : null}
-    {dropSide ? <div className={`topic-explorer-drop is-${dropSide}`} aria-hidden="true"><span>Place the note {dropSide === "top" || dropSide === "bottom" ? `at the ${dropSide}` : `on the ${dropSide}`}</span></div> : null}
+    <div className="topic-explorer-stage">
     <div ref={canvasRef} className={`topic-explorer-canvas${landscape && !empty ? " is-landscape" : ""}`}
       {...(landscape && !empty ? {} : { onPointerDown, onPointerMove, onPointerUp, onPointerCancel: onPointerUp })}>
       {empty ? <div className="topic-explorer-start">
@@ -1223,87 +1192,6 @@ function NodeMenu({ box, canvas, label, detail, url, article, savedAs, branchCou
         : " and follows the best links of each. Free."} Topics appear as they are found, the ones already placed stay where they are, and nothing is added to your vault.</small>
         <button type="submit" disabled={busy}>Walk</button></div>
     </form> : null}
-  </div>;
-}
-
-/** The grip at the start of the note's header: drag it to any edge of the map, or click it to pick one. */
-function DockMover({ side, stage, onPreview, onMove }: { side: DockSide; stage: { current: HTMLDivElement | null }; onPreview(side: DockSide | null): void; onMove(side: DockSide): void }) {
-  const [open, setOpen] = useState(false);
-  const drag = useRef<{ pointerId: number; x: number; y: number; moved: boolean } | null>(null);
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const away = (event: PointerEvent) => { if (!ref.current?.contains(event.target as Node)) setOpen(false); };
-    document.addEventListener("pointerdown", away, true);
-    return () => document.removeEventListener("pointerdown", away, true);
-  }, [open]);
-  const edgeAt = (x: number, y: number) => {
-    const bounds = stage.current?.getBoundingClientRect();
-    return bounds ? getDocumentDockDropEdge(bounds, x, y) : null;
-  };
-  return <div ref={ref} className="topic-explorer-dock-mover" onKeyDown={(event) => { if (event.key === "Escape" && open) { event.stopPropagation(); setOpen(false); } }}>
-    <button type="button" className="topic-explorer-dock-grip" aria-label="Move this note" aria-haspopup="menu" aria-expanded={open}
-      title="Drag to the left, right, top or bottom of the map, or click to choose"
-      onPointerDown={(event) => {
-        if (event.button !== 0) return;
-        event.currentTarget.setPointerCapture(event.pointerId);
-        drag.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, moved: false };
-      }}
-      onPointerMove={(event) => {
-        const move = drag.current;
-        if (move?.pointerId !== event.pointerId) return;
-        if (Math.hypot(event.clientX - move.x, event.clientY - move.y) > 8) move.moved = true;
-        if (move.moved) onPreview(edgeAt(event.clientX, event.clientY));
-      }}
-      onPointerUp={(event) => {
-        const move = drag.current;
-        if (move?.pointerId !== event.pointerId || !move.moved) return;
-        const edge = edgeAt(event.clientX, event.clientY);
-        if (edge) onMove(edge);
-        onPreview(null);
-      }}
-      onPointerCancel={() => { drag.current = null; onPreview(null); }}
-      onClick={() => { const dragged = drag.current?.moved; drag.current = null; if (!dragged) setOpen(!open); }}>
-      <svg viewBox="0 0 16 16" aria-hidden="true" fill="currentColor"><circle cx="5.5" cy="3.5" r="1.3" /><circle cx="10.5" cy="3.5" r="1.3" /><circle cx="5.5" cy="8" r="1.3" /><circle cx="10.5" cy="8" r="1.3" /><circle cx="5.5" cy="12.5" r="1.3" /><circle cx="10.5" cy="12.5" r="1.3" /></svg>
-    </button>
-    {open ? <div className="topic-explorer-dock-sides" role="menu" aria-label="Place the note">
-      {DOCK_SIDES.map((option) => <button key={option} type="button" role="menuitemradio" aria-checked={side === option} title={`Place the note ${option === "top" || option === "bottom" ? "at the" : "on the"} ${option}`}
-        aria-label={`Place the note ${option === "top" || option === "bottom" ? "at the" : "on the"} ${option}`} onClick={() => { onMove(option); setOpen(false); }}>
-        <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2" /><rect className="is-pane" {...DOCK_PANE_RECT[option]} rx="1" /></svg>
-      </button>)}
-    </div> : null}
-  </div>;
-}
-const DOCK_PANE_RECT: Record<DockSide, { x: number; y: number; width: number; height: number }> = {
-  left: { x: 5, y: 6, width: 6, height: 12 }, right: { x: 13, y: 6, width: 6, height: 12 },
-  top: { x: 5, y: 6, width: 14, height: 5 }, bottom: { x: 5, y: 13, width: 14, height: 5 },
-};
-
-/** Opens one of the person's documents in a pane beside the explore map. */
-function DocumentPicker({ documents, openId, onOpen }: { documents: Array<{ id: string; title: string }>; openId: string | null; onOpen(id: string): void }) {
-  const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState("");
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (event: PointerEvent) => { if (!ref.current?.contains(event.target as Node)) setOpen(false); };
-    document.addEventListener("pointerdown", onDown);
-    return () => document.removeEventListener("pointerdown", onDown);
-  }, [open]);
-  const words = query.toLowerCase().trim();
-  const shown = (words ? documents.filter((item) => item.title.toLowerCase().includes(words)) : documents).slice(0, 40);
-  return <div className="topic-explorer-documents" ref={ref} onKeyDown={(event) => { if (event.key === "Escape" && open) { event.stopPropagation(); setOpen(false); } }}>
-    <button type="button" aria-expanded={open} aria-haspopup="dialog" title="Open one of your documents beside the explore map" onClick={() => setOpen(!open)}>
-      <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M13 5v14M15.5 9h3M15.5 12h3" /></svg><span>Open a note beside</span>
-    </button>
-    {open ? <div className="topic-explorer-documents-list" role="dialog" aria-label="Open a note beside the map">
-      <input autoFocus type="search" value={query} placeholder="Find a note…" aria-label="Find a note to open beside the map" onChange={(event) => setQuery(event.target.value)}
-        onKeyDown={(event) => { if (event.key === "Enter" && shown[0]) { onOpen(shown[0].id); setOpen(false); } }} />
-      <div>
-        {shown.map((item) => <button type="button" key={item.id} aria-pressed={item.id === openId} onClick={() => { onOpen(item.id); setOpen(false); setQuery(""); }}>{item.title || "Untitled"}</button>)}
-        {!shown.length ? <p>No note matches.</p> : null}
-      </div>
-    </div> : null}
   </div>;
 }
 
