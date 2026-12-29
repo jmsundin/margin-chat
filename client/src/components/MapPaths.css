@@ -186,3 +186,37 @@
 .map-path-step.is-docked .map-path-links { flex: 1 1 100%; }
 .map-path-step.is-docked .map-path-actions { flex: 0 0 auto; flex-wrap: nowrap; }
 .map-path-step.is-docked .map-path-actions button { min-height: 28px; padding: 3px 10px; }
+
+/* ---- Phone: the step's controls sit in the bar above the document; the map keeps a small pill ---- */
+.map-path-pill { align-self: flex-end; display: inline-flex; align-items: center; gap: 2px; height: 34px; padding: 0 2px 0 4px; border: 1px solid var(--line); border-radius: 17px; background: var(--panel-strong, var(--panel-bg)); box-shadow: 0 4px 14px #0002; color: var(--muted); font-size: .76rem; }
+.map-path-pill button { border: 0; background: none; font: inherit; color: inherit; cursor: pointer; padding: 0 8px; height: 30px; border-radius: 15px; white-space: nowrap; }
+.map-path-pill .map-path-close { width: 30px; padding: 0; font-size: 1rem; }
+.map-path-pill button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+@media (max-width: 760px) {
+  /* The pill rests at the map's bottom right (map tips own the bottom left), instead of a full-width bar under the header. */
+  .map-path-dock.is-in-sheet { top: auto; bottom: 10px; left: auto; right: 10px; max-width: calc(100% - 20px); flex-direction: column; align-items: flex-end; }
+}
+.map-path-sheet-step { position: absolute; left: 48px; right: 48px; top: 0; height: 36px; display: flex; align-items: center; gap: 0; color: var(--muted, var(--ink)); font-size: .8rem; pointer-events: none; }
+/* Only the controls take touches: the gaps between them still drag the bar. */
+.map-path-sheet-step > * { pointer-events: auto; }
+.map-path-sheet-step > button, .map-path-sheet-more > summary { flex: 0 0 auto; display: grid; place-items: center; min-width: 34px; height: 34px; padding: 0; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; cursor: pointer; }
+.map-path-sheet-step > button:disabled { opacity: .4; cursor: default; }
+.map-path-sheet-step > button.map-path-sheet-label { flex: 0 1 auto; min-width: 0; padding: 0 4px; margin-right: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; line-height: 34px; text-align: left; }
+.map-path-sheet-step > button.map-path-sheet-label:disabled { opacity: 1; }
+.map-path-sheet-arrow { font-size: 1.15rem; }
+.map-path-sheet-status svg { width: 18px; height: 18px; }
+.map-path-sheet-step > button:active, .map-path-sheet-more > summary:active { background: color-mix(in srgb, var(--ink) 8%, transparent); }
+.map-path-sheet-step button:focus-visible, .map-path-sheet-more > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.map-path-sheet-more { position: relative; }
+.map-path-sheet-more > summary { list-style: none; }
+.map-path-sheet-more > summary::-webkit-details-marker { display: none; }
+.map-path-sheet-more > summary svg { width: 16px; height: 16px; fill: currentColor; }
+/* Opens upward over the map, so it never covers the page. */
+.map-path-sheet-more > div { position: absolute; right: 0; bottom: calc(100% + 6px); z-index: 70; width: max-content; min-width: 200px; max-width: calc(100vw - 16px); padding: 4px; display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 12px; background: var(--panel-strong, var(--panel-bg)); box-shadow: 0 10px 28px #0004; color: var(--ink); font-size: .9rem; }
+.map-path-sheet-more > div > button, .map-path-sheet-optional { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 12px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.map-path-sheet-more > div > button:disabled { opacity: .55; cursor: default; }
+.map-path-sheet-more > div > button:last-child { color: var(--muted); }
+.map-path-sheet-more > div > button:active { background: color-mix(in srgb, var(--ink) 8%, transparent); }
+.map-path-sheet-more hr { width: calc(100% - 16px); margin: 4px 8px; border: 0; border-top: 1px solid var(--line); }
+/* With the step in it, the bar drops its grab pill; the whole bar still drags. */
+.document-sheet-handle.is-top:has(.map-path-sheet-step)::after { display: none; }

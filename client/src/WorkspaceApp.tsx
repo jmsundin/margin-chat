@@ -1001,6 +1001,8 @@ function WorkspaceAppContent({
   // half, everything but a card) and Document view never switches away to reach it.
   const [sheet, setSheet] = useState<DocumentSheet>(PAGE_SHEET);
   const [sheetDragging, setSheetDragging] = useState(false);
+  /** The phone sheet bar's middle, where a roadmap step's controls go while the map shows a roadmap. */
+  const [sheetStepSlot, setSheetStepSlot] = useState<HTMLElement | null>(null);
   // The document area's box inside the canvas section, which the map and the sheet's handle are placed in.
   const [sheetArea, setSheetArea] = useState<{ top: number; left: number; width: number; height: number } | null>(null);
   const sheetRestRef = useRef<DocumentSheet>(PAGE_SHEET);
@@ -9359,6 +9361,8 @@ function WorkspaceAppContent({
                         aria-label={minimized ? "Restore the document" : "Minimize the document"} title={minimized ? "Restore" : "Minimize"} onClick={handleMinimizeSheet}>
                         <svg viewBox="0 0 16 16" aria-hidden="true">{minimized ? <path d="M4 10l4-4 4 4" /> : <path d="M4 8h8" />}</svg>
                       </button>
+                      {/* A roadmap shown on the map puts its step's controls here, beside the page they belong to. */}
+                      <span className="document-sheet-step-slot" ref={setSheetStepSlot} />
                       <button type="button" className="document-sheet-size is-max-button" onPointerDown={(event) => event.stopPropagation()}
                         aria-label="Maximize the document" title="Maximize" onClick={handleMaximizeSheet}>
                         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 6V3h3M13 6V3h-3M3 10v3h3M13 10v3h-3" /></svg>
@@ -9415,6 +9419,7 @@ function WorkspaceAppContent({
                     onSetMapConnection={handleSetMapConnection}
                     onSetRelation={handleSetMapRelation}
                     paths={features.roadmaps ? mapPathActions : undefined}
+                    phoneStepSlot={isMobileViewport && sheetEdge === "top" && sheetDocked ? sheetStepSlot : null}
                     pathRequest={pathRequest}
                     viewToggle={showMapModal && !isMobileViewport ? renderViewToggle() : undefined}
                     onRemoveMapNote={handleRemoveMapNote}

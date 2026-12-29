@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import DismissibleDetails from "./DismissibleDetails";
-import StatusMark, { ROADMAP_STATUSES } from "./RoadmapStatusMark";
+import StatusMark, { NEXT_ROADMAP_STATUS, ROADMAP_STATUSES } from "./RoadmapStatusMark";
 import type { MapOverlayContext } from "./ConversationGraphView";
 import { ROADMAP_STATUS_LABELS, roadmapDraftLink, type RoadmapChange } from "../lib/roadmap";
 import { waitingPathDraft, type MapPath, type MapPathStep, type MapPathSummary } from "../lib/mapPaths";
@@ -258,7 +259,7 @@ export function MapPathPickBanner({ count, onCancel, onDone, topics = false, min
  * The path bar at the bottom of the map: progress, ‹ step ›, Map | List and ✕,
  * with the current step's strip above it (status, needs first, unlocks, AI).
  */
-export function MapPathBar({ path, trail, conversations, currentDocId, actions, message, inCourse = false, stepHidden = false, onStep, onClose, onOpenNote, onOpenStep, onGoIn, onGoTo, onMessage, onHideStep }: {
+export function MapPathBar({ path, trail, conversations, currentDocId, actions, message, inCourse = false, stepHidden = false, stepSlot = null, onStep, onClose, onOpenNote, onOpenStep, onGoIn, onGoTo, onMessage, onHideStep }: {
   path: MapPath;
   /** Paths this one was gone into from, outermost first. */
   trail: MapPathSummary[];
@@ -270,6 +271,11 @@ export function MapPathBar({ path, trail, conversations, currentDocId, actions, 
   inCourse?: boolean;
   /** The step strip was closed for the current step. */
   stepHidden?: boolean;
+  /**
+   * On a phone, the bar between the map and the document below it. The step's controls go there, beside the page
+   * they belong to, and the map keeps only a small pill with the roadmap's progress and ×.
+   */
+  stepSlot?: HTMLElement | null;
   onStep(docId: string): void;
   onClose(): void;
   onOpenNote(): void;
@@ -287,8 +293,9 @@ export function MapPathBar({ path, trail, conversations, currentDocId, actions, 
   const draft = useMemo(() => pathNote ? waitingPathDraft(pathNote) : null, [pathNote]);
   const drafting = Boolean(actions.writingIds[path.id]);
   const percent = path.total ? Math.round((path.finished / path.total) * 100) : 0;
+  const inSheet = Boolean(stepSlot) && !inCourse;
 
-  return <div className="map-path-dock" data-graph-ui="true">
+  return <div className={`map-path-dock${inSheet ? " is-in-sheet" : ""}`} data-graph-ui="true">
     {!inCourse && (drafting || draft) ? <div className="map-path-draft" role="status" aria-live="polite">
       {draft && !drafting ? <>
         <span className="map-path-spinner" aria-hidden="true" />
@@ -299,10 +306,16 @@ export function MapPathBar({ path, trail, conversations, currentDocId, actions, 
         <button type="button" onClick={() => actions.onStopDraft(path.id)}>Stop</button>
       </>}
     </div> : null}
-    {step && !inCourse && !stepHidden ? <MapPathStepStrip path={path} step={step} conversations={conversations} actions={actions}
+    {inSheet && stepSlot ? createPortal(<MapPathSheetStep path={path} step={step} index={index} shown={shown} conversations={conversations} actions={actions}
+      onStep={(docId) => { onStep(docId); onOpenStep(docId); }} onGoIn={onGoIn} onOpenNote={onOpenNote} onMessage={onMessage} />, stepSlot) : null}
+    {inSheet ? <div className="map-path-pill" role="toolbar" aria-label={`Roadmap: ${path.name}`}>
+      <button type="button" onClick={onOpenNote} title={`Open “${path.name}”`}>Roadmap · {path.finished}/{path.total}</button>
+      <button type="button" className="map-path-close" aria-label="Turn the roadmap off" title="Turn the roadmap off" onClick={onClose}>×</button>
+    </div> : null}
+    {step && !inCourse && !inSheet && !stepHidden ? <MapPathStepStrip path={path} step={step} conversations={conversations} actions={actions}
       onStep={onStep} onOpenStep={onOpenStep} onGoIn={onGoIn} onMessage={onMessage} onHide={onHideStep} /> : null}
     {message ? <p className="map-path-message" role="status">{message}<button type="button" aria-label="Dismiss" onClick={() => onMessage(null)}>×</button></p> : null}
-    {inCourse ? null : <div className="map-path-bar" role="toolbar" aria-label={`Roadmap: ${path.name}`}>
+    {inCourse || inSheet ? null : <div className="map-path-bar" role="toolbar" aria-label={`Roadmap: ${path.name}`}>
       <span className="map-path-name">
         <PathIcon />
         {trail.map((item) => <button key={item.id} type="button" className="is-crumb" onClick={() => onGoTo(item.id)}>{item.name} ›</button>)}
@@ -319,6 +332,71 @@ export function MapPathBar({ path, trail, conversations, currentDocId, actions, 
       </span>
       <button type="button" className="map-path-close" aria-label="Turn the roadmap off" title="Turn the roadmap off" onClick={onClose}>×</button>
     </div>}
+  </div>;
+}
+
+/**
+ * The step's controls on a phone, in the bar above the document: status (tap to step through), where it sits,
+ * ‹ › and ⋯ with AI and Optional. Needs first and Unlocks are left to the map's lines, and Open is gone because
+ * the step's page is right below: ‹ › open the step they go to there, so the bar always names the page under it.
+ */
+function MapPathSheetStep({ path, step, index, shown, conversations, actions, onStep, onGoIn, onOpenNote, onMessage }: {
+  path: MapPath;
+  step: MapPathStep | null;
+  index: number;
+  shown: MapPathStep | null;
+  conversations: Record<string, Conversation>;
+  actions: MapPathActions;
+  onStep(docId: string): void;
+  onGoIn(pathId: string): void;
+  onOpenNote(): void;
+  onMessage(text: string | null): void;
+}) {
+  const run = (reason: string | null) => onMessage(reason);
+  const close = (element: HTMLElement) => element.closest("details")?.removeAttribute("open");
+  const writing = step ? Boolean(actions.writingIds[step.docId]) : false;
+  const stepIsPath = step ? step.docId !== path.id && conversations[step.docId]?.nodeType === "roadmap" : false;
+  const count = path.steps.length;
+  const next = step ? NEXT_ROADMAP_STATUS[step.status] : null;
+  return <div className="map-path-sheet-step" role="group" aria-label={step ? `Step ${index + 1} of ${count}: ${step.title}` : `Roadmap: ${path.name}`}
+    data-graph-ui="true" onPointerDown={(event) => event.stopPropagation()}>
+    {step && next ? <button type="button" className="map-path-sheet-status" aria-label={`${ROADMAP_STATUS_LABELS[step.status]}. Mark as ${ROADMAP_STATUS_LABELS[next]}`}
+      title={`${ROADMAP_STATUS_LABELS[step.status]} (tap for ${ROADMAP_STATUS_LABELS[next]})`}
+      onClick={() => run(actions.onChange(path.id, { kind: "status", nodeId: step.nodeId, status: next }))}><StatusMark status={step.status} /></button> : null}
+    <button type="button" className="map-path-sheet-label" disabled={!shown || Boolean(step)} title={step ? `${step.stageTitle}: ${step.title}` : undefined}
+      onClick={() => shown && onStep(shown.docId)}>
+      {step ? `Step ${index + 1} of ${count}` : shown ? `Next up: ${shown.title}` : count ? "All done" : "No steps yet"}
+    </button>
+    <button type="button" className="map-path-sheet-arrow" aria-label="Previous step" disabled={!count || index === 0}
+      onClick={() => onStep(path.steps[Math.max(0, index - 1)]?.docId ?? path.steps[0].docId)}>‹</button>
+    <button type="button" className="map-path-sheet-arrow" aria-label="Next step" disabled={!count || index === count - 1}
+      onClick={() => onStep(path.steps[index < 0 ? 0 : index + 1]?.docId)}>›</button>
+    <DismissibleDetails className="map-path-sheet-more">
+      <summary aria-label={step ? "More for this step" : "More for this roadmap"} title="More">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="3.5" cy="8" r="1.2" /><circle cx="8" cy="8" r="1.2" /><circle cx="12.5" cy="8" r="1.2" /></svg>
+      </summary>
+      <div role="menu">
+        {step ? <>
+          <button type="button" role="menuitem" disabled={writing} onClick={(event) => { close(event.currentTarget); run(actions.onStepAI(path.id, step.docId, "explain", lessonContext(path, step))); }}>
+            {writing ? "AI is writing…" : "✦ Explain this step"}</button>
+          {stepIsPath ? <button type="button" role="menuitem" onClick={(event) => { close(event.currentTarget); onGoIn(step.docId); }}>Go into its roadmap ›</button>
+            : <button type="button" role="menuitem" onClick={(event) => {
+              close(event.currentTarget);
+              const reason = actions.onStepAI(path.id, step.docId, "deeper");
+              run(reason ?? "AI is breaking this step into a path of its own. When it's done, Go into its path.");
+            }}>↘ Dive deeper</button>}
+          {step.inPage && actions.onMakeDocument ? <button type="button" role="menuitem" onClick={(event) => {
+            close(event.currentTarget);
+            const made = actions.onMakeDocument!(path.id, step.docId); run("error" in made ? made.error : null);
+          }}>Make this a document</button> : null}
+          <label className="map-path-sheet-optional" title="Optional lessons are drawn dashed and never marked next">
+            <input type="checkbox" checked={step.optional} onChange={(event) => run(actions.onChange(path.id, { kind: "optional", nodeId: step.nodeId, optional: event.target.checked }))} /> Optional step
+          </label>
+          <hr />
+        </> : null}
+        <button type="button" role="menuitem" onClick={(event) => { close(event.currentTarget); onOpenNote(); }}>Open “{path.name}”</button>
+      </div>
+    </DismissibleDetails>
   </div>;
 }
 
