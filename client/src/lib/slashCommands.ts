@@ -1,6 +1,7 @@
+import { readUsableFeatures } from "./features";
 /** Commands in the `/` menu of the document editor: type `/`, then a few letters, then Enter or a click. */
 export type SlashCommandId =
-  | "ai" | "explain" | "summarize" | "continue" | "quiz"
+  | "ai" | "explain" | "summarize" | "continue" | "quiz" | "workitout"
   | "h1" | "h2" | "h3" | "bullet" | "numbered" | "todo" | "quote" | "code" | "table" | "divider"
   | "link" | "image" | "drawing" | "equation" | "diagram" | "date";
 
@@ -24,6 +25,7 @@ export const SLASH_COMMANDS: ReadonlyArray<SlashCommand> = [
   { id: "summarize", label: "Summarize", hint: "A few bullet points on this page", group: "AI", keywords: ["summary", "tldr", "bullets"], needsAI: true },
   { id: "continue", label: "Continue writing", hint: "AI carries on from here in your voice", group: "AI", keywords: ["continue", "more", "keep going", "next"], needsAI: true },
   { id: "quiz", label: "Quiz me", hint: "Five questions on this page, answers after", group: "AI", keywords: ["quiz", "test", "questions", "study"], needsAI: true },
+  { id: "workitout", label: "Work it out", hint: "Weigh a choice or solve a problem, step by step", group: "AI", keywords: ["decide", "decision", "choice", "pros", "cons", "weigh", "problem", "solve", "options"], needsAI: true },
   { id: "h1", label: "Heading 1", hint: "Big section heading", group: "Format", keywords: ["heading", "title", "#"] },
   { id: "h2", label: "Heading 2", hint: "Medium heading", group: "Format", keywords: ["heading", "subtitle", "##"] },
   { id: "h3", label: "Heading 3", hint: "Small heading", group: "Format", keywords: ["heading", "###"] },
@@ -68,7 +70,8 @@ function rank(command: SlashCommand, query: string) {
 
 /** Commands that match the letters after `/`, best first; all of them, in menu order, for a bare `/`. */
 export function filterSlashCommands(query: string, { ai = true }: { ai?: boolean } = {}): SlashCommand[] {
-  const available = SLASH_COMMANDS.filter((command) => ai || !command.needsAI);
+  const workItOut = readUsableFeatures().workItOut;
+  const available = SLASH_COMMANDS.filter((command) => (ai || !command.needsAI) && (command.id !== "workitout" || workItOut));
   const clean = query.trim().toLowerCase();
   if (!clean) return [...available];
   return available
