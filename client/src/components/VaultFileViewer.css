@@ -74,6 +74,11 @@
 .vault-file-pdf .vault-pdf-sidebar-tabs button:hover { color: var(--ink); background: var(--panel-strong); }
 .vault-file-pdf .vault-pdf-sidebar-tabs button[aria-selected="true"] { color: var(--ink); background: var(--panel-strong); font-weight: 600; }
 .vault-file-pdf .vault-pdf-sidebar-tabs .vault-pdf-sidebar-close { margin-left: auto; font-size: 1rem; line-height: 1; padding: 2px 7px; }
+/* Fingers: Thumbnails / Contents / Notes and the × were 23px and 25x20 targets. */
+@media (pointer: coarse) {
+  .vault-file-pdf .vault-pdf-sidebar-tabs button { min-height: 36px; padding: 6px 8px; }
+  .vault-file-pdf .vault-pdf-sidebar-tabs .vault-pdf-sidebar-close { flex: none; min-width: 36px; min-height: 36px; font-size: 1.1rem; }
+}
 
 .vault-file-pdf .vault-pdf-thumbnails { position: relative; flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; list-style: none; margin: 0; padding: 10px 0 14px;
   display: flex; flex-direction: column; align-items: center; gap: 10px; }
