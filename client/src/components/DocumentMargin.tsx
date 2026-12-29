@@ -671,8 +671,14 @@ export default function DocumentMargin({ bodyRef, documentId, label, items, widt
       measure();
     });
     if (row) { for (const slot of row.children) if (!slot.contains(aside)) resize?.observe(slot); mutate?.observe(row, { childList: true }); }
+    // The pane itself changed width, as when the map opens beside it, or this document did. Widening moves
+    // width between the page and its margin inside the frame, so it never sets this off again.
+    const own = aside.closest(".panel-slot");
+    const pane = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+    if (row) pane?.observe(row, { box: "border-box" });
+    if (own) pane?.observe(own, { box: "border-box" });
     window.addEventListener("resize", measure);
-    return () => { window.removeEventListener("resize", measure); resize?.disconnect(); mutate?.disconnect(); };
+    return () => { window.removeEventListener("resize", measure); resize?.disconnect(); mutate?.disconnect(); pane?.disconnect(); };
   }, [marks, widening, sheet, wantWidth, width, fixedWidth]);
   useEffect(() => { onWidenChange?.(widenBy); }, [widenBy]);
   // Shown notes hang past the margin into the room on the right. The document's right resize edge moves out past

@@ -12741,6 +12741,7 @@ body .live-markdown-editor {
 .workspace-session-brand > .workspace-mode-control { margin-left: auto; }
 .workspace-session-brand:has(.workspace-mode-control) { gap: 6px; min-width: 0; }
 .workspace-session-brand:has(.workspace-mode-control) h1 { flex-shrink: 0; }
+.workspace-session-brand.is-unnamed > .workspace-mode-control { margin-left: 0; }
 .thread-sidebar > .workspace-session-brand { flex-shrink: 0; }
 
 @container workspace-sidebar (max-width: 255px) {

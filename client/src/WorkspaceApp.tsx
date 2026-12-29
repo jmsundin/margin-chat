@@ -177,7 +177,7 @@ import { isBoardDocument, makeBoardDocument, unmakeBoardDocument } from "./lib/b
 import { buildBoardNoteMessage, type BoardNoteRequest } from "./lib/boardAI";
 import RoadmapView from "./components/RoadmapView";
 import type { MapPathActions } from "./components/MapPaths";
-import { buildMapPath, createMapCourse, createMapPath, isPathDocument, listMapPaths, pathNameFromGoal } from "./lib/mapPaths";
+import { buildMapPath, createMapCourse, createMapPath, isPathDocument, listMapPaths, listRoadmapTiles, pathNameFromGoal } from "./lib/mapPaths";
 import { getCurrentDocumentText } from "./lib/documentSources";
 import { isStageDocumentId, stageDocumentId } from "./lib/roadmapStageDocument";
 import { isPageStandIn, readPageStepId, resolveMapTarget, withPageStepDocuments } from "./lib/roadmapPage";
@@ -412,6 +412,8 @@ const CHAT_PANEL_MAX_WIDTH_PX = DOCUMENT_MAX_WIDTH_PX;
 const CHAT_PANEL_MIN_WIDTH_PX = 320;
 /** A document and its open side document may each narrow this far so both fit on screen. */
 const PAIRED_PANEL_MIN_WIDTH_PX = 280;
+/** Text narrows to this, and no further, to keep its margin notes in view in a narrow pane. */
+const PANEL_TEXT_MIN_BESIDE_NOTES_PX = 230;
 const MOBILE_PANEL_RESIZE_BREAKPOINT_PX = 900;
 
 function normalizeWheelDelta(
@@ -1792,16 +1794,27 @@ function WorkspaceAppContent({
     // A board is a canvas, not a column of text: alone on screen it takes the room there is, whatever width the page had.
     if (scrollingDocuments.length === 1 && isBoardDocument(state.conversations[conversationId])) return Math.max(panelMaximumWidth, canvasWidth - 48);
     const chosen = resizedPanelWidths[conversationId] ?? getDocumentWidth(state.conversations, conversationId);
-    if (chosen !== undefined) return Math.min(chosen, panelMaximumWidth);
+    const maximum = getPanelMaximumWidth(conversationId);
+    if (chosen !== undefined) return Math.min(chosen, maximum);
     // A document and its side document share the canvas frame by frame: margin notes and
     // minimized side documents beside either one come out of both text columns, so the
     // source isn't pushed off screen when a side document opens.
     if (chatPanelLayout.fitsPair && scrollingDocuments.length === 2 && scrollingDocuments.some((document) => document.id === conversationId)) {
       const lanes = scrollingDocuments.reduce((total, document) => total + getPanelLaneWidth(document), 0);
       const shared = (canvasWidth - 80 - lanes) / 2;
-      return Math.min(panelMaximumWidth, Math.max(PAIRED_PANEL_MIN_WIDTH_PX, Math.min(chatPanelLayout.width, shared)));
+      return Math.min(maximum, Math.max(PAIRED_PANEL_MIN_WIDTH_PX, Math.min(chatPanelLayout.width, shared)));
     }
-    return Math.min(chatPanelLayout.width, panelMaximumWidth);
+    return Math.min(chatPanelLayout.width, maximum);
+  }
+  /**
+   * The widest a document's text can be with its margin notes still beside it on the canvas. Without this the
+   * notes push the frame past its pane, and the whole page, header included, scrolls sideways.
+   */
+  function getPanelMaximumWidth(conversationId: string) {
+    const conversation = state.conversations[conversationId];
+    const lane = conversation ? getPanelLaneWidth(conversation) : 0;
+    if (!lane) return panelMaximumWidth;
+    return Math.max(PANEL_TEXT_MIN_BESIDE_NOTES_PX, Math.min(CHAT_PANEL_MAX_WIDTH_PX, canvasWidth - 48 - lane));
   }
   /** Width a document's frame adds beside its text: its margin notes and minimized side documents. */
   function getPanelLaneWidth(conversation: Conversation) {
@@ -1811,7 +1824,7 @@ function WorkspaceAppContent({
   function getPanelResizeInfo(conversation: Conversation) {
     return {
       width: getRenderedPanelWidth(conversation.id),
-      maxWidth: panelMaximumWidth,
+      maxWidth: getPanelMaximumWidth(conversation.id),
     };
   }
   const summaryMinute = Math.floor(Date.now() / 60_000);
@@ -1910,6 +1923,7 @@ function WorkspaceAppContent({
     })),
     [state.conversations, state.groups, summaryMinute],
   );
+  const roadmapTiles = useMemo(() => mainViewMode === "tiles" ? listRoadmapTiles(state.conversations) : [], [state.conversations, mainViewMode]);
   const [documentSort, setDocumentSort] = useState<SidebarDocumentSort>(() => loadSidebarDocumentSort(storageUserId));
   // A sort chosen on another device arrives with the interface settings.
   useEffect(() => onSyncedSettingChange([SIDEBAR_DOCUMENT_SORT_SETTING], () => setDocumentSort(loadSidebarDocumentSort(storageUserId))), [storageUserId]);
@@ -3016,7 +3030,8 @@ function WorkspaceAppContent({
     const measure = () => setCanvasWidth(canvas.clientWidth);
     measure();
     const observer = new ResizeObserver(measure);
-    observer.observe(canvas);
+    // Its padding centers the document, so its content box stays the document's width while the canvas grows around it.
+    observer.observe(canvas, { box: "border-box" });
     return () => observer.disconnect();
   }, [mainViewMode, vault.ready]);
 
@@ -9024,9 +9039,13 @@ function WorkspaceAppContent({
     );
   }
 
-  function renderWorkspaceBrand() {
+  // Tile view's Roadmaps filter: there with Roadmaps on, or once there is a roadmap to find.
+  const showRoadmapTiles = features.roadmaps || roadmapTiles.length > 0;
+
+  /** The sidebar's toggle and the view switch. The app's name shows in the sidebar only, so a view's own bar stays as short as the map's. */
+  function renderWorkspaceBrand({ named = true }: { named?: boolean } = {}) {
     return (
-      <div className="workspace-session-brand">
+      <div className={named ? "workspace-session-brand" : "workspace-session-brand is-unnamed"}>
         <button
           aria-label={leftSidebarOpen ? "Close chat sidebar" : "Open chat sidebar"}
           aria-pressed={leftSidebarOpen}
@@ -9038,7 +9057,7 @@ function WorkspaceAppContent({
         >
           <SidebarPanelIcon />
         </button>
-        <h1>Margin Chat</h1>
+        {named ? <h1>Margin Chat</h1> : null}
         {renderViewToggle()}
       </div>
     );
@@ -9292,7 +9311,7 @@ function WorkspaceAppContent({
             <div className="workspace-main-pane">
               {isTileView && (!leftSidebarOpen || isMobileViewport) && (
                 <header className="workspace-session-bar workspace-content-toolbar">
-                  {renderWorkspaceBrand()}
+                  {renderWorkspaceBrand({ named: false })}
                 </header>
               )}
               <div className="workspace-content">
@@ -9311,7 +9330,7 @@ function WorkspaceAppContent({
                 <div className="canvas-head">
                   <div className="canvas-view-intro">
                     <p className="eyebrow">Tiles</p>
-                    {features.roadmaps && tileTab === "roadmaps" ? <>
+                    {showRoadmapTiles && tileTab === "roadmaps" ? <>
                       <h2>Your roadmaps</h2>
                       <p className="canvas-hint">Every roadmap as a card. Open one to learn it in order, or start a new one.</p>
                     </> : features.groups && tileTab === "groups" ? <>
@@ -9344,6 +9363,19 @@ function WorkspaceAppContent({
                   onToggleGroup={handleToggleConversationGroup}
                   threads={threadSummaries}
                   tab={tileTab} onTab={setTileTab}
+                  roadmaps={!showRoadmapTiles ? undefined : {
+                    tiles: roadmapTiles.map((tile) => pendingConversationIds[tile.id] || plainRoadmapDrafts[tile.id] ? { ...tile, drafting: true } : tile),
+                    onOpen: (id) => {
+                      if (!features.roadmaps) setFeature("roadmaps", true);
+                      handleOpenRoadmapFromTiles(id);
+                    },
+                    onDraft: (goal) => {
+                      const made = mapPathActions.onDraftPath(goal);
+                      if ("error" in made) return made.error;
+                      if (!features.roadmaps) setFeature("roadmaps", true);
+                      setPendingWikiLinkOpen({ sourceId: activeConversation.id, id: made.id, roadmap: true });
+                      return null;
+                    } }}
                   groupsEnabled={features.groups}
                   spaces={!features.spaces ? undefined : { count: orderedSpaces.length, content: <SpaceTiles spaces={orderedSpaces}
                     activeId={sessions?.activeId ?? null} conversations={state.conversations}

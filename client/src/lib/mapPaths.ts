@@ -62,6 +62,23 @@ export function listMapPaths(conversations: Record<string, Conversation>): MapPa
     });
 }
 
+/** Every roadmap as Tile view shows it: how far along it is, what comes next, and the roadmap it sits under. */
+export function listRoadmapTiles(conversations: Record<string, Conversation>) {
+  return listMapPaths(conversations).map(({ id }) => {
+    const path = buildMapPath(conversations[id], conversations);
+    let parent = conversations[id].parentId ? conversations[conversations[id].parentId!] : undefined;
+    const seen = new Set([id]);
+    while (parent && !isPathDocument(parent) && !seen.has(parent.id)) {
+      seen.add(parent.id);
+      parent = parent.parentId ? conversations[parent.parentId] : undefined;
+    }
+    return { id, name: path.name, finished: path.finished, total: path.total,
+      stages: new Set(path.steps.map((step) => step.stageId)).size,
+      nextUp: path.steps.find((step) => step.docId === path.nextUpDocId)?.title ?? null,
+      ...(parent && isPathDocument(parent) && !seen.has(parent.id) ? { parentName: parent.title || "Untitled path" } : {}) };
+  });
+}
+
 /**
  * A path's steps in reading order (stage by stage, prerequisites first). Steps whose document is gone are left out.
  * Steps kept in the roadmap's own page each count, though they share that one document.
