@@ -43,26 +43,18 @@ function tabs(markup: string) {
 }
 
 describe("Explore as a tab of the map", () => {
-  test("sits between My notes and Public where it is offered", () => {
-    const markup = renderToStaticMarkup(<MapSpaceSwitch space="notes" explore onChange={() => {}} />);
-    expect(tabs(markup)).toEqual(["My notes*", "Explore", "Public"]);
+  test("sits beside My notes, for everyone, with no separate Public tab", () => {
+    const markup = renderToStaticMarkup(<MapSpaceSwitch space="notes" onChange={() => {}} />);
+    expect(tabs(markup)).toEqual(["My notes*", "Explore"]);
     expect(markup).toContain('class="map-mode-switch map-space-switch"');
   });
 
   test("is the pressed tab while Explore is open", () => {
-    expect(tabs(renderToStaticMarkup(<MapSpaceSwitch space="explore" explore onChange={() => {}} />))).toEqual(["My notes", "Explore*", "Public"]);
-  });
-
-  test("is left out when it is not offered (More map tools off)", () => {
-    expect(tabs(renderToStaticMarkup(<MapSpaceSwitch space="public" onChange={() => {}} />))).toEqual(["My notes", "Public*"]);
-  });
-
-  test("still shows while Explore is open, so there is always a tab to leave by", () => {
-    expect(tabs(renderToStaticMarkup(<MapSpaceSwitch space="explore" onChange={() => {}} />))).toEqual(["My notes", "Explore*", "Public"]);
+    expect(tabs(renderToStaticMarkup(<MapSpaceSwitch space="explore" onChange={() => {}} />))).toEqual(["My notes", "Explore*"]);
   });
 
   test("rides in the row beside a document, before the Layout menu and search, with no separate Explore button", () => {
-    const row = dockedRow(<MapSpaceSwitch space="notes" explore onChange={() => {}} />);
+    const row = dockedRow(<MapSpaceSwitch space="notes" onChange={() => {}} />);
     const explore = row.indexOf(">Explore</button>");
     const layout = row.indexOf("explore-layout-menu");
     const search = row.indexOf('aria-label="Search, explore any topic, or ask AI"');

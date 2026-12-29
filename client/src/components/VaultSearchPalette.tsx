@@ -176,7 +176,7 @@ export default function VaultSearchPalette({ isOpen, variant = "search", onClose
   askTitle?: string;
   /** Opens Ask AI about the document on screen, asking what was typed (nothing when the box is empty). */
   onAskAboutDocument?: (question: string) => void;
-  /** Explore any public topic: Wikipedia articles and AI sub-topics, which open in the Map's Public space. */
+  /** Explore any public topic: Wikipedia articles and AI sub-topics, which open in the Map's Explore tab. */
   onExploreTopic?: (topic: PublicTopic, via: TopicVia) => void;
   /** Exploring a topic with AI needs a membership with AI turned on. */
   canExploreWithAI?: boolean;
@@ -479,8 +479,8 @@ export default function VaultSearchPalette({ isOpen, variant = "search", onClose
         <p className="vault-search-preview-crumb">{via === "ai" ? "Explore with AI" : "Wikipedia"}</p>
         <h3>{topic.label}</h3>
         {topic.description ? <p className="vault-search-meta">{topic.description}</p> : null}
-        <p className="vault-search-preview-text">{via === "ai" ? "AI splits this topic into sub-topics on the Map's Public space; each one opens further. Uses your AI allowance."
-          : "Opens this article as a topic on the Map's Public space, with the topics it links to around it. Free."}</p>
+        <p className="vault-search-preview-text">{via === "ai" ? "AI splits this topic into sub-topics on the Map's Explore tab; each one opens further. Uses your AI allowance."
+          : "Opens this article as a topic on the Map's Explore tab, ready to branch out from. Free."}</p>
       </>;
     }
     if (selected.kind === "feature") {
@@ -545,11 +545,11 @@ export default function VaultSearchPalette({ isOpen, variant = "search", onClose
       <span className="vault-search-row-title vault-search-answer-title"><span aria-hidden="true">✦</span> Answer from my vault</span>
       <span className="vault-search-meta">A short answer that cites your documents</span>
     </>) : null}
-    {topicEntries.length ? <li className="vault-search-section" role="presentation" title="Public topics open on the Map's Public space"><span>Explore any topic</span><span/></li> : null}
+    {topicEntries.length ? <li className="vault-search-section" role="presentation" title="Public topics open on the Map's Explore tab"><span>Explore any topic</span><span/></li> : null}
     {topicEntries.map((entry) => entry.kind === "topic" ? row(entry, <>
       <span className={`vault-search-row-title vault-search-topic-title is-${entry.hit.via}`}><span className="vault-search-topic-badge" aria-hidden="true">{entry.hit.via === "ai" ? "✦" : "W"}</span>
       {entry.hit.via === "ai" ? <>Explore “{entry.hit.topic.label}” with AI</> : entry.hit.topic.label}</span>
-      <span className="vault-search-meta">{entry.hit.via === "ai" ? "Sub-topics from AI on the Public map · uses AI credit" : entry.hit.topic.description || "Wikipedia article"}</span>
+      <span className="vault-search-meta">{entry.hit.via === "ai" ? "Sub-topics from AI in Explore · uses AI credit" : entry.hit.topic.description || "Wikipedia article"}</span>
     </>) : null)}
   </>;
 

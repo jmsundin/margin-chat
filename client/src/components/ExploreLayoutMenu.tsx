@@ -24,14 +24,12 @@ const ICONS: Record<ExploreMenuLayout, ReactElement> = {
 };
 
 /** Explore's Layout menu: the same notes drawn as Tiles, Clusters or the free Canvas. */
-export default function ExploreLayoutMenu({ value, onChange, publicSource = false, layouts: offered = EXPLORE_LAYOUTS, roadmap = false, canvasOptions, canvasDescription }: {
+export default function ExploreLayoutMenu({ value, onChange, publicSource = false, layouts: offered = EXPLORE_LAYOUTS, roadmap = false, canvasOptions }: {
   /** Offers Roadmap after the other layouts. */
   roadmap?: boolean;
   value: ExploreMenuLayout; onChange: (layout: ExploreMenuLayout) => void;
   /** Choices that only mean something on the Canvas (how much of the map it shows), under its entry while it is on. */
   canvasOptions?: () => ReactNode;
-  /** What Canvas means here, when it is not your own free canvas (the Public space's shared graph). */
-  canvasDescription?: string;
   /** The layouts to offer; around one note Rings comes first. */
   layouts?: readonly ExploreMenuLayout[];
   /** On Wikipedia or an AI topic, Canvas grows a graph from the topic you are on. */
@@ -48,7 +46,7 @@ export default function ExploreLayoutMenu({ value, onChange, publicSource = fals
     <div role="menu" aria-label="Layout">
       {layouts.map((layout) => <button type="button" role="menuitemradio" key={layout} aria-checked={layout === value}
         onClick={(event) => { event.currentTarget.closest("details")?.removeAttribute("open"); onChange(layout); }}>
-        {ICONS[layout]}<span>{LABELS[layout].name}<small>{layout === "canvas" && canvasDescription ? canvasDescription : publicSource && layout === "canvas" ? "A graph you grow from the topic you are on" : LABELS[layout].description}</small></span>
+        {ICONS[layout]}<span>{LABELS[layout].name}<small>{publicSource && layout === "canvas" ? "A graph you grow from the topic you are on" : LABELS[layout].description}</small></span>
       </button>)}
       {canvasOptions && value === "canvas" ? <div className="explore-layout-canvas-options" onClick={(event) => {
         if ((event.target as Element).closest("button")) event.currentTarget.closest("details")?.removeAttribute("open");

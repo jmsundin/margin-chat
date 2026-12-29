@@ -12,13 +12,13 @@ import { expandWikipediaTopic } from "../lib/wikipedia";
 import { ApiError } from "../lib/apiError";
 import {
   addExplored, answerItems, expansionItems, forgetExplored, isFullWebAddress, pageItemId, pageItems, parentKey, publicTopicFromAnswer,
-  setExpansion, setOnMap, settleExplored, topicItem, webAddress,
+  setExpansion, setOnMap, settleExplored, webAddress,
   type ExploredBatch, type ExploredItem, type ExploredParent, type MapExploration,
 } from "../lib/mapExploration";
 import { useMapExploration } from "../lib/useMapExploration";
 import { MapExploredHistory, MapPreviewDetails, MapPreviewLayer, MapSearchLookFurther, looksLikeQuestion } from "./MapPreviews";
 import { getStandaloneNote } from "../lib/standaloneNotes";
-import TopicExplorer from "./TopicExplorer";
+import TopicExplorer, { type ExploreShowRequest } from "./TopicExplorer";
 import { createPortal } from "react-dom";
 import { StoredExploreSidebar } from "./ExploreSidebar";
 import type { SavedWalkMeta } from "../lib/exploreWalksApi";
@@ -32,32 +32,19 @@ import { getRoadmap } from "../lib/roadmap";
 import { isPageStep, isStandInDocument, pageStepId, readPageStepId, readStageDocumentId } from "../lib/roadmapPage";
 import { buildMapPath, isPathDocument, withDraftPreview, listMapPaths, readActivePath, readPathLayout, rememberActivePath, rememberPathLayout } from "../lib/mapPaths";
 import type { MapSpotlight } from "../lib/mapSpotlight";
-import { PUBLIC_LAYOUTS, readExploreLayout, readPublicLayout, writeExploreLayout, writePublicLayout, type ExploreLayout } from "../lib/exploreLibrary";
-import { getCurrentDocumentText } from "../lib/documentSources";
-import { bestResultPerDocument, searchGraphSources } from "../lib/graphExploration";
-import AroundRings from "./AroundRings";
-import ExploreReaderResize from "./ExploreReaderResize";
-import { readExploreSource, writeExploreSource, type BrowseNode, type ExploreSource } from "../lib/exploreSources";
-import ExploreSourceMenu from "./ExploreSourceMenu";
+import { readExploreLayout, writeExploreLayout, type ExploreLayout } from "../lib/exploreLibrary";
 import ExploreLayoutMenu from "./ExploreLayoutMenu";
-import ExplorePublic from "./ExplorePublic";
-import { readPublicMapMode, rememberPublicMapMode } from "../lib/publicRoadmapsApi";
-import PublicGraph, { MapSpaceSwitch, readMapSpace, writeMapSpace, type MapSpace, type PublicGraphOpenRequest } from "./PublicGraph";
-import { publicGraphNoteContent } from "../lib/publicGraphApi";
+import { MapSpaceSwitch, type MapSpace } from "./MapSpaceSwitch";
+import { topicFromSharedNode } from "../lib/sharedBranches";
+import { publicGraphNoteContent, type PublicGraphNode } from "../lib/publicGraphApi";
 import { usePublicGraphTrail } from "../lib/usePublicGraphTrail";
-import WikipediaPane from "./WikipediaPane";
-import TopicDetailsPane, { topicDetailsQuestion } from "./TopicDetailsPane";
-import { isPassageNote, type PassageNote } from "../lib/wikipediaReader";
-import { explorerStorageKey, addRoot, aiSubtopicQuestion } from "../lib/topicExplorer";
-import { emptyExploration, topicItemId } from "../lib/mapExploration";
-import { resolveWikipediaTitles, wikipediaArticleUrl } from "../lib/wikipedia";
 import "./KnowledgeGraphWorkspace.css";
 
 interface Props extends ConversationGraphViewProps {
-  /** The Public space came on screen: on an upright phone the document sheet makes room for the graph. */
-  onShowPublicSpace?: () => void;
-  /** Open this topic in the Public graph, such as one picked in Settings → History. */
-  publicTopicRequest?: { id: string; requestId: number } | null;
+  /** A topic from elsewhere opens in Explore: on an upright phone the document sheet makes room for the map. */
+  onMakeRoomForExplore?: () => void;
+  /** Open this shared topic in Explore, such as one picked in Settings → History. */
+  publicTopicRequest?: { node: PublicGraphNode; requestId: number } | null;
   /** Opens Settings → Features; offered at the end of the map's ⋯ menu. */
   onMoreFeatures?: () => void;
   onToggleSidebar?: () => void;
@@ -92,8 +79,8 @@ interface Props extends ConversationGraphViewProps {
   onOpenAskAI?: (query: string) => void;
   /** Opens the app's full search (the sidebar's), from the Map's magnifier. */
   onOpenSearch?: () => void;
-  /** A public topic picked in the full search: the Public space opens on it. */
-  topicRequest?: { topic: { id: string; label: string }; via: TopicVia; requestId: number } | null;
+  /** A topic picked in the full search: Explore opens on it. */
+  topicRequest?: { topic: PublicTopic; via: TopicVia; requestId: number } | null;
   /** Paths (roadmaps drawn on the map): making, changing and drafting them. */
   paths?: MapPathActions;
   /** On a phone with the document docked below, the bar between them: the roadmap step's controls go there. */
@@ -107,11 +94,13 @@ interface Props extends ConversationGraphViewProps {
   viewToggle?: ReactNode;
 }
 
+/** Requests already opened, so coming back to the map neither leaves My notes nor asks AI again. */
+const openedRequests = new WeakSet<object>();
 const errorMessage = (error: unknown, fallback: string) => error instanceof Error ? error.message : fallback;
 const hostname = (url: string) => { try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return url; } };
 const editable = (target: EventTarget | null) => target instanceof HTMLElement && (target.isContentEditable || Boolean(target.closest("input, textarea, select, [contenteditable]:not([contenteditable='false'])")));
 
-export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSidebar, sidebarOpen, urlMapAIOptions, onSavePublicTopic, publicMapAccount, onCreateMapNote, onSetMapConnection, onRemoveMapNote, onUndoMapEdit, onDismissMapEdit, mapEditMessage, canUndoMapEdit, onAddChildNote, onExpandTopicWithAI, onCancelTopicExpansion, expandingTopicId, topicExpansionProgress, topicExpansionError, onDismissTopicExpansionError, onAddTopicConnections, onSavePrivateAnswer, onKeepExplored, onCreateExploreDocument, onOpenAskAI, onOpenSearch, topicRequest, paths: pathActions, phoneStepSlot = null, pathRequest, onMoreFeatures, onShowAllRoadmaps, viewToggle, onShowPublicSpace, publicTopicRequest, ...personalProps }: Props) {
+export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSidebar, sidebarOpen, urlMapAIOptions, onSavePublicTopic, publicMapAccount, onCreateMapNote, onSetMapConnection, onRemoveMapNote, onUndoMapEdit, onDismissMapEdit, mapEditMessage, canUndoMapEdit, onAddChildNote, onExpandTopicWithAI, onCancelTopicExpansion, expandingTopicId, topicExpansionProgress, topicExpansionError, onDismissTopicExpansionError, onAddTopicConnections, onSavePrivateAnswer, onKeepExplored, onCreateExploreDocument, onOpenAskAI, onOpenSearch, topicRequest, paths: pathActions, phoneStepSlot = null, pathRequest, onMoreFeatures, onShowAllRoadmaps, viewToggle, onMakeRoomForExplore, publicTopicRequest, ...personalProps }: Props) {
   const mapTools = useFeature("mapTools");
   const [sourcesFor, setSourcesFor] = useState<string | "add" | null>(null);
   const [addedTopicId, setAddedTopicId] = useState<string | null>(null);
@@ -125,53 +114,47 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
   const [historyOpen, setHistoryOpen] = useState(false);
   /** Explore mode: a scratch map of any topic in place of the person's own map. */
   const [exploring, setExploring] = useState(false);
-  /** The Wikipedia article the topic graph starts from, when Canvas was picked on a public source. */
-  const [exploringFrom, setExploringFrom] = useState<string | undefined>(undefined);
-  /** A topic or a saved walk picked in the sidebar's Explore tab while Explore was closed: Explore opens on it. */
-  const [exploreShow, setExploreShow] = useState<{ topicId?: string; walk?: SavedWalkMeta; request: number } | null>(null);
+  /** What Explore opens on: a topic or saved walk picked in the sidebar while it was closed, or a topic from the search or History. */
+  const [exploreShow, setExploreShow] = useState<ExploreShowRequest | null>(null);
   const exploreShowCount = useRef(0);
   // Once Explore closes the pick is spent, so opening Explore again another way starts where it was left.
   useEffect(() => { if (!exploring) setExploreShow(null); }, [exploring]);
-  /** A topic picked from "Explore any topic…" in a layout without its own search: walked over the map until closed. */
-  const [topicWalk, setTopicWalk] = useState<{ topic: PublicTopic; via: TopicVia; requestId: number } | null>(null);
   const [busy, setBusy] = useState<{ label: string; progress: string; controller: AbortController } | null>(null);
   const [exploreMessage, setExploreMessage] = useState<{ text: string; error: boolean } | null>(null);
   const [revealRequest, setRevealRequest] = useState<{ ids: string[]; requestId: number } | null>(null);
   const [searchRequest, setSearchRequest] = useState<{ query: string; requestId: number } | null>(null);
   const counter = useRef(0);
-  // The Public space: one shared graph of public topics, kept apart from your own map.
-  const [publicSpace, setPublicSpace] = useState(readMapSpace);
-  const [publicRequest, setPublicRequest] = useState<PublicGraphOpenRequest | null>(null);
-  // Your history in it (Settings → History): kept with your account, or on this device on /try and in local mode.
+  // Your history of shared topics (Settings → History): kept with your account, or on this device on /try and in local mode.
   const { trail: publicTrail, accountId: publicAccountId } = usePublicGraphTrail(publicMapAccount?.userId);
   useEffect(() => {
-    if (!publicTopicRequest) return;
-    openPublic({ id: publicTopicRequest.id });
+    if (!publicTopicRequest || openedRequests.has(publicTopicRequest)) return;
+    openedRequests.add(publicTopicRequest);
+    exploreTopic(topicFromSharedNode(publicTopicRequest.node));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [publicTopicRequest]);
   useEffect(() => {
-    if (topicRequest) openPublicTopic(topicRequest.topic, topicRequest.via);
+    if (!topicRequest || openedRequests.has(topicRequest)) return;
+    openedRequests.add(topicRequest);
+    exploreTopic(topicRequest.topic, topicRequest.via);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [topicRequest]);
-  const showPublicRef = useRef(onShowPublicSpace);
-  showPublicRef.current = onShowPublicSpace;
-  useEffect(() => { if (isVisible && publicSpace) showPublicRef.current?.(); }, [isVisible, publicSpace]);
   function chooseSpace(space: MapSpace) {
-    // Explore is a tab between My notes and Public: a scratch map shown in place of whichever of the two was open.
-    // It is not remembered as the map's space, so the map opens on My notes or Public as before.
-    if (space === "explore") { openExplore(); return; }
-    setExploring(false); setExploringFrom(undefined);
-    setPublicSpace(space === "public"); writeMapSpace(space);
-    if (space === "public") { setTopicWalk(null); setSidePane(null); }
+    // Explore is a scratch map shown in place of your own. It is not remembered, so the map opens on My notes.
+    if (space === "explore") openExplore(); else setExploring(false);
   }
-  function openPublic(wanted: { wikidataId?: string; id?: string; query?: string; expand?: "ai" }) {
-    chooseSpace("public"); choosePublicLayout("canvas"); choosePublicMode("explore");
-    setPublicRequest({ ...wanted, requestId: ++counter.current });
+  /** Starts Explore from this topic, on its private map; `via` "ai" also asks AI for its sub-topics. */
+  function exploreTopic(topic: PublicTopic, via?: TopicVia) {
+    openExplore();
+    setExploreShow({ start: topic, ai: via === "ai", request: ++exploreShowCount.current });
+    onMakeRoomForExplore?.();
   }
-  const openPublicTopic = (topic: { id: string; label: string }, via?: "wikipedia" | "ai") => {
-    const expand = via === "ai" ? "ai" as const : undefined;
-    if (/^Q[1-9]\d*$/u.test(topic.id)) openPublic({ wikidataId: topic.id, expand }); else openPublic({ query: topic.label, expand });
-  };
+  /** The same from words alone, such as a map search that matched no note: the closest Wikipedia article. */
+  function exploreTitle(title: string) {
+    if (!title.trim()) return;
+    openExplore();
+    setExploreShow({ title: title.trim(), request: ++exploreShowCount.current });
+    onMakeRoomForExplore?.();
+  }
   const busyRef = useRef<typeof busy>(null);
   const sectionRef = useRef<HTMLElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -258,7 +241,6 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
   }
 
   function openSources(id: string | "add") { setSourcesFor(id); setSelectedPreview(null); setHistoryOpen(false); }
-  function focusDocument(id: string) { setPersonalFocus({ conversationId: id, requestId: -(++counter.current) }); }
 
   // ---- Paths: a roadmap drawn over the map ----
   const pathsKey = personalProps.workspaceKey ?? "workspace";
@@ -341,47 +323,7 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
     window.addEventListener("storage", changed);
     return () => window.removeEventListener("storage", changed);
   }, []);
-  // Public has the same Layout menu: Canvas is its shared graph, Tiles and Clusters walk Wikipedia or an AI topic.
-  const [publicLayout, setPublicLayoutState] = useState<ExploreLayout>(readPublicLayout);
-  useEffect(() => {
-    const changed = (event: StorageEvent) => { if (event.key === null || event.key === "margin-chat:public-map-layout") setPublicLayoutState(readPublicLayout()); };
-    window.addEventListener("storage", changed);
-    return () => window.removeEventListener("storage", changed);
-  }, []);
-  function choosePublicLayout(layout: ExploreLayout) { setPublicLayoutState(layout); writePublicLayout(layout); }
-  const [publicMode, setPublicMode] = useState<"learn" | "explore">(readPublicMapMode);
-  function choosePublicMode(mode: "learn" | "explore") { setPublicMode(mode); rememberPublicMapMode(mode); }
-  // Where Public's Tiles and Clusters start: Wikipedia, or a topic AI splits up. Follows the account too.
-  // ("My notes" was a choice here before Wikipedia and AI moved under Public; it reads as Wikipedia now.)
-  const [exploreSource, setExploreSourceState] = useState<ExploreSource>(readExploreSource);
-  useEffect(() => {
-    const changed = (event: StorageEvent) => { if (event.key === null || event.key === "margin-chat:explore-source") setExploreSourceState(readExploreSource()); };
-    window.addEventListener("storage", changed);
-    return () => window.removeEventListener("storage", changed);
-  }, []);
-  /** Walks Wikipedia or an AI topic: that is Public's Tiles or Clusters (its Canvas is the shared graph). */
-  function chooseExploreSource(source: ExploreSource) {
-    setExploreSourceState(source); writeExploreSource(source); setSidePane(null);
-    if (source.kind === "notes") return;
-    chooseSpace("public"); choosePublicMode("explore");
-    if (publicLayout === "canvas") choosePublicLayout("tiles");
-  }
-  /** The article or topic Public's Tiles or Clusters is on, so its Canvas can open there. */
-  const publicPlace = useRef<string | undefined>(undefined);
   function chooseExploreLayout(layout: ExploreLayout) { setExploreLayoutState(layout); writeExploreLayout(layout); }
-  // Beside Tiles or Clusters: a Wikipedia article, Topic details, or a note you made from a topic.
-  const [sidePane, setSidePane] = useState<{ kind: "wikipedia"; title: string } | { kind: "details"; node: BrowseNode } | null>(null);
-  const setReaderTitle = (title: string | null) => setSidePane(title ? { kind: "wikipedia", title } : null);
-  const passagesKey = `${explorerStorageKey(personalProps.workspaceKey ?? "workspace")}:passages`;
-  const [passageNotes, setPassageNotesState] = useState<PassageNote[]>(() => {
-    try { const value = JSON.parse(window.localStorage.getItem(passagesKey) ?? "[]"); return Array.isArray(value) ? value.filter(isPassageNote) : []; }
-    catch { return []; }
-  });
-  const setPassageNotes = (change: (notes: PassageNote[]) => PassageNote[]) => setPassageNotesState((current) => {
-    const next = change(current);
-    try { window.localStorage.setItem(passagesKey, JSON.stringify(next.slice(-300))); } catch { /* Passage notes stay for this visit. */ }
-    return next;
-  });
   // Notes in the vault by title, so a public topic you already have a note on says so.
   const notesByTitle = useMemo(() => {
     const index = new Map<string, string>();
@@ -393,59 +335,15 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
   }, [conversations]);
   const noteFor = useCallback((label: string, topic?: PublicTopic) => (topic ? savedTopics[topic.id] : undefined) ?? notesByTitle.get(label.trim().toLocaleLowerCase()) ?? null,
     [savedTopics, notesByTitle]);
-  const askSubtopics = useMemo(() => publicMapAccount?.canAsk ? async (label: string, existing: string[], signal: AbortSignal) => {
-    const answer = await askAboutNote({ userId: publicMapAccount.userId, topic: { label: label.slice(0, 200), description: "" }, noteContent: "",
-      question: aiSubtopicQuestion(label, existing), options: publicMapAccount.aiOptions, signal });
-    const exploredAt = new Date().toISOString();
-    return answer.related.map((topic) => publicTopicFromAnswer(topic, exploredAt));
-  } : undefined, [publicMapAccount]);
-  async function keepPublic(node: BrowseNode): Promise<{ id: string } | { error: string }> {
-    try {
-      const topic = node.topic ?? (node.article ? (await resolveWikipediaTitles([node.article])).get(node.article) : undefined);
-      if (!topic) return { error: "Wikipedia has no topic page for this, so it can't be kept as a note yet." };
-      const createdAt = new Date().toISOString();
-      const state = addRoot(emptyExploration(), topic, { id: `explore-${createdAt}`, title: topic.label, createdAt });
-      const id = onKeepExplored?.(state, [topicItemId(topic)])?.[topicItemId(topic)];
-      return id ? { id } : { error: "That note could not be made. Try again." };
-    } catch (error) {
-      return { error: error instanceof Error ? error.message : "That note could not be made. Try again." };
-    }
+  /** A note made from a shared topic, or the one already there. */
+  function addSharedTopic(node: PublicGraphNode): { id: string; existed: boolean } | { error: string } {
+    const existing = noteFor(node.label);
+    if (existing) return { id: existing, existed: true };
+    const id = onCreateExploreDocument?.({ title: node.label.slice(0, 200), content: publicGraphNoteContent(node) });
+    if (!id) return { error: "That note could not be made. Try again." };
+    void publicTrail.record({ node, action: "save", source: null }).catch(() => undefined);
+    return { id, existed: false };
   }
-  const askDetails = useMemo(() => publicMapAccount?.canAsk ? async (label: string, signal: AbortSignal) => {
-    const answer = await askAboutNote({ userId: publicMapAccount.userId, topic: { label: label.slice(0, 200), description: "" }, noteContent: "",
-      question: topicDetailsQuestion(label), options: publicMapAccount.aiOptions, signal });
-    return answer.answer;
-  } : undefined, [publicMapAccount]);
-  /** Makes a note in the vault and opens it beside Explore; returns why it could not. */
-  function notePublic(title: string, content: string): string | null {
-    if (!onCreateExploreDocument) return "Notes can't be made here.";
-    const id = onCreateExploreDocument({ title: title.slice(0, 200), content });
-    if (!id) return "That note could not be made. Try again.";
-    // The note opens in the app's split beside the map, the same one Map uses, never as a second copy beside Explore.
-    setSidePane(null);
-    personalProps.onOpenConversation(id);
-    return null;
-  }
-  const newPublicNote = (node: BrowseNode) => notePublic(node.label,
-    node.article ? `Source: [${node.article} on Wikipedia](${wikipediaArticleUrl(node.article)})\n\n` : "");
-  const publicActions = { ask: askSubtopics, noteFor, onOpenNote: (id: string) => personalProps.onOpenConversation(id), onRead: setReaderTitle, onKeep: keepPublic,
-    onDetails: (node: BrowseNode) => setSidePane({ kind: "details", node }), onNewNote: newPublicNote,
-    ...(pathActions ? { onRoadmap: roadmapFor } : {}) };
-  /** Your notes that mention a public topic, the best match first, for the ring around that topic. */
-  const notesAbout = useCallback((label: string) => bestResultPerDocument(searchGraphSources(conversations, label))
-    .map((result) => result.evidence.conversationId).filter((id) => Boolean(conversations[id])).slice(0, 8), [conversations]);
-  function roadmapFor(node: BrowseNode): string | null {
-    if (!pathActions) return "Roadmaps are off. Turn them on in Settings → Features.";
-    const goal = node.article ? `Learn ${node.label}: ${wikipediaArticleUrl(node.article)}` : `Learn ${node.label}`;
-    const made = pathActions.onDraftPath(goal);
-    if ("error" in made) return made.error;
-    setActivePath(made.id);
-    return null;
-  }
-  // In Public, Tiles and Clusters start from Wikipedia or an AI topic; picking My notes goes back to your own map.
-  const publicSource = exploreSource.kind === "notes" ? { kind: "wikipedia" as const } : exploreSource;
-  const renderPublicSourceMenu = (onTop: () => void) => <ExploreSourceMenu value={publicSource} canAsk={Boolean(publicMapAccount?.canAsk)} onTop={onTop}
-    onChange={chooseExploreSource} />;
   const mapMode: "learn" | "explore" = (activePath && pathLayout === "list") || (learnEmpty && !activePath) ? "learn" : "explore";
   // A lesson opened from the course stays a lesson, even when it has its own roadmap (↘ goes into that).
   const openedFromCourse = useRef<string | null>(null);
@@ -535,14 +433,14 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
     }
   }
 
-  /** The public topic a document is about, opened in the Public space (never drawn on your map). */
+  /** The public topic a document is about, opened in Explore (never drawn on your map). */
   function showAround(id: string) {
     const conversation = latest.current.conversations[id];
     if (!conversation) return;
     setConnectingId(null);
     const saved = conversation.publicTopic;
-    if (saved && /^Q[1-9]\d*$/u.test(saved.id)) openPublic({ wikidataId: saved.id });
-    else openPublic({ query: (saved?.label ?? conversation.title ?? "").slice(0, 120) });
+    if (saved && /^Q[1-9]\d*$/u.test(saved.id)) exploreTopic(saved);
+    else exploreTitle((saved?.label ?? conversation.title ?? "").slice(0, 120));
   }
 
   function showMoreConnections(item: ExploredItem) {
@@ -610,7 +508,7 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
     if (url && isFullWebAddress(query)) { if (!canAsk) return false; mapPage(url, anchorFor(query, matchedIds)); return true; }
     if (canAsk && looksLikeQuestion(query)) { askAI(fallbackQuestion(query), anchorFor(query, matchedIds), { label: query }); return true; }
     if (matchedIds.length || query.length < 2) return false;
-    openPublic({ query });
+    exploreTitle(query);
     return true;
   }
 
@@ -677,7 +575,7 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
     ...(sourceConversation.hiddenFromAI ? { hiddenFromAI: true } : {}),
   } : null, [sourceConversation]);
   const previewItem = selectedPreview ? exploration.items[selectedPreview] : undefined;
-  // Public topics are never drawn on your own map (thread "Build a shared public topic graph").
+  // Outside topics are never drawn on your own map; they live in Explore.
   const ownPreviews = useMemo(() => ({ ...exploration, items: Object.fromEntries(Object.entries(exploration.items).filter(([, item]) => item.source.kind !== "topic")) }), [exploration]);
   const historyCount = Object.keys(exploration.items).length;
   const sidebarToggle = onToggleSidebar && !sidebarOpen ? <div className="knowledge-map-switcher is-inline">
@@ -685,21 +583,8 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
       <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M9 4v16" /></svg>
     </button>
   </div> : null;
-  // Public's Roadmap is its Learn: roadmaps made in Public, shared with everyone.
-  const publicLayoutMenu = <ExploreLayoutMenu value={pathActions && publicMode === "learn" ? "roadmap" : publicLayout} roadmap={Boolean(pathActions)} layouts={PUBLIC_LAYOUTS}
-    canvasDescription="The shared graph of public topics that everyone grows"
-    onChange={(layout) => {
-      if (layout === "rings") return;
-      setSidePane(null);
-      if (layout === "roadmap") { choosePublicMode("learn"); return; }
-      choosePublicMode("explore");
-      // From an article or AI topic, the shared graph opens on it.
-      if (layout === "canvas" && publicLayout !== "canvas" && publicPlace.current) setPublicRequest({ query: publicPlace.current, requestId: ++counter.current });
-      choosePublicLayout(layout);
-    }} />;
-  // Explore is one of the tabs where More map tools is on, as its menu entry and its phone button were.
-  const spaceSwitch = <MapSpaceSwitch space={exploring ? "explore" : publicSpace ? "public" : "notes"} explore={mapTools} onChange={chooseSpace} />;
-  // The Roadmap layout keeps the same row: on a phone My notes | Public rides along before the Layout menu.
+  const spaceSwitch = <MapSpaceSwitch space={exploring ? "explore" : "notes"} onChange={chooseSpace} />;
+  // The Roadmap layout keeps the same row: on a phone My notes | Explore rides along before the Layout menu.
   // A roadmap is one more way to lay out the map: Roadmap sits in the Layout menu beside Tiles, Clusters and Canvas
   // (thread "Unify Map controls and roadmap layout"). Leaving it for Canvas keeps the roadmap lit on the map.
   const roadmapLayoutMenu = <ExploreLayoutMenu value="roadmap" roadmap onChange={(layout) => {
@@ -710,7 +595,7 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
   }} />;
   // The Map's one search opens the app's full search, where Explore any topic and Ask AI live too (Jon 12-07).
   const searchButton = onOpenSearch ? <MapSearchButton onOpen={onOpenSearch} /> : null;
-  const openExplore = () => { setExploringFrom(undefined); setExploring(true); setSelectedPreview(null); setHistoryOpen(false); setSourcesFor(null); setConnectingId(null); };
+  function openExplore() { setExploring(true); setSelectedPreview(null); setHistoryOpen(false); setSourcesFor(null); setConnectingId(null); }
   // The sidebar's Explore tab lists Explore's topics while Explore is closed too; a pick there opens Explore on it.
   const showInExplore = (pick: { topicId?: string; walk?: SavedWalkMeta }) => {
     openExplore();
@@ -774,16 +659,6 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
   </>;
   void addActions;
 
-  // Beside Explore: a Wikipedia article or Topic details. Notes open in the app's split beside the map.
-  const readerContent = sidePane?.kind === "wikipedia" ? <WikipediaPane title={sidePane.title} account={publicMapAccount} notes={passageNotes} onNotesChange={setPassageNotes}
-            onNavigate={setReaderTitle} onClose={() => setSidePane(null)}
-            onCreateDocument={(title, content) => Boolean(onCreateExploreDocument?.({ title, content }))}
-            onExplore={(text) => { if (publicMapAccount?.canAsk) chooseExploreSource({ kind: "ai", topic: text.replace(/\s+/gu, " ").trim().slice(0, 200) }); }}
-            onAddTopics={(_answer, article) => { setExploringFrom(article); setExploring(true); }} />
-            : sidePane?.kind === "details" ? <TopicDetailsPane node={sidePane.node} ask={askDetails} onSave={notePublic} onRead={setReaderTitle} onClose={() => setSidePane(null)} />
-            : undefined;
-  // Wider or narrower by its divider, like a document beside the map.
-  const readerPane = readerContent ? <><ExploreReaderResize key="resize" />{readerContent}</> : undefined;
   return <section ref={sectionRef} className="knowledge-graph-workspace" aria-label="Knowledge maps"
     onDragOver={(event) => { if (!event.defaultPrevented && event.dataTransfer.types.includes("text/uri-list")) { event.preventDefault(); event.dataTransfer.dropEffect = "link"; } }}
     onDrop={(event) => { if (event.defaultPrevented) return; const url = droppedLink(event); if (!url) return; event.preventDefault(); setSearchRequest({ query: url, requestId: ++counter.current }); }}>
@@ -804,22 +679,14 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
       {onDismissMapEdit ? <button type="button" className="map-workspace-notice-close" aria-label="Dismiss" title="Dismiss" onClick={onDismissMapEdit}>×</button> : null}</div> : null}
     {expandingTopicId ? <div className="map-workspace-notice" role="status" aria-live="polite"><span>{topicExpansionProgress || "Building an AI subgraph…"} · {conversations[expandingTopicId]?.title}</span><button type="button" onClick={onCancelTopicExpansion}>Cancel expansion</button></div> : null}
     {topicExpansionError ? <div className="map-workspace-notice is-error" role="alert"><span>{topicExpansionError.message}</span>{conversations[topicExpansionError.conversationId] ? <button type="button" disabled={Boolean(expandingTopicId)} onClick={() => onExpandTopicWithAI?.(topicExpansionError.conversationId)}>Retry AI expansion</button> : null}<button type="button" onClick={onDismissTopicExpansionError}>Dismiss</button></div> : null}
-    <div className={`knowledge-map-panel${exploring || publicSpace ? " is-exploring" : ""}`} ref={panelRef}>
-      {publicSpace && !exploring ? <PublicGraph leading={<>{sidebarToggle}{sidebarToggle ? viewToggle : null}{spaceSwitch}</>} onAskAI={onOpenAskAI} request={publicRequest}
-        trailing={onOpenSearch ? <><span className="public-graph-spacer" />{publicLayoutMenu}{searchButton}</> : undefined}
-        layoutMenu={publicLayoutMenu} onShowGraph={() => choosePublicLayout("canvas")} mode={pathActions ? publicMode : "explore"} onModeChange={choosePublicMode}
-        browse={publicLayout === "canvas" || publicLayout === "space" || publicLayout === "tree" ? undefined : <ExplorePublic source={publicSource} layout={publicLayout} sourceMenu={renderPublicSourceMenu}
-          leading={onOpenSearch ? undefined : publicLayoutMenu}
-          onPlace={(place) => { publicPlace.current = place; }}
-          actions={publicActions} reader={readerPane} />}
-        reader={publicLayout === "canvas" ? readerPane : undefined} canExpandWithAI={Boolean(publicAccountId && publicMapAccount?.canAsk)} signedIn={Boolean(publicAccountId)} canHide={Boolean(publicAccountId && publicMapAccount?.isAdmin)}
-        noteFor={(label) => noteFor(label)}
-        onAddToVault={(node) => {
-          const id = onCreateExploreDocument?.({ title: node.label.slice(0, 200), content: publicGraphNoteContent(node) });
-          return id ? { id } : { error: "That note could not be made. Try again." };
-        }}
-        trail={publicTrail}
-        roadmaps={pathActions ? { onAddRoadmap: pathActions.onCreateCourse ? (view, progress) => {
+    <div className={`knowledge-map-panel${exploring ? " is-exploring" : ""}`} ref={panelRef}>
+      {exploring ? <TopicExplorer workspaceKey={personalProps.workspaceKey ?? "workspace"} account={publicMapAccount} savedTopics={savedTopics} mapTitles={mapTitles}
+        topicGroups={stableTopicGroups.current} isOpenNote={isOpenNote}
+        onKeep={(state, ids) => onKeepExplored?.(state, ids) ?? {}}
+        onCreateDocument={onCreateExploreDocument}
+        onOpenDocument={(id) => personalProps.onOpenConversation(id)}
+        sharing={{ signedIn: Boolean(publicAccountId), canHide: Boolean(publicAccountId && publicMapAccount?.isAdmin), trail: publicTrail,
+          roadmaps: pathActions ? { onAddTopic: addSharedTopic, onAddRoadmap: pathActions.onCreateCourse ? (view, progress) => {
           // One roadmap document: a lesson you already have a note for points at it, and every other lesson is a heading
           // in the roadmap's own page with what the public topic says under it.
           const nodes = new Map(view.nodes.map((node) => [node.id, node]));
@@ -833,33 +700,27 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
               ...(progress[step.nodeId] ? { status: progress[step.nodeId] } : {}) }];
           }) }));
           return pathActions.onCreateCourse!(view.roadmap.title, stages);
-        } : null } : undefined}
-        onOpenNote={(id) => personalProps.onOpenConversation(id)} onRead={setReaderTitle} /> : null}
-      {exploring ? <TopicExplorer workspaceKey={personalProps.workspaceKey ?? "workspace"} account={publicMapAccount} savedTopics={savedTopics} mapTitles={mapTitles}
-        startTitle={exploringFrom} topicGroups={stableTopicGroups.current} isOpenNote={isOpenNote}
-        onKeep={(state, ids) => onKeepExplored?.(state, ids) ?? {}}
-        onCreateDocument={onCreateExploreDocument}
-        onOpenDocument={(id) => personalProps.onOpenConversation(id)}
+        } : null } : undefined }}
         sidebar={{ container: personalProps.explorerContainer ?? null, onPicked: personalProps.onFocusCanvas }} showRequest={exploreShow}
         leading={<>{sidebarToggle}{sidebarToggle ? viewToggle : null}{spaceSwitch}</>}
-        onClose={() => { setExploring(false); setExploringFrom(undefined); }} /> : null}
-      {!exploring && mapTools && personalProps.explorerContainer ? createPortal(<StoredExploreSidebar workspaceKey={personalProps.workspaceKey ?? "workspace"}
+        onClose={() => setExploring(false)} /> : null}
+      {!exploring && personalProps.explorerContainer ? createPortal(<StoredExploreSidebar workspaceKey={personalProps.workspaceKey ?? "workspace"}
         userId={publicMapAccount?.userId} onAuthExpired={exploreAuthExpired} onPickTopic={pickExploredTopic} onOpenWalk={pickSavedWalk} />, personalProps.explorerContainer) : null}
       {!exploring && (busy || exploreMessage) ? <div className="map-explore-status" aria-live="polite">
         {busy ? <div className="map-workspace-notice" role="status"><span className="map-explore-spinner" aria-hidden="true" /><span>{busy.progress || busy.label}</span><button type="button" onClick={() => busy.controller.abort()}>Cancel</button></div> : null}
         {exploreMessage ? <div className={`map-workspace-notice${exploreMessage.error ? " is-error" : ""}`} role={exploreMessage.error ? "alert" : "status"}><span>{exploreMessage.text}</span><button type="button" onClick={() => setExploreMessage(null)}>Dismiss</button></div> : null}
       </div> : null}
-      <ConversationGraphView {...personalProps} isVisible={isVisible && !exploring && !publicSpace} covered={mapMode === "learn"} renderNodeActions={renderActions} onCreateDocument={onCreateExploreDocument}
+      <ConversationGraphView {...personalProps} isVisible={isVisible && !exploring} covered={mapMode === "learn"} renderNodeActions={renderActions} onCreateDocument={onCreateExploreDocument}
         onTopicGroups={setMapTopicGroups}
         spotlight={personalProps.spotlight ?? (picking ? null : pathSpotlight)} onSelectionChange={setMapSelection}
         searchPlaceholder={narrowScreen() ? "Search or ask…" : "Search, ask, or paste a link…"} searchRequest={searchRequest} onSearchSubmit={submitSearch}
         renderSearchFallback={(query, close, matchedIds) => <MapSearchLookFurther query={query} matchedCount={matchedIds.length} canAsk={Boolean(publicMapAccount?.canAsk)}
           onMapPage={(url) => { close(); mapPage(url, anchorFor(query, matchedIds)); }}
           onSaveSource={(url) => { close(); onCreateMapNote({ url }); }}
-          onPreviewTopic={(topic) => { close(); openPublicTopic(topic); }}
+          onPreviewTopic={(topic) => { close(); exploreTopic(topic); }}
           onAsk={(question) => { close(); askAI(question, anchorFor(query, matchedIds), { label: query }); }} />}
         renderMapOverlay={(context) => <>
-          {/* Mapped pages and AI answers you asked for sit beside your notes until kept; public topics live in the Public space. */}
+          {/* Mapped pages and AI answers you asked for sit beside your notes until kept; public topics live in Explore. */}
           <MapPreviewLayer context={context} exploration={ownPreviews} selectedId={selectedPreview} revealRequest={revealRequest} panelOpen={Boolean(previewItem || historyOpen || sourcesFor)}
             onSelect={selectPreview} onKeep={(id) => keep([id])} onHide={(id) => updateExploration((current) => setOnMap(current, [id], false))}
             onKeepMany={(ids) => keep(ids)} onHideMany={(ids) => updateExploration((current) => setOnMap(current, ids, false))} />
@@ -874,10 +735,6 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
         exploreLeading={spaceSwitch}
         onRoadmapLayout={pathActions ? () => chooseMapMode("learn") : undefined}
         onOpenSearch={onOpenSearch} toolbarLayout={mapMode === "learn" && pathActions ? roadmapLayoutMenu : undefined}
-        renderExploreOverlay={topicWalk ? (leading) => <AroundRings start={topicWalk} leading={leading} search={!onOpenSearch} onAskAI={onOpenAskAI} titleOf={(id) => conversations[id]?.title?.trim() || "Untitled"}
-          textOf={(id) => conversations[id] ? getCurrentDocumentText(conversations[id]).slice(0, 20000) : ""}
-          notesAbout={notesAbout} actions={publicActions} reader={readerPane}
-          onSelect={(id) => { setSidePane(null); setTopicWalk(null); focusDocument(id); }} onExit={() => setTopicWalk(null)} /> : undefined}
         scopeHidden={mapMode === "learn"}
         // Picking notes for a roadmap, or a roadmap lit on the map, needs the map itself.
         // A roadmap lit on the map is the Canvas; another layout puts the roadmap away.
@@ -896,13 +753,13 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
         if ("error" in made) { setPathMessage(made.error); return; }
         setPicking(null); setActivePath(made.id);
       }} /> : null}
-      {!publicSpace && !exploring && !picking && !activePath && learnEmpty && pathActions ? <MapCourseEmpty switcher={learnLeading} roadmaps={pathSummaries} onOpenRoadmap={(id) => setActivePath(id)} onNew={() => { setLearnEmpty(false); startPicking(); }}
+      {!exploring && !picking && !activePath && learnEmpty && pathActions ? <MapCourseEmpty switcher={learnLeading} roadmaps={pathSummaries} onOpenRoadmap={(id) => setActivePath(id)} onNew={() => { setLearnEmpty(false); startPicking(); }}
         onDraft={(goal) => {
           const made = pathActions.onDraftPath(goal);
           if ("error" in made) return made.error;
           setLearnEmpty(false); setActivePath(made.id); return null;
         }} /> : null}
-      {!publicSpace && !exploring && !picking && activePath && pathActions ? <>
+      {!exploring && !picking && activePath && pathActions ? <>
         {pathLayout === "list" ? <MapRoadmapCourse switcher={learnLeading} path={coursePath ?? activePath} conversations={conversations} currentDocId={mapSelection}
           drafting={activePathDrafting ? { label: draftingLabel(pathActions.progress[activePath.id], coursePath ?? activePath), onStop: () => pathActions.onStopDraft(activePath.id) } : null}
           stepStrip={(() => {
@@ -966,7 +823,7 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
           const items = answerItems(answer, answer.id, { parent: { kind: "item", id: previewItem.id }, batchId: batch.id, exploredAt: new Date().toISOString() });
           showPreviews((current) => addExplored(current, batch, items), items.map((item) => item.id));
         }}
-        onPreviewTopic={(topic) => openPublicTopic(topic)} />
+        onPreviewTopic={(topic) => exploreTopic(publicTopicFromAnswer(topic, new Date().toISOString()))} />
       : historyOpen ? <MapExploredHistory exploration={exploration} selectedId={selectedPreview} onClose={() => setHistoryOpen(false)}
         onSelect={selectPreview}
         onSetOnMap={(ids, onMap) => showPreviews((current) => setOnMap(current, ids, onMap), onMap ? ids : [])}

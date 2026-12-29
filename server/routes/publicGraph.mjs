@@ -3,7 +3,7 @@ import { HttpError } from "../lib/errors.mjs";
 import { createRequestAbortScope, writeChatStreamEvent } from "./chat.mjs";
 
 export const PUBLIC_GRAPH_ROUTES = [
-  "publicGraphSearch", "publicGraphRecent", "publicGraphOpen", "publicGraphNode", "publicGraphExpand", "publicGraphHide",
+  "publicGraphSearch", "publicGraphRecent", "publicGraphOpen", "publicGraphFind", "publicGraphNode", "publicGraphExpand", "publicGraphHide",
   "publicGraphTrailRead", "publicGraphTrailRecord", "publicGraphTrailClear",
   "publicGraphRoadmaps", "publicGraphRoadmapCreate", "publicGraphRoadmapDraft", "publicGraphRoadmap", "publicGraphRoadmapHide",
   "publicGraphLesson", "publicGraphLessonWrite",
@@ -26,6 +26,10 @@ export async function handlePublicGraphRequest({ route, request, response, url, 
   }
   if (route.id === "publicGraphRecent") {
     sendJson(response, 200, await publicGraph.recent(), shared(user));
+    return;
+  }
+  if (route.id === "publicGraphFind") {
+    sendJson(response, 200, await publicGraph.findTopic({ wikidataId: url.searchParams.get("wikidataId"), label: url.searchParams.get("label") }), noStore);
     return;
   }
   if (route.id === "publicGraphNode") {

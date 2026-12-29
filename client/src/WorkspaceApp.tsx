@@ -169,6 +169,7 @@ import { connectPublicTopics, findSavedPublicTopic, savePublicTopic, wikipediaCo
 import { wikidataStatement, type PublicExpansion } from "./lib/publicKnowledge";
 import { getWikipediaSummary, wikipediaArticleUrl } from "./lib/wikipedia";
 import type { PrivateAnswer } from "./lib/publicMapApi";
+import type { PublicGraphNode } from "./lib/publicGraphApi";
 import type { PublicTopic } from "./lib/publicKnowledge";
 import { addMapChildNote, createMapNote, getRemovableMapNote, removeMapNote, restoreMapNote, setPersonalMapConnection } from "./lib/graphWorkspaceEdits";
 import { getDocumentRelationType, restoreDocumentConnections, setDocumentRelation } from "./lib/documentRelations";
@@ -7037,26 +7038,26 @@ function WorkspaceAppContent({
     saveLastDocumentSheet(next);
   }
 
-  /** A topic picked in Settings → History opens in the Public graph, with the map brought out to show it. */
-  const [publicTopicRequest, setPublicTopicRequest] = useState<{ id: string; requestId: number } | null>(null);
-  function handleOpenPublicTopic(node: { id: string }) {
+  /** A topic picked in Settings → History opens in Explore, with the map brought out to show it. */
+  const [publicTopicRequest, setPublicTopicRequest] = useState<{ node: PublicGraphNode; requestId: number } | null>(null);
+  function handleOpenPublicTopic(node: PublicGraphNode) {
     setProfileSaveError(null);
     setProfileModalOpen(false);
     if (mainViewMode === "chat" && shownSheet.mode === "page") handleToggleDocumentMap();
-    setPublicTopicRequest((current) => ({ id: node.id, requestId: (current?.requestId ?? 0) + 1 }));
+    setPublicTopicRequest((current) => ({ node, requestId: (current?.requestId ?? 0) + 1 }));
   }
 
-  /** A public topic picked in the full search (Explore any topic): the Map shows it in the Public space. */
-  const [mapTopicRequest, setMapTopicRequest] = useState<{ topic: { id: string; label: string }; via: "wikipedia" | "ai"; requestId: number } | null>(null);
-  function handleExploreTopic(topic: { id: string; label: string }, via: "wikipedia" | "ai") {
+  /** A topic picked in the full search (Explore any topic): the Map shows it in Explore. */
+  const [mapTopicRequest, setMapTopicRequest] = useState<{ topic: PublicTopic; via: "wikipedia" | "ai"; requestId: number } | null>(null);
+  function handleExploreTopic(topic: PublicTopic, via: "wikipedia" | "ai") {
     handleCloseSearch();
     if (mainViewMode === "tiles") setMainViewMode("graph");
     else if (mainViewMode === "chat" && shownSheet.mode === "page") handleToggleDocumentMap();
     setMapTopicRequest((current) => ({ topic, via, requestId: (current?.requestId ?? 0) + 1 }));
   }
 
-  /** The public graph needs room: on an upright phone the document goes down to its peek, until a note is opened again. */
-  function lowerSheetForPublicGraph() {
+  /** Explore needs room for a topic it was asked to open: on an upright phone the document goes down to its peek, until a note is opened again. */
+  function lowerSheetForExplore() {
     if (sheetEdge !== "top" || shownSheet.mode !== "docked") return;
     const width = sheetArea?.width ?? window.innerWidth;
     const height = sheetArea?.height ?? window.innerHeight;
@@ -9456,7 +9457,7 @@ function WorkspaceAppContent({
                       aiOptions: { serviceId: state.defaultServiceId, modelId: state.defaultModelId, ai: activeConversation.ai },
                       onBillingRefresh: () => { void onRefreshBilling(); }, onAuthExpired }}
                     onSavePublicTopic={handleSavePublicTopic}
-                    onShowPublicSpace={showMapModal ? lowerSheetForPublicGraph : undefined}
+                    onMakeRoomForExplore={showMapModal ? lowerSheetForExplore : undefined}
                     publicTopicRequest={publicTopicRequest}
                     topicRequest={mapTopicRequest}
                     onOpenSearch={() => handleOpenSearch()}

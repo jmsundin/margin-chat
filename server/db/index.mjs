@@ -465,6 +465,7 @@ export function createAppDatabase(env, { schemaMode: requestedMode } = {}) {
     listPublicAnswers: (args) => withClient((client) => publicMap.listPublicAnswers(client, args)),
     deletePublicAnswer: (args) => withClient((client) => publicMap.deletePublicAnswer(client, args)),
     upsertPublicGraphNode: (args) => withClient((client) => publicGraph.upsertPublicGraphNode(client, args)),
+    findPublicGraphNodeId: (args) => withClient((client) => publicGraph.findPublicGraphNodeId(client, args)),
     readPublicGraphNode: (args) => withClient((client) => publicGraph.readPublicGraphNode(client, args)),
     hasPublicGraphExpansion: (args) => withClient((client) => publicGraph.hasPublicGraphExpansion(client, args)),
     savePublicGraphExpansion: (args) => withClient((client) => publicGraph.savePublicGraphExpansion(client, args)),

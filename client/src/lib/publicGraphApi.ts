@@ -93,6 +93,15 @@ export async function readPublicGraphTopic(id: string, signal?: AbortSignal): Pr
   return readJson(response, isPublicGraphTopic, "That topic could not be read. Try again.");
 }
 
+/** What people already shared about a topic, or null. A look only: it never adds the topic to the shared graph. */
+export async function findPublicGraphTopic(wanted: { wikidataId: string } | { label: string }, signal?: AbortSignal): Promise<PublicGraphTopic | null> {
+  const query = "wikidataId" in wanted ? `wikidataId=${encodeURIComponent(wanted.wikidataId)}` : `label=${encodeURIComponent(wanted.label.slice(0, 200))}`;
+  const response = await apiFetch(`/api/public-graph/topics/find?${query}`, { credentials: "same-origin", signal });
+  const body = await readJson(response, (value): value is { topic: PublicGraphTopic | null } => record(value) && (value.topic === null || isPublicGraphTopic(value.topic)),
+    "Shared branches could not be read. Try again.");
+  return body.topic;
+}
+
 /** Expands a topic for everyone; resolves at once when someone already did. */
 export async function expandPublicGraphTopic(id: string, source: PublicGraphSource, { signal, onProgress }: { signal?: AbortSignal; onProgress?: (message: string) => void } = {}): Promise<PublicGraphTopic> {
   const response = await apiFetch(`/api/public-graph/topics/${encodeURIComponent(id)}/expand`, {

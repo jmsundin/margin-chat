@@ -338,3 +338,11 @@
 .topic-explorer-canvas.is-landscape { touch-action: auto; cursor: default; }
 .topic-explorer-canvas.is-landscape:active { cursor: default; }
 .topic-explorer-landscape { position: absolute; inset: 0; z-index: 1; isolation: isolate; }
+
+/* What other people shared: a dot when there are branches to add, and the shared roadmaps over the map. */
+.topic-explorer-menu-icon.has-shared { color: var(--accent); }
+.topic-explorer-stage.is-covered > .topic-explorer-canvas { visibility: hidden; }
+.topic-explorer-stage > .topic-explorer-learn { position: absolute; inset: 0; z-index: 8; background: var(--bg); }
+.topic-explorer .topic-explorer-stage > .map-path-pick-banner { top: 10px; }
+.topic-explorer-node > em.is-step { background: var(--accent); color: #fff; }
+.topic-explorer-start > .topic-explorer-suggestions { width: min(560px, 100%); }
