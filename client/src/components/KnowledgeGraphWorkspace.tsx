@@ -96,6 +96,8 @@ interface Props extends ConversationGraphViewProps {
   topicRequest?: { topic: { id: string; label: string }; via: TopicVia; requestId: number } | null;
   /** Paths (roadmaps drawn on the map): making, changing and drafting them. */
   paths?: MapPathActions;
+  /** On a phone with the document docked below, the bar between them: the roadmap step's controls go there. */
+  phoneStepSlot?: HTMLElement | null;
   /** Turn this roadmap on (a new requestId asks again). */
   /** Turns a roadmap on; `learn` opens it as a course instead of on the map. */
   pathRequest?: { id: string; requestId: number; learn?: boolean } | null;
@@ -109,7 +111,7 @@ const errorMessage = (error: unknown, fallback: string) => error instanceof Erro
 const hostname = (url: string) => { try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return url; } };
 const editable = (target: EventTarget | null) => target instanceof HTMLElement && (target.isContentEditable || Boolean(target.closest("input, textarea, select, [contenteditable]:not([contenteditable='false'])")));
 
-export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSidebar, sidebarOpen, urlMapAIOptions, onSavePublicTopic, publicMapAccount, onCreateMapNote, onSetMapConnection, onRemoveMapNote, onUndoMapEdit, onDismissMapEdit, mapEditMessage, canUndoMapEdit, onAddChildNote, onExpandTopicWithAI, onCancelTopicExpansion, expandingTopicId, topicExpansionProgress, topicExpansionError, onDismissTopicExpansionError, onAddTopicConnections, onSavePrivateAnswer, onKeepExplored, onCreateExploreDocument, onOpenAskAI, onOpenSearch, topicRequest, paths: pathActions, pathRequest, onMoreFeatures, onShowAllRoadmaps, viewToggle, onShowPublicSpace, publicTopicRequest, ...personalProps }: Props) {
+export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSidebar, sidebarOpen, urlMapAIOptions, onSavePublicTopic, publicMapAccount, onCreateMapNote, onSetMapConnection, onRemoveMapNote, onUndoMapEdit, onDismissMapEdit, mapEditMessage, canUndoMapEdit, onAddChildNote, onExpandTopicWithAI, onCancelTopicExpansion, expandingTopicId, topicExpansionProgress, topicExpansionError, onDismissTopicExpansionError, onAddTopicConnections, onSavePrivateAnswer, onKeepExplored, onCreateExploreDocument, onOpenAskAI, onOpenSearch, topicRequest, paths: pathActions, phoneStepSlot = null, pathRequest, onMoreFeatures, onShowAllRoadmaps, viewToggle, onShowPublicSpace, publicTopicRequest, ...personalProps }: Props) {
   const mapTools = useFeature("mapTools");
   const [sourcesFor, setSourcesFor] = useState<string | "add" | null>(null);
   const [addedTopicId, setAddedTopicId] = useState<string | null>(null);
@@ -943,6 +945,7 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
           onClose={() => setActivePath(null)} /> : null}
         <MapPathBar path={activePath} conversations={conversations} currentDocId={mapSelection} actions={pathActions} message={pathMessage} inCourse={pathLayout === "list"}
           stepHidden={stepHiddenFor === mapSelection} onHideStep={() => setStepHiddenFor(mapSelection)}
+          stepSlot={phoneStepSlot}
           trail={pathTrail.flatMap((id) => pathSummaries.filter((item) => item.id === id))}
           onStep={stepTo} onClose={() => setActivePath(null)} onMessage={setPathMessage}
           onOpenNote={() => personalProps.onOpenConversation(activePath.id)}
