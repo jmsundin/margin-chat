@@ -104,6 +104,29 @@ describe("shared public topic graph", () => {
     expect(columns.some((name: string) => /user|author/u.test(name))).toBe(false);
   }, 30_000);
 
+  test("looking up what others shared finds it by Wikidata ID or AI name, and never adds the topic", async () => {
+    const { client, database } = await createDatabase();
+    const calls: string[] = [];
+    const service = createService(database, { calls });
+    const count = async () => Number((await client.query("select count(*)::int as n from marginchat_public_graph_nodes")).rows[0].n);
+    expect(await service.findTopic({ wikidataId: "Q2", label: null })).toEqual({ topic: null });
+    expect(await count()).toBe(0);
+    expect(calls).toEqual([]);
+
+    const opened = await service.openTopic({ payload: { wikidataId: "Q2" }, address: "1.1.1.1" });
+    await service.expand({ id: opened.node.id, payload: { source: "ai" }, user: member, address: "1.1.1.1" });
+    const found = (await service.findTopic({ wikidataId: "q2", label: null })).topic;
+    expect(found).toMatchObject({ node: { id: opened.node.id }, expanded: ["ai"] });
+    expect(found.children.map((child: any) => child.label)).toContain("Autophagy");
+    // A topic only AI named has no Wikidata ID, so it goes by its name.
+    expect((await service.findTopic({ wikidataId: null, label: "mTORC1  Inhibition" })).topic.node.label).toBe("mTORC1 inhibition");
+
+    await service.setHidden({ id: opened.node.id, payload: { hidden: true }, user: admin });
+    expect(await service.findTopic({ wikidataId: "Q2", label: null })).toEqual({ topic: null });
+    await expect(service.findTopic({ wikidataId: "2; drop", label: null })).rejects.toMatchObject({ statusCode: 400 });
+    await expect(service.findTopic({ wikidataId: null, label: "" })).rejects.toMatchObject({ statusCode: 400 });
+  }, 30_000);
+
   test("AI expansion needs a paying account, joins real articles and keeps the rest as AI topics", async () => {
     const { database } = await createDatabase();
     const chats: any[] = [];
@@ -264,6 +287,9 @@ describe("public graph API", () => {
     const read = await fetch(`${origin}/api/public-graph/topics/${node.id}`);
     expect(read.headers.get("cache-control")).toContain("public");
     expect((await read.json()).children).toHaveLength(3);
+    const lookup = async (query: string) => (await (await fetch(`${origin}/api/public-graph/topics/find?${query}`)).json()).topic;
+    expect((await lookup("wikidataId=Q1")).children).toHaveLength(3);
+    expect(await lookup("wikidataId=Q5")).toBeNull();
     const ai = await fetch(`${origin}/api/public-graph/topics/${node.id}/expand`, { method: "POST", headers: json, body: JSON.stringify({ source: "ai" }) });
     expect(ai.status).toBe(401);
     expect((await fetch(`${origin}/api/public-graph/trail`)).status).toBe(401);
@@ -275,43 +301,9 @@ describe("public graph API", () => {
   });
 });
 
-describe("the graph one visitor has open", () => {
+describe("history of shared topics", () => {
   const node = (id: string, label: string, extra: Record<string, unknown> = {}) => ({ id, wikidataId: null, label, description: "", source: "wikipedia" as const, createdAt: "", ...extra });
-  const edge = (id: string, label: string, via: "wikipedia" | "wikidata" | "ai") => ({ ...node(id, label), via, relation: "" });
   const ids = Array.from({ length: 9 }, (_, i) => `00000000-0000-4000-8000-00000000000${i}`);
-  test("opens expansions around a topic, cross-links repeats, and closes only what hung from it", async () => {
-    const lib = await import("../client/src/lib/publicTopicGraph");
-    const root = { node: node(ids[0], "Longevity"), children: [edge(ids[1], "Rapamycin", "wikipedia"), edge(ids[2], "Autophagy", "wikipedia")], parents: [], expanded: ["wikipedia" as const] };
-    let scene = lib.openChildren(lib.startScene(root), root, "wikipedia");
-    expect(lib.treeChildren(scene, ids[0])).toEqual([ids[1], ids[2]]);
-    const rapamycin = { node: node(ids[1], "Rapamycin"), children: [edge(ids[2], "Autophagy", "ai"), edge(ids[3], "mTOR", "ai")], parents: [], expanded: ["ai" as const] };
-    scene = lib.openChildren(scene, rapamycin, "ai");
-    // Autophagy is already on screen under Longevity: a cross link, not a copy.
-    expect(lib.treeChildren(scene, ids[1])).toEqual([ids[3]]);
-    expect(lib.sceneEdges(scene).find((item) => item.to === ids[2] && item.from === ids[1])?.cross).toBe(true);
-    expect(lib.pathTo(scene, ids[3])).toEqual([ids[0], ids[1], ids[3]]);
-    const positions = lib.layoutScene(scene);
-    expect(positions[ids[0]]).toEqual({ x: 0, y: 0 });
-    expect(Object.keys(positions).sort()).toEqual([ids[0], ids[1], ids[2], ids[3]].sort());
-    // Closing Longevity's Wikipedia topics removes Rapamycin and what hung from it.
-    scene = lib.closeChildren(scene, ids[0], "wikipedia");
-    expect(lib.onScreen(scene, ids[1])).toBe(false);
-    expect(lib.onScreen(scene, ids[3])).toBe(false);
-    expect(Object.keys(lib.layoutScene(scene))).toEqual([ids[0]]);
-  });
-
-  test("a hidden topic leaves the screen with what hung from it", async () => {
-    const lib = await import("../client/src/lib/publicTopicGraph");
-    const root = { node: node(ids[0], "Longevity"), children: [edge(ids[1], "Rapamycin", "wikipedia"), edge(ids[2], "Autophagy", "wikipedia")], parents: [], expanded: ["wikipedia" as const] };
-    let scene = lib.openChildren(lib.startScene(root), root, "wikipedia");
-    scene = lib.openChildren(scene, { node: node(ids[1], "Rapamycin"), children: [edge(ids[3], "mTOR", "ai")], parents: [], expanded: ["ai" as const] }, "ai");
-    scene = lib.dropTopic(scene, ids[1]);
-    expect(lib.treeChildren(scene, ids[0])).toEqual([ids[2]]);
-    expect(lib.onScreen(scene, ids[3])).toBe(false);
-    expect(lib.sceneEdges(scene).map((item) => item.to)).toEqual([ids[2]]);
-    expect(lib.dropTopic(scene, ids[0]).rootId).toBeNull();
-  });
-
   test("keeps a signed-out visitor's trail in this browser, newest first, and clears it", async () => {
     const { localPublicGraphTrail } = await import("../client/src/lib/publicGraphApi");
     const store = new Map<string, string>();

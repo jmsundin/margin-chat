@@ -143,7 +143,7 @@ export function MapPathsMenu({ paths, activeId, nameShownElsewhere = false, acti
         {actionsOnly ? null : paths.length ? paths.map((path) => <button key={path.id} type="button" role="menuitemradio" aria-checked={path.id === activeId}
           onClick={(event) => { close(event.currentTarget); onPick(path.id === activeId ? null : path.id); }}>
           <PathIcon /><span>{path.name}</span><em>{path.finished}/{path.total}</em>
-        </button>) : <p className="map-paths-empty">{publicTopics ? "No one has made a roadmap in Public yet." : "A roadmap is a path through your notes: steps in order, with what each needs first."}</p>}
+        </button>) : <p className="map-paths-empty">{publicTopics ? "No one has shared a roadmap yet." : "A roadmap is a path through your notes: steps in order, with what each needs first."}</p>}
         {actionsOnly ? null : <hr />}
         {onShowAll && !actionsOnly ? <button type="button" role="menuitem" onClick={(event) => { close(event.currentTarget); onShowAll(); }}>All roadmaps</button> : null}
         <button type="button" role="menuitem" onClick={(event) => { close(event.currentTarget); onNew(); }}>{publicTopics ? "+ New roadmap: tap topics in order" : "+ New roadmap: click notes in order"}</button>
@@ -243,15 +243,15 @@ export function MapPathPicker({ context, ids, picked, onToggle }: { context: Map
 }
 
 export function MapPathPickBanner({ count, onCancel, onDone, topics = false, minimum = 1, busy = false }: { count: number; onCancel(): void; onDone(title: string): void;
-  /** Picking public topics (Public's Explore) rather than your notes. */
+  /** Picking public topics (a roadmap shared from Explore) rather than your notes. */
   topics?: boolean; minimum?: number; busy?: boolean }) {
   const [title, setTitle] = useState("");
   const things = topics ? "topics" : "notes";
   return <form className="map-path-pick-banner" data-graph-ui="true" onSubmit={(event) => { event.preventDefault(); if (count >= minimum && !busy) onDone(title.trim() || (topics ? "" : "New roadmap")); }}>
-    <span>{count ? `${count} step${count === 1 ? "" : "s"}. ${topics ? "Tap" : "Click"} more ${things}, or ${topics ? "tap" : "click"} one again to take it out.` : `${topics ? "Tap" : "Click"} ${things} in the order you want to learn them.`}</span>
+    <span>{count ? `${count} step${count === 1 ? "" : "s"}. ${topics ? "Tap" : "Click"} more ${things}, or ${topics ? "tap" : "click"} one again to take it out.` : `${topics ? "Tap" : "Click"} ${things} in the order you want to learn them.${topics ? " Everyone can follow the finished roadmap." : ""}`}</span>
     <input aria-label="Roadmap name" placeholder="Name the roadmap" maxLength={topics ? 120 : undefined} value={title} onChange={(event) => setTitle(event.target.value)} />
     <button type="button" onClick={onCancel}>Cancel</button>
-    <button type="submit" className="is-primary" disabled={count < minimum || busy}>Make roadmap</button>
+    <button type="submit" className="is-primary" disabled={count < minimum || busy}>{topics ? "Share roadmap" : "Make roadmap"}</button>
   </form>;
 }
 

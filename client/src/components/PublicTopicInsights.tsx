@@ -25,7 +25,7 @@ function AnswerCard({ answer, account, onShowOnMap, onOpenTopic, onDeleted }: {
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState("");
   async function remove() {
-    if (!await askConfirm({ title: "Delete this shared answer?", message: "It is removed for everyone who sees the Public map.", confirmLabel: "Delete for everyone", danger: true })) return;
+    if (!await askConfirm({ title: "Delete this shared answer?", message: "It is removed for everyone.", confirmLabel: "Delete for everyone", danger: true })) return;
     setDeleting(true); setError("");
     try { await deletePublicAnswer(account.userId, answer.id); onDeleted(answer.id); }
     catch (cause) { setError(errorMessage(cause, "This answer could not be deleted.")); setDeleting(false); }

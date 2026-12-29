@@ -8,11 +8,11 @@ import {
   writePublicLesson, writePublicRoadmapProgress, type PublicLesson, type PublicRoadmapSummary, type PublicRoadmapView,
 } from "../lib/publicRoadmapsApi";
 import type { RoadmapStatus } from "../types";
+import "./PublicGraph.css";
 import "./PublicLearn.css";
 
 /**
- * Learn in the Public space (thread "Make Public map work like My notes"): roadmaps people made in
- * Public, drawn as the same course My notes uses. A lesson opens beside the course with a short
+ * Shared roadmaps, opened from Explore: roadmaps people shared with everyone, drawn as the same course My notes uses. A lesson opens beside the course with a short
  * summary, and AI can write the full lesson, once, for everyone. Your progress stays on this device;
  * "Add to my vault" copies the roadmap and its lessons into your own notes.
  */
@@ -74,8 +74,8 @@ export default function PublicLearn({ activeId, onActive, onPick, canUseAI, sign
   if (view && !summaries.some((item) => item.id === view.roadmap.id)) summaries.unshift({ id: view.roadmap.id, name: view.roadmap.title, total: path?.total ?? 0, finished: path?.finished ?? 0 });
 
   function draft(goal: string): string | null {
-    if (!signedIn) return "Sign in to draft a roadmap with AI. You can still tap topics in order on the Canvas.";
-    if (!canUseAI) return "Drafting with AI is part of the paid plan. You can still tap topics in order on the Canvas.";
+    if (!signedIn) return "Sign in to draft a roadmap with AI. You can still pick topics in order on your map.";
+    if (!canUseAI) return "Drafting with AI is part of the paid plan. You can still pick topics in order on your map.";
     controller.current?.abort();
     const abort = new AbortController();
     controller.current = abort;
@@ -164,15 +164,15 @@ function PublicLearnStart({ roadmaps, progress, startTopic, busy, onDraft, onPic
   return <div className="map-course is-empty public-learn-start" data-graph-ui="true">
     <form className="map-course-start-form" onSubmit={(event) => { event.preventDefault(); const reason = onDraft(goal); setError(reason); if (!reason) setGoal(""); }}>
       <h2>Learn a public topic in order</h2>
-      <p>A roadmap is a course through public topics: stages to take one after another, and lessons in each. Roadmaps made here are shared with everyone exploring Public.</p>
+      <p>A roadmap is a course through public topics: stages to take one after another, and lessons in each. Roadmaps made here are shared with everyone using Explore.</p>
       <label htmlFor="public-learn-goal">What do you want to learn?{startTopic ? ` AI starts from ${startTopic.label}.` : ""}</label>
       <input id="public-learn-goal" value={goal} maxLength={300} onChange={(event) => setGoal(event.target.value)} placeholder={startTopic ? `The basics of ${startTopic.label}` : "How vaccines train the immune system"} />
       {error ? <p role="alert">{error}</p> : null}
       <div><button type="submit" className="is-primary" disabled={!goal.trim() || busy}>✦ Draft a roadmap with AI</button>
         <button type="button" onClick={onPick}>Pick topics in order</button></div>
     </form>
-    <section className="public-learn-list" aria-label="Roadmaps made in Public">
-      <h3>Roadmaps made in Public</h3>
+    <section className="public-learn-list" aria-label="Roadmaps people shared">
+      <h3>Roadmaps people shared</h3>
       {roadmaps === null ? <p>Loading…</p> : roadmaps.length ? <ul>
         {roadmaps.map((item) => {
           const done = Object.values(progress[item.id] ?? {}).filter((status) => status === "done" || status === "skipped").length;
@@ -181,7 +181,7 @@ function PublicLearnStart({ roadmaps, progress, startTopic, busy, onDraft, onPic
             <span>{item.stepCount} lesson{item.stepCount === 1 ? "" : "s"}{done ? ` · ${done} done` : ""}{item.madeBy === "ai" ? " · ✦ AI" : ""}</span>
           </button></li>;
         })}
-      </ul> : <p>None yet. Draft one with AI, or pick topics in order on the Canvas.</p>}
+      </ul> : <p>None yet. Draft one with AI, or pick topics in order on your map.</p>}
     </section>
   </div>;
 }
@@ -240,14 +240,14 @@ function PublicLessonPane({ node, status, canUseAI, signedIn, next, onStatus, on
         {lesson.summary ? <p className="public-lesson-summary">{lesson.summary}</p> : <p className="public-lesson-summary is-empty">No summary yet for this topic.</p>}
         {lesson.lesson ? <LessonText text={lesson.lesson} /> : <div className="public-lesson-write">
           <button type="button" className="is-primary" disabled={Boolean(writing)} onClick={write}>✦ Write this lesson with AI</button>
-          <small>AI writes it once and everyone exploring Public can read it.</small>
+          <small>AI writes it once and everyone using Explore can read it.</small>
         </div>}
       </> : <p className="topic-explorer-pane-message" role="status">Loading the lesson…</p>}
       {writing ? <p className="public-lesson-writing" role="status"><span className="public-graph-spinner" aria-hidden="true" />{writing}</p> : null}
       {error ? <p className="public-lesson-error" role="alert">{error}</p> : null}
       <div className="public-lesson-actions">
         <button type="button" onClick={onAddTopic}>Add to my vault</button>
-        <button type="button" onClick={onExplore}>Show on the Canvas</button>
+        <button type="button" onClick={onExplore}>Show on my map</button>
         {next ? <button type="button" className="is-next" onClick={() => { if (status !== "done") onStatus("done"); next.onOpen(); }}>Done · Next: {next.title} ›</button> : null}
       </div>
     </div>

@@ -116,6 +116,18 @@ export function createPublicGraphService({
     };
   }
 
+  /**
+   * What people already shared about one topic, by its Wikidata ID, or by name for a topic only AI named.
+   * Explore asks this about a topic on someone's private map, so it never adds the topic or calls Wikipedia.
+   */
+  async function findTopic({ wikidataId, label }) {
+    const id = typeof wikidataId === "string" ? wikidataId.trim().toUpperCase() : "";
+    const name = typeof label === "string" ? label.replace(/\s+/gu, " ").trim() : "";
+    if (id ? !QID.test(id) : !name || name.length > 200) throw new HttpError(400, "Choose a topic to look up.");
+    const nodeId = await database.findPublicGraphNodeId({ topicKey: id ? `wd:${id}` : `ai:${titleKey(name).slice(0, 200)}` });
+    return { topic: nodeId ? await readNode({ id: nodeId }) : null };
+  }
+
   async function search({ query, address }) {
     const text = typeof query === "string" ? query.normalize("NFC").replace(/\s+/gu, " ").trim() : "";
     if (text.length < 2 || text.length > 120) throw new HttpError(400, "Type 2 to 120 characters to search public topics.");
@@ -290,5 +302,5 @@ export function createPublicGraphService({
 
   const roadmaps = createPublicRoadmaps({ database, sources, limit, throttle, askAI, canExpandWithAI, unsafeText, nodeView });
 
-  return { readNode, search, recent, openTopic, expand, setHidden, readTrail, recordTrail, clearTrail, ...roadmaps };
+  return { readNode, findTopic, search, recent, openTopic, expand, setHidden, readTrail, recordTrail, clearTrail, ...roadmaps };
 }
