@@ -22,8 +22,8 @@ const batch: ExploredBatch = { id: "explore-1", title: "Systems design", created
 store.set(explorerStorageKey("with-topics"), JSON.stringify(addRoot(emptyExploration(), topic, batch)));
 
 function bar(workspaceKey: string, options: { tabs?: boolean; signedIn?: boolean } = {}) {
-  const markup = renderToStaticMarkup(<TopicExplorer workspaceKey={workspaceKey} savedTopics={{}} mapTitles={[]} documents={[{ id: "d1", title: "A note" }]}
-    onKeep={() => ({})} onOpenDocument={() => {}} onClose={() => {}} renderDocument={() => null}
+  const markup = renderToStaticMarkup(<TopicExplorer workspaceKey={workspaceKey} savedTopics={{}} mapTitles={[]}
+    onKeep={() => ({})} onOpenDocument={() => {}} onClose={() => {}}
     account={options.signedIn ? { userId: "u1", canAsk: false } as never : undefined}
     leading={options.tabs === false ? undefined : <span data-tabs="map">My notes | Explore | Public</span>} />);
   const start = markup.indexOf("<header");
@@ -47,12 +47,12 @@ describe("Explore's bar", () => {
     expect(markup).toContain('placeholder="Explore another topic…"');
   });
 
-  test("More holds every tool by name: Layout, Saved walks, Open a note beside and Clear this map", () => {
+  test("More holds every tool by name: Layout, Saved walks and Clear this map", () => {
     const markup = bar("with-topics", { signedIn: true });
     const more = markup.indexOf('class="topic-explorer-more"');
     expect(more).toBeGreaterThan(markup.indexOf("topic-explorer-search-open"));
     expect(markup).toContain('class="topic-explorer-tools has-menu"');
-    const order = ["Layout</span>", "<span>Saved walks</span>", "<span>Open a note beside</span>", "<span>Clear this map</span>"].map((words) => markup.indexOf(words, more));
+    const order = ["Layout</span>", "<span>Saved walks</span>", "<span>Clear this map</span>"].map((words) => markup.indexOf(words, more));
     for (const at of order) expect(at).toBeGreaterThan(more);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
     expect(markup).toContain('aria-label="Arrange topics as"');
@@ -70,7 +70,10 @@ describe("Explore's bar", () => {
     expect(markup).not.toContain("Arrange topics as");
     expect(markup).toContain('class="topic-explorer-tools"');
     expect(markup).toContain("<span>Saved walks</span>");
-    expect(markup).toContain("<span>Open a note beside</span>");
+  });
+
+  test("notes open in the app's split beside the map, so Explore has no picker or pane of its own", () => {
+    expect(bar("with-topics", { signedIn: true })).not.toContain("Open a note beside");
   });
 
   test("without the tabs it keeps the button back to the map", () => {

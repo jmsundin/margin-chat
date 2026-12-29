@@ -8151,15 +8151,11 @@ function WorkspaceAppContent({
     const title = conversation.title || "Untitled document";
     const canAsk = conversation.document || conversation.kind === "note" || isPlayPage(conversation) && !isHiddenFromAI(conversation);
     const canRead = conversation.document || conversation.kind === "note";
-    const mapOpen = shownSheet.mode !== "page" && conversation.id === activeConversation.id;
     const reading = readAloudId === conversation.id;
     return <>
       {canAsk ? <button type="button" className="document-header-action" aria-label={`Ask AI about ${title}`} title="Ask AI about this document"
         onClick={() => { rememberAskScope("note"); setNoteChatFor(conversation.id); }}><MenuIcon name="ask" size={16} /></button> : null}
-      {/* A phone's top row already has its own Map button. */}
-      {isMobileViewport ? null : <button type="button" className="document-header-action" aria-pressed={mapOpen}
-        aria-label={mapOpen ? "Hide the map" : "Show the map around this document"} title={`${mapOpen ? "Hide the map" : "Show the map around this document"} (${isApplePlatform() ? "⌘G" : "Ctrl+G"})`}
-        onClick={() => mapOpen ? handleToggleDocumentMap() : handleShowOnMap(conversation.id)}><MenuIcon name="map" size={16} /></button>}
+      {/* No Map button here: on a computer the Document | Map switch opens it (and ⌘G); a phone's top row has its own. */}
       {/* A phone's top row keeps its room for the title: Read aloud and Full screen stay in ⋯ there (Stop and Leave stay here while on). */}
       {canRead && (!isMobileViewport || reading) ? <button type="button" className="document-header-action" aria-pressed={reading}
         aria-label={reading ? "Stop reading aloud" : "Read aloud"} title={reading ? "Stop reading aloud" : "Read this document aloud"}

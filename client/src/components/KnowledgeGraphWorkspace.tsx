@@ -207,8 +207,6 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
   if (!sameNames(stableTopicGroups.current, topicGroups)) stableTopicGroups.current = topicGroups;
   /** Notes a mark on the explore map may point at: still in the vault and not hidden from AI. */
   const isOpenNote = useCallback((id: string) => Boolean(conversations[id]) && conversations[id].hiddenFromAI !== true, [conversations]);
-  const documentList = useMemo(() => Object.values(conversations)
-    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).map((conversation) => ({ id: conversation.id, title: conversation.title.trim() || "Untitled" })), [conversations]);
   const latest = useRef({ conversations, savedTopics, exploration });
   latest.current = { conversations, savedTopics, exploration };
 
@@ -370,7 +368,7 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
   const publicPlace = useRef<string | undefined>(undefined);
   function chooseExploreLayout(layout: ExploreLayout) { setExploreLayoutState(layout); writeExploreLayout(layout); }
   // Beside Tiles or Clusters: a Wikipedia article, Topic details, or a note you made from a topic.
-  const [sidePane, setSidePane] = useState<{ kind: "wikipedia"; title: string } | { kind: "details"; node: BrowseNode } | { kind: "document"; id: string } | null>(null);
+  const [sidePane, setSidePane] = useState<{ kind: "wikipedia"; title: string } | { kind: "details"; node: BrowseNode } | null>(null);
   const setReaderTitle = (title: string | null) => setSidePane(title ? { kind: "wikipedia", title } : null);
   const passagesKey = `${explorerStorageKey(personalProps.workspaceKey ?? "workspace")}:passages`;
   const [passageNotes, setPassageNotesState] = useState<PassageNote[]>(() => {
@@ -421,9 +419,9 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
     if (!onCreateExploreDocument) return "Notes can't be made here.";
     const id = onCreateExploreDocument({ title: title.slice(0, 200), content });
     if (!id) return "That note could not be made. Try again.";
-    // On a phone the new note already opens in the document sheet under the map; a second copy
-    // beside Explore would cover the map with the same note.
-    if (phoneScreen()) setSidePane(null); else setSidePane({ kind: "document", id });
+    // The note opens in the app's split beside the map, the same one Map uses, never as a second copy beside Explore.
+    setSidePane(null);
+    personalProps.onOpenConversation(id);
     return null;
   }
   const newPublicNote = (node: BrowseNode) => notePublic(node.label,
@@ -774,19 +772,14 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
   </>;
   void addActions;
 
-  // Beside Explore: a Wikipedia article, Topic details, or a note you made from a topic.
+  // Beside Explore: a Wikipedia article or Topic details. Notes open in the app's split beside the map.
   const readerContent = sidePane?.kind === "wikipedia" ? <WikipediaPane title={sidePane.title} account={publicMapAccount} notes={passageNotes} onNotesChange={setPassageNotes}
             onNavigate={setReaderTitle} onClose={() => setSidePane(null)}
             onCreateDocument={(title, content) => Boolean(onCreateExploreDocument?.({ title, content }))}
             onExplore={(text) => { if (publicMapAccount?.canAsk) chooseExploreSource({ kind: "ai", topic: text.replace(/\s+/gu, " ").trim().slice(0, 200) }); }}
             onAddTopics={(_answer, article) => { setExploringFrom(article); setExploring(true); }} />
             : sidePane?.kind === "details" ? <TopicDetailsPane node={sidePane.node} ask={askDetails} onSave={notePublic} onRead={setReaderTitle} onClose={() => setSidePane(null)} />
-            : sidePane?.kind === "document" ? <aside className="topic-explorer-pane is-document" aria-label="Note beside Explore">
-              {conversations[sidePane.id] && personalProps.renderDockedConversation ? <div className="conversation-graph-dock-body">
-                {personalProps.renderDockedConversation(sidePane.id, undefined, { leading: null, pinned: false, onTogglePin: () => undefined,
-                  onClose: () => setSidePane(null), onOpenDocument: (id) => setSidePane({ kind: "document", id }) })}
-              </div> : <p className="topic-explorer-pane-message" role="status">Opening your note…</p>}
-            </aside> : undefined;
+            : undefined;
   // Wider or narrower by its divider, like a document beside the map.
   const readerPane = readerContent ? <><ExploreReaderResize key="resize" />{readerContent}</> : undefined;
   return <section ref={sectionRef} className="knowledge-graph-workspace" aria-label="Knowledge maps"
@@ -843,9 +836,8 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
       {exploring ? <TopicExplorer workspaceKey={personalProps.workspaceKey ?? "workspace"} account={publicMapAccount} savedTopics={savedTopics} mapTitles={mapTitles}
         startTitle={exploringFrom} topicGroups={stableTopicGroups.current} isOpenNote={isOpenNote}
         onKeep={(state, ids) => onKeepExplored?.(state, ids) ?? {}}
-        documents={documentList} onCreateDocument={onCreateExploreDocument}
-        renderDocument={personalProps.renderDockedConversation ? (id, dock) => personalProps.renderDockedConversation!(id, undefined, dock) : undefined}
-        onOpenDocument={(id) => { setExploring(false); focusDocument(id); }}
+        onCreateDocument={onCreateExploreDocument}
+        onOpenDocument={(id) => personalProps.onOpenConversation(id)}
         sidebar={{ container: personalProps.explorerContainer ?? null, onPicked: personalProps.onFocusCanvas }} showRequest={exploreShow}
         leading={spaceSwitch}
         onClose={() => { setExploring(false); setExploringFrom(undefined); }} /> : null}
@@ -985,11 +977,6 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
         onPreviewConnections={(noteId) => { setSourcesFor(null); showAround(noteId); }} /> : null}
     </div>
   </section>;
-}
-
-/** Phone-sized screens, where Explore sits above the document sheet. */
-function phoneScreen() {
-  return typeof window !== "undefined" && window.matchMedia?.("(max-width: 760px)").matches === true;
 }
 
 /** A phone-width search box cuts the long placeholder off mid-word. */
