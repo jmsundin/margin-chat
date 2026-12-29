@@ -49,6 +49,11 @@ async function currentWordIndex(state: Pick<AppState, "conversations">, stopped:
   return index;
 }
 
+/** What a document says, as far as finding related documents goes: its title and its passages. */
+export function relatedContentKey(conversation: Conversation): string {
+  return `${conversation.title}\n${meaningTexts(conversation).join("\n")}`;
+}
+
 /** For tests: forget what was found. */
 export function resetRelatedDocumentCaches() {
   wordIndex = null;
@@ -89,7 +94,12 @@ export function useRelatedDocuments({ conversation, state, relatedCloud, wikiped
 }) {
   const id = conversation?.id ?? "";
   const changedAt = conversation?.updatedAt ?? "";
-  const cloudKey = `${id}\n${changedAt}`;
+  // Asked again only when the words change: linking a note or marking one not related changes the
+  // document's time but not what it says, and the answer for it is already here.
+  const content = useMemo(() => conversation ? relatedContentKey(conversation) : "",
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [id, changedAt]);
+  const cloudKey = `${id}\n${content}`;
   const [cloud, setCloud] = useState<CloudRelatedResult | null>(() => cloudCache.get(cloudKey) ?? null);
   const [words, setWords] = useState<RelatedDocument[]>([]);
   const [articles, setArticles] = useState<PublicTopic[] | null>(null);
@@ -116,11 +126,13 @@ export function useRelatedDocuments({ conversation, state, relatedCloud, wikiped
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, changedAt, limit, revision]);
 
+  const cloudFor = useRef("");
   useEffect(() => {
-    if (!id || !relatedCloud) { setCloud(null); return; }
+    if (!id || !relatedCloud) { setCloud(null); cloudFor.current = ""; return; }
     const cached = cloudCache.get(cloudKey);
-    if (cached) { setCloud(cached); return; }
-    setCloud(null);
+    if (cached) { setCloud(cached); cloudFor.current = id; return; }
+    // While the same document is looked at again after an edit, its last answer stays up.
+    if (cloudFor.current !== id) setCloud(null);
     const controller = new AbortController();
     // A document being written changes often; ask once it has been still for a moment.
     const handle = window.setTimeout(() => {
@@ -129,7 +141,7 @@ export function useRelatedDocuments({ conversation, state, relatedCloud, wikiped
       relatedCloud(id, { limit: 12, signal: controller.signal, ...(texts.length ? { title: doc?.title ?? "", texts } : {}) }).then((result) => {
         cloudCache.set(cloudKey, result);
         if (cloudCache.size > CLOUD_CACHE_SIZE) cloudCache.delete(cloudCache.keys().next().value!);
-        if (!controller.signal.aborted) setCloud(result);
+        if (!controller.signal.aborted) { setCloud(result); cloudFor.current = id; }
       }).catch((error) => {
         if (!controller.signal.aborted) console.warn("Related documents are unavailable", error);
       });

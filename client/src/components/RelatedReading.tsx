@@ -1,9 +1,9 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import type { AppState, Conversation } from "@margin-chat/workspace-contracts";
 import type { RelatedDocument } from "../lib/relatedDocuments";
 import { markNotRelated, relatedReason } from "../lib/relatedDocuments";
 import type { PublicTopic } from "../lib/publicKnowledge";
-import { useKeepReadingWikipedia, useRelatedDocuments, type RelatedCloud } from "../lib/useRelatedDocuments";
+import { relatedContentKey, useKeepReadingWikipedia, useRelatedDocuments, type RelatedCloud } from "../lib/useRelatedDocuments";
 import "./RelatedReading.css";
 
 /**
@@ -90,9 +90,22 @@ export function DocumentRelatedReading({ conversation, state, relatedCloud, onOp
   const [wikipediaOn, setWikipediaOn] = useKeepReadingWikipedia();
   const [revision, setRevision] = useState(0);
   const found = useRelatedDocuments({ conversation, state, relatedCloud, wikipedia: wikipediaOn, revision });
-  return <RelatedReading idea={found.idea} topic={found.topic} wikipedia={found.wikipedia} wikipediaOn={wikipediaOn} wikipediaError={found.wikipediaError}
+  // After Link or Not related, the list the person was looking at stays, less that one note: it
+  // isn't swapped for a fresh search. It's looked for afresh once the page's words change.
+  const content = useMemo(() => relatedContentKey(conversation),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [conversation.id, conversation.updatedAt]);
+  const [kept, setKept] = useState<{ id: string; content: string; idea: RelatedDocument[]; topic: RelatedDocument[] } | null>(null);
+  const keeping = kept && kept.id === conversation.id && kept.content === content ? kept : null;
+  const idea = keeping ? keeping.idea : found.idea;
+  const topic = keeping ? keeping.topic : found.topic;
+  const without = (id: string) => {
+    setKept({ id: conversation.id, content, idea: idea.filter((entry) => entry.id !== id), topic: topic.filter((entry) => entry.id !== id) });
+    setRevision((value) => value + 1);
+  };
+  return <RelatedReading idea={idea} topic={topic} wikipedia={found.wikipedia} wikipediaOn={wikipediaOn} wikipediaError={found.wikipediaError}
     onShowWikipedia={setWikipediaOn} onOpen={onOpen} onOpenBeside={onOpenBeside}
-    onLink={(id) => { onLink(id); setRevision((value) => value + 1); }}
-    onNotRelated={(id) => { markNotRelated(conversation.id, id); setRevision((value) => value + 1); }}
+    onLink={(id) => { onLink(id); without(id); }}
+    onNotRelated={(id) => { markNotRelated(conversation.id, id); without(id); }}
     onKeepArticle={onKeepArticle} />;
 }
