@@ -17,8 +17,8 @@ function dayName(iso: string) {
 }
 
 /**
- * Settings → History: the public topics you opened, expanded and added to your vault, newest first,
- * like a browser's history. Only you can see it. Choosing one opens it in the Public graph.
+ * Settings → History: the shared topics you opened, expanded and added to your vault, newest first,
+ * like a browser's history. Only you can see it. Choosing one opens it in Explore.
  */
 export default function PublicHistorySettings({ trail, signedIn, onOpenTopic }: {
   trail: PublicGraphTrail;
@@ -53,13 +53,13 @@ export default function PublicHistorySettings({ trail, signedIn, onOpenTopic }: 
     {!empty ? <input type="search" className="settings-public-history-search" value={query} placeholder="Search history" aria-label="Search history" maxLength={120} onChange={(event) => setQuery(event.target.value)} /> : null}
     {error ? <p role="alert">{error}</p>
       : steps === null ? <p role="status">Loading your history…</p>
-      : empty ? <p className="settings-public-history-empty">Nothing yet. Topics you open, expand or add to your vault in the Public graph show up here.</p>
+      : empty ? <p className="settings-public-history-empty">Nothing yet. When you add branches other people shared to Explore, their topic shows up here.</p>
       : !shown.length ? <p className="settings-public-history-empty">Nothing in your history matches.</p> : null}
     {groups.map((group) => <section key={group.day} className="settings-public-history-day" aria-label={group.day}>
       <h3>{group.day}</h3>
       <ul>
         {group.steps.map((step, index) => <li key={`${step.visitedAt}-${index}`}>
-          <button type="button" disabled={!onOpenTopic} title={onOpenTopic ? `Open ${step.node.label} in the Public graph` : undefined} onClick={() => onOpenTopic?.(step.node)}>
+          <button type="button" disabled={!onOpenTopic} title={onOpenTopic ? `Open ${step.node.label} in Explore` : undefined} onClick={() => onOpenTopic?.(step.node)}>
             <time dateTime={step.visitedAt}>{new Date(step.visitedAt).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}</time>
             <span className="settings-public-history-label">{step.node.label}</span>
             <small>{ACTION_WORDS[step.action]}{step.action === "expand" && step.source ? ` from ${SOURCE_NAMES[step.source]}` : ""}</small>
@@ -69,7 +69,7 @@ export default function PublicHistorySettings({ trail, signedIn, onOpenTopic }: 
     </section>)}
     {steps?.length ? <footer className="settings-public-history-footer">
       {confirming ? <>
-        <span>Clear all of your public history?</span>
+        <span>Clear all of this history?</span>
         <button type="button" className="is-danger" onClick={() => { void trail.clear().then(() => { setSteps([]); setConfirming(false); setQuery(""); }, (failure) => setError(failure instanceof Error ? failure.message : "Your history could not be cleared.")); }}>Clear history</button>
         <button type="button" onClick={() => setConfirming(false)}>Keep it</button>
       </> : <button type="button" onClick={() => setConfirming(true)}>Clear history…</button>}

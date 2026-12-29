@@ -113,13 +113,14 @@ export const API_ROUTES = Object.freeze([
   { id: "publicGraphSearch", methods: ["GET"], path: "/api/public-graph/search" },
   { id: "publicGraphRecent", methods: ["GET"], path: "/api/public-graph/recent" },
   { id: "publicGraphOpen", methods: ["POST"], path: "/api/public-graph/topics" },
+  { id: "publicGraphFind", methods: ["GET"], path: "/api/public-graph/topics/find" },
   { id: "publicGraphNode", methods: ["GET"], path: "/api/public-graph/topics/:id", parameters: { id: "[0-9a-f-]{36}" } },
   { id: "publicGraphExpand", methods: ["POST"], path: "/api/public-graph/topics/:id/expand", parameters: { id: "[0-9a-f-]{36}" } },
   { id: "publicGraphHide", methods: ["POST"], path: "/api/public-graph/topics/:id/hide", parameters: { id: "[0-9a-f-]{36}" } },
   { id: "publicGraphTrailRead", methods: ["GET"], path: "/api/public-graph/trail" },
   { id: "publicGraphTrailRecord", methods: ["POST"], path: "/api/public-graph/trail" },
   { id: "publicGraphTrailClear", methods: ["DELETE"], path: "/api/public-graph/trail" },
-  // Roadmaps made in Public, shared with everyone, and each topic's lesson.
+  // Roadmaps shared from Explore with everyone, and each topic's lesson.
   { id: "publicGraphRoadmaps", methods: ["GET"], path: "/api/public-graph/roadmaps" },
   { id: "publicGraphRoadmapCreate", methods: ["POST"], path: "/api/public-graph/roadmaps" },
   { id: "publicGraphRoadmapDraft", methods: ["POST"], path: "/api/public-graph/roadmaps/draft" },

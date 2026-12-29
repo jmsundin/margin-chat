@@ -24,9 +24,15 @@ import {
   addSavedWalk, arrangePinned, foundItems, isArrangement, liveExplorerLinks, readExplorer, readExplorerLinks, removeBranch, rootOf, subtopicNames, SUGGESTED_TOPICS, treeDepth, walkKnown, walkLinkPairs, walkTree, walkTreeSignature, wikipediaChildren,
   type ExplorerArrangement, type ExplorerLinks, type ExplorerSource, type ExplorerView,
 } from "../lib/topicExplorer";
+import { countSharedBranches, sharedChildren, sharedLookup, topicFromSharedNode } from "../lib/sharedBranches";
+import { expandPublicGraphTopic, findPublicGraphTopic, hidePublicGraphTopic, openPublicGraphTopic, recentPublicGraphTopics, type PublicGraphNode, type PublicGraphTopic, type PublicGraphTrail } from "../lib/publicGraphApi";
+import { createPublicRoadmap, readActivePublicRoadmap, rememberActivePublicRoadmap, type PublicRoadmapView } from "../lib/publicRoadmapsApi";
+import type { RoadmapStatus } from "../types";
+import { MapPathPickBanner } from "./MapPaths";
 import { githubRepoFromText, readRepoMemory } from "../lib/repoGraph";
 import "./TopicExplorer.css";
 
+const PublicLearn = lazy(() => import("./PublicLearn"));
 const RepoExplorer = lazy(() => import("./RepoExplorer"));
 
 const NO_TOPIC_GROUPS: readonly string[] = [];
@@ -48,6 +54,20 @@ const LANDSCAPES: Array<{ id: Landscape; label: string; hint: string }> = [
 ];
 const isLandscape = (value: unknown): value is Landscape => LANDSCAPES.some((item) => item.id === value);
 const LANDSCAPE_KEY = "margin-topic-explorer-landscape";
+/** What other people shared, and how this person may add to it. Without it Explore is only the private map. */
+export interface ExploreSharing {
+  signedIn: boolean;
+  /** An admin can hide a bad topic or roadmap from everyone. */
+  canHide: boolean;
+  /** The person's own history of shared topics they brought in (Settings → History). */
+  trail: PublicGraphTrail;
+  /** Roadmaps people shared, when Roadmaps are on. */
+  roadmaps?: {
+    /** Copies a shared roadmap and its lessons into the vault; null when this account can't. */
+    onAddRoadmap: ((view: PublicRoadmapView, progress: Record<string, RoadmapStatus>) => { id: string } | { error: string }) | null;
+    onAddTopic(node: PublicGraphNode): { id: string; existed: boolean } | { error: string };
+  };
+}
 type Positions = Record<string, { x: number; y: number }>;
 /** The size the walk form opens on: the last one used on this device. */
 const WALK_SETTINGS_KEY = "margin-topic-explorer-walk";
@@ -76,12 +96,15 @@ function readJson<T>(key: string, valid: (value: unknown) => value is T, fallbac
 const isPositions = (value: unknown): value is Positions => value !== null && typeof value === "object" && !Array.isArray(value)
   && Object.values(value).every((point) => point && typeof point === "object" && Number.isFinite((point as { x: number }).x) && Number.isFinite((point as { y: number }).y));
 
+/** Something to open Explore on: a topic already on its map, a saved walk, a topic to start from (`ai` also asks for its sub-topics), or words to find one by. */
+export interface ExploreShowRequest { topicId?: string; walk?: SavedWalkMeta; start?: PublicTopic; ai?: boolean; title?: string; request: number }
+
 /**
  * Explore mode: a scratch map for any topic. Search or pick a topic, click a
  * node, and grow a subgraph from Wikipedia or AI. Nothing reaches the
  * person's own map until they save a node.
  */
-export default function TopicExplorer({ workspaceKey, account, savedTopics, mapTitles, onCreateDocument, onKeep, onOpenDocument, onClose, leading, startTitle, topicGroups = NO_TOPIC_GROUPS, isOpenNote, sidebar, showRequest }: {
+export default function TopicExplorer({ workspaceKey, account, savedTopics, mapTitles, onCreateDocument, onKeep, onOpenDocument, onClose, leading, startTitle, topicGroups = NO_TOPIC_GROUPS, isOpenNote, sidebar, showRequest, sharing }: {
   workspaceKey: string;
   account?: PublicMapAccount;
   /** Wikidata ids already in the vault, to the document each became. */
@@ -94,7 +117,7 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
   onOpenDocument(id: string): void;
   onClose(): void;
   /**
-   * The map's My notes | Explore | Public tabs, drawn at the start of the bar. With them Explore is one of the
+   * The map's My notes | Explore tabs, drawn at the start of the bar. With them Explore is one of the
    * map's spaces: there is no button back to the map, and Escape does not leave.
    */
   leading?: ReactNode;
@@ -109,7 +132,8 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
   /** The sidebar's Explore tab: where the list of this map's topics is drawn, and what follows a pick there (a phone closes the sidebar). */
   sidebar?: { container: HTMLElement | null; onPicked?: () => void };
   /** A topic or a saved walk picked in that tab while Explore was closed. A new `request` asks again. */
-  showRequest?: { topicId?: string; walk?: SavedWalkMeta; request: number } | null;
+  showRequest?: ExploreShowRequest | null;
+  sharing?: ExploreSharing;
 }) {
   /** A GitHub repository being explored instead of topics. */
   const [repoUrl, setRepoUrl] = useState<string | null>(null);
@@ -160,6 +184,9 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
   const canvasRef = useRef<HTMLDivElement>(null);
   // New nodes come into view: the whole map when it fits, otherwise the node and its branches.
   const fitted = useRef(false);
+  /** The view as the map last fitted it, and what it fitted: every topic, or the ones just added. */
+  const autoFit = useRef<{ view: ExplorerView; ids: string[] | null } | null>(null);
+  const fittedSize = useRef({ width: 0, height: 0 });
   /** The walk that is running, or the last one that ran: a walk that another one replaced leaves the map's hold alone. */
   const walkToken = useRef<object | null>(null);
   const busyRef = useRef<typeof busy>(null);
@@ -263,7 +290,7 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
   useEffect(() => {
     if (!size.width || !size.height) return;
     if (!revealIds) {
-      if (!fitted.current && layout.boxes.size) { fitted.current = true; setView(overview()); }
+      if (!fitted.current && layout.boxes.size) { fitted.current = true; showFitted(overview(), null); }
       return;
     }
     const bounds = boundsOf(revealIds.ids.flatMap((id) => layout.boxes.get(id) ?? []));
@@ -271,9 +298,27 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
     const current = latest.current.view;
     const left = bounds.x * current.scale + current.x, top = bounds.y * current.scale + current.y;
     const inside = left >= 16 && top >= 16 && left + bounds.width * current.scale <= size.width - 16 && top + bounds.height * current.scale <= size.height - 16;
-    if (!inside) setView(fitView(bounds, size.width, size.height));
+    if (!inside) showFitted(fitView(bounds, size.width, size.height), revealIds.ids);
     setRevealIds(null);
   }, [revealIds, layout, size, empty]);
+
+  function showFitted(next: ExplorerView, ids: string[] | null) {
+    autoFit.current = { view: next, ids };
+    setView(next);
+  }
+  // The map's area changed, as when a note opens beside it or the divider moves: a map nobody has moved is
+  // fitted again, and one the person panned or zoomed keeps the same spot in the middle.
+  useLayoutEffect(() => {
+    if (!size.width || !size.height) return;
+    const before = fittedSize.current;
+    fittedSize.current = size;
+    if (!before.width || (before.width === size.width && before.height === size.height) || !fitted.current || revealIds) return;
+    const fit = autoFit.current;
+    if (fit && latest.current.view === fit.view) {
+      const bounds = fit.ids ? boundsOf(fit.ids.flatMap((id) => layout.boxes.get(id) ?? [])) : null;
+      showFitted(bounds ? fitView(bounds, size.width, size.height) : overview(), bounds ? fit.ids : null);
+    } else setView((current) => ({ ...current, x: current.x + (size.width - before.width) / 2, y: current.y + (size.height - before.height) / 2 }));
+  }, [size]);
 
   function chooseView(value: string) {
     if (isLandscape(value)) { setLandscape(value); return; }
@@ -338,12 +383,13 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
     const whole = fitView(bounds, size.width, size.height);
     if (whole.scale >= 0.45) return whole;
     const anchor = layout.boxes.get(selectedId ?? "") ?? layout.boxes.get(focusId ?? "") ?? layout.boxes.get(childrenIndex(state).roots[0] ?? "") ?? bounds;
-    const scale = 0.7;
+    // Beside a document the map only just stops fitting, so it keeps the smallest readable size and loses little off its edges.
+    const scale = size.width > 480 ? 0.45 : 0.7;
     return { scale, x: size.width / 2 - (anchor.x + anchor.width / 2) * scale, y: size.height / 2 - (anchor.y + anchor.height / 2) * scale };
   }
 
   function reveal(ids: string[]) { setRevealIds({ ids, request: ++counter.current }); }
-  function fitAll() { const bounds = boundsOf(layout.boxes.values()); if (bounds && size.width) setView(fitView(bounds, size.width, size.height)); }
+  function fitAll() { const bounds = boundsOf(layout.boxes.values()); if (bounds && size.width) showFitted(fitView(bounds, size.width, size.height), [...layout.boxes.keys()]); }
   function zoomBy(factor: number, at = { x: size.width / 2, y: size.height / 2 }) {
     setView((current) => {
       const scale = clampScale(current.scale * factor);
@@ -374,7 +420,10 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
 
   function startFrom(topic: PublicTopic) {
     const id = `topic:${topic.id}`;
-    setState((current) => addRoot(current, topic, newBatch(topic.label)));
+    const next = addRoot(latest.current.state, topic, newBatch(topic.label));
+    // Read at once by whatever is asked about the topic next, before the map is drawn again.
+    latest.current.state = next;
+    setState(next); setLearning(false);
     setSelectedId(id); setFocusId(id);
     reveal([id]);
   }
@@ -387,6 +436,135 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
       startFrom(topic);
     });
   }
+
+  /** A topic picked in the app's full search or in History: put on this map, and with `ai` split into sub-topics. */
+  async function startRequested(topic: PublicTopic, ai: boolean) {
+    setRepoUrl(null);
+    if (!ai) { startFrom(topic); return; }
+    let found = topic;
+    if (!hasWikipediaArticle(topic)) await run(null, `Finding “${topic.label}” on Wikipedia…`, async (signal) => {
+      // Only an article with that very name; anything else keeps the person's own words for AI.
+      const article = await resolveWikipediaTitles([topic.label], signal).then((articles) => articles.get(topic.label), () => undefined);
+      signal.throwIfAborted();
+      if (article) found = article;
+    });
+    startFrom(found);
+    expand(`topic:${found.id}`, "ai");
+  }
+
+  /* ---------- What other people shared ---------- */
+
+  /** What others shared about the picked topic; `topic` is null when nobody shared it. */
+  const [shared, setShared] = useState<{ id: string; topic: PublicGraphTopic | null } | null>(null);
+  const sharedCache = useRef(new Map<string, PublicGraphTopic | null>());
+  const canShare = Boolean(sharing);
+  const wantedShared = canShare && selectedId ? selectedId : null;
+  useEffect(() => {
+    const lookup = wantedShared ? sharedLookup(latest.current.state.items[wantedShared]) : null;
+    if (!wantedShared || !lookup) { setShared(null); return; }
+    const known = sharedCache.current.get(wantedShared);
+    setShared(known === undefined ? null : { id: wantedShared, topic: known });
+    if (known !== undefined) return;
+    const abort = new AbortController();
+    const timer = window.setTimeout(() => {
+      findPublicGraphTopic(lookup, abort.signal).then((topic) => {
+        sharedCache.current.set(wantedShared, topic);
+        if (!abort.signal.aborted) setShared({ id: wantedShared, topic });
+      }, () => undefined); // The button stays off; the rest of the menu works without it.
+    }, 200);
+    return () => { window.clearTimeout(timer); abort.abort(); };
+  }, [wantedShared]);
+
+  function addShared(id: string, topic: PublicGraphTopic) {
+    const item = latest.current.state.items[id];
+    if (!item) return;
+    const batch = latest.current.state.batches[item.batchId] ?? newBatch(item.label);
+    const children = sharedChildren(latest.current.state, id, topic, batch, new Date().toISOString());
+    if (!children.length) { setMessage({ text: `Every shared branch of ${item.label} is already on this map.`, error: false }); return; }
+    const next = addExplored(latest.current.state, batch, children);
+    latest.current.state = next;
+    setState(next);
+    reveal([id, ...children.map((child) => child.id)]);
+    void sharing?.trail.record({ node: topic.node, action: "expand", source: topic.expanded[0] ?? null }).catch(() => undefined);
+  }
+
+  /** The one way a topic goes from this private map to everyone: asked for, and confirmed. */
+  async function shareBranches(id: string) {
+    const item = latest.current.state.items[id];
+    if (item?.source.kind !== "topic" || !hasWikipediaArticle(item.source.topic)) return;
+    const wikidataId = item.source.topic.id;
+    const ai = Boolean(sharing?.signedIn && account?.canAsk);
+    if (!await askConfirm({ title: `Share branches of ${item.label}?`, confirmLabel: "Share",
+      message: `Nobody has shared any yet. This adds ${item.label} and ${ai ? "sub-topics from AI (uses AI credit)" : "its linked topics from Wikipedia"} for everyone using Explore, without your name. The rest of your map stays private.` })) return;
+    await run(id, `Sharing branches of ${item.label}…`, async (signal, progress) => {
+      try {
+        const opened = await openPublicGraphTopic(wikidataId, signal);
+        const topic = opened.children.length ? opened : await expandPublicGraphTopic(opened.node.id, ai ? "ai" : "wikipedia", { signal, onProgress: progress });
+        sharedCache.current.set(id, topic);
+        setShared((current) => current?.id === id ? { id, topic } : current);
+        if (topic.children.length) addShared(id, topic);
+        else setMessage({ text: `Wikipedia has no linked topics to share for ${item.label}.`, error: false });
+      } finally { if (ai) account?.onBillingRefresh?.(); }
+    });
+  }
+
+  async function hideShared(id: string, node: PublicGraphNode) {
+    if (!await askConfirm({ title: `Hide ${node.label} for everyone?`, message: "It leaves everyone's shared branches and search. Your own map keeps it.", confirmLabel: "Hide", danger: true })) return;
+    await run(id, `Hiding ${node.label}…`, async () => {
+      await hidePublicGraphTopic(node.id);
+      sharedCache.current.set(id, null);
+      setShared((current) => current?.id === id ? { id, topic: null } : current);
+      setMessage({ text: `${node.label} is hidden for everyone.`, error: false });
+    });
+  }
+
+  /** Shared roadmaps, shown over the map while open. */
+  const [learning, setLearning] = useState(false);
+  const [activeRoadmap, setActiveRoadmapState] = useState<string | null>(readActivePublicRoadmap);
+  const [roadmapsChanged, setRoadmapsChanged] = useState(0);
+  const setActiveRoadmap = (id: string | null) => { setActiveRoadmapState(id); rememberActivePublicRoadmap(id); };
+  function openLearning() { setToolsOpen(false); setSelectedId(null); setPicking(null); setLearning(true); }
+  /** Topics picked in order for a roadmap everyone can take. */
+  const [picking, setPicking] = useState<string[] | null>(null);
+  function startPicking() {
+    setLearning(false); setSelectedId(null); setLandscape(null);
+    if (Object.values(latest.current.state.items).filter((item) => item.source.kind === "topic" && hasWikipediaArticle(item.source.topic)).length < 2) {
+      setMessage({ text: "A roadmap needs at least two topics. Explore a few first, then pick them in order.", error: false });
+      return;
+    }
+    setMessage(null); setPicking([]);
+  }
+  function togglePick(id: string) {
+    const item = latest.current.state.items[id];
+    if (item?.source.kind !== "topic" || !hasWikipediaArticle(item.source.topic)) {
+      setMessage({ text: `${item?.label ?? "That topic"} has no Wikipedia article, so it can't be a step in a shared roadmap.`, error: true });
+      return;
+    }
+    setMessage(null);
+    setPicking((current) => current ? current.includes(id) ? current.filter((other) => other !== id) : [...current, id].slice(0, 40) : current);
+  }
+  function shareRoadmap(title: string) {
+    const steps = (picking ?? []).flatMap((id) => { const item = latest.current.state.items[id]; return item?.source.kind === "topic" ? [{ label: item.label, wikidataId: item.source.topic.id }] : []; });
+    if (steps.length < 2) return;
+    void run(null, "Sharing the roadmap…", async (signal) => {
+      const ids: string[] = [];
+      for (const step of steps) ids.push((await openPublicGraphTopic(step.wikidataId, signal)).node.id);
+      const made = await createPublicRoadmap(title || `${steps[0].label} to ${steps.at(-1)!.label}`.slice(0, 120), ids);
+      setPicking(null); setActiveRoadmap(made.roadmap.id); setRoadmapsChanged((count) => count + 1); setLearning(true);
+    });
+  }
+  // A picked topic that leaves the map leaves the roadmap too.
+  useEffect(() => { setPicking((current) => current?.some((id) => !state.items[id]) ? current.filter((id) => state.items[id]) : current); }, [state.items]);
+
+  /** Topics people shared lately, offered on the empty page. */
+  const [recentShared, setRecentShared] = useState<PublicGraphNode[]>([]);
+  const wantsRecent = canShare && !Object.keys(state.items).length;
+  useEffect(() => {
+    if (!wantsRecent) return;
+    const abort = new AbortController();
+    recentPublicGraphTopics(abort.signal).then((nodes) => { if (!abort.signal.aborted) setRecentShared(nodes.slice(0, 6)); }, () => undefined);
+    return () => abort.abort();
+  }, [wantsRecent]);
 
   const started = useRef(false);
   useEffect(() => {
@@ -690,14 +868,14 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
     pendingTopic.current = null;
     sidebar?.onPicked?.();
     if (!latest.current.state.items[id]) return;
-    setRepoUrl(null); setSelectedId(id);
+    setRepoUrl(null); setLearning(false); setSelectedId(id);
     if (arrangement === "brain") setFocusId(id);
     setShownTopic({ id, request: ++counter.current });
     reveal([id]);
   }
   /** A saved walk picked in the sidebar: put on this map, then the topic picked inside it is shown. */
   function showWalk(walk: SavedWalkMeta, topicId?: string) {
-    setRepoUrl(null);
+    setRepoUrl(null); setLearning(false);
     pendingTopic.current = topicId ?? null;
     sidebar?.onPicked?.();
     openSavedWalk(walk);
@@ -713,6 +891,8 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
     if (!showRequest) return;
     if (showRequest.walk) showWalk(showRequest.walk, showRequest.topicId);
     else if (showRequest.topicId) showTopic(showRequest.topicId);
+    else if (showRequest.start) void startRequested(showRequest.start, showRequest.ai === true);
+    else if (showRequest.title) { setRepoUrl(null); startFromTitle(showRequest.title); }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [showRequest?.request]);
   const sidebarActions = useRef({ showTopic, showWalk, onAuthExpired: account?.onAuthExpired });
@@ -897,6 +1077,8 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
     if (event.key !== "Escape" || event.defaultPrevented) return;
     event.stopPropagation();
     if (selectedId) setSelectedId(null);
+    else if (picking) setPicking(null);
+    else if (learning) setLearning(false);
     else if (toolsOpen) setToolsOpen(false);
     // As one of the map's tabs, Explore is left by picking another tab, not by Escape.
     else if (!leading) onClose();
@@ -933,6 +1115,10 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
           aiAsked={state.expansions[expansionKey("ai", selected.id)]?.nextOffset ?? 0}
           canAsk={Boolean(account?.canAsk)} busy={busy?.id === selected.id} groupCount={topicGroups.length} nearNote={nearShown[selected.id]}
           onExpand={(source, focus) => expand(selected.id, source, focus)}
+          shared={!sharedLookup(selected) || !canShare ? undefined : shared?.id !== selected.id ? "looking"
+            : { count: shared.topic ? countSharedBranches(state, shared.topic) : 0, any: Boolean(shared.topic?.children.length) }}
+          onShared={() => { const topic = shared?.id === selected.id ? shared.topic : null; if (topic?.children.length) addShared(selected.id, topic); else void shareBranches(selected.id); }}
+          onHide={sharing?.canHide && shared?.id === selected.id && shared.topic ? () => void hideShared(selected.id, shared.topic!.node) : undefined}
           onWalk={(settings, options) => walk(selected.id, settings, options)} walked={childrenOf(selected.id).length > 0}
           article={selected.source.kind === "topic" && hasWikipediaArticle(selected.source.topic)}
           onRead={selected.source.kind === "topic" && hasWikipediaArticle(selected.source.topic) ? () => openArticle((wikipediaTitle(selected.source.kind === "topic" ? selected.source.topic.wikipediaUrl : undefined) ?? selected.label).replace(/_/g, " ")) : undefined}
@@ -942,7 +1128,8 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
           onRemove={() => remove(selected.id)}
           onClose={() => setSelectedId(null)} />;
 
-  const hasTools = !empty || Boolean(account?.userId);
+  const roadmaps = sharing?.roadmaps;
+  const hasTools = !learning && (!empty || Boolean(account?.userId) || Boolean(roadmaps));
 
   if (repoUrl !== null) return <>{sidebarList}<Suspense fallback={<section className="topic-explorer" aria-busy="true" />}>
     <RepoExplorer initialUrl={repoUrl} account={account} onBack={() => setRepoUrl(null)} onClose={onClose} tabbed={Boolean(leading)}
@@ -954,10 +1141,12 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
       {leading ?? <button type="button" className="topic-explorer-back" onClick={onClose} aria-label="Back to my map" title="Back to my map">
         <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6" /></svg><span>My map</span>
       </button>}
-      {empty ? (leading ? null : <strong className="topic-explorer-title">Explore</strong>) : <TopicSearch compact account={account} onPick={startFrom} onPickTitle={startFromTitle} onPickRepo={setRepoUrl} mapTitles={mapTitles} />}
-      {/* The bar's tools. On a computer they sit in the bar, with Clear this map under More. On a phone the bar keeps
-          the tabs, search and More, and every tool is a named row in More's list (Jon 12-28). */}
-      {hasTools ? <div ref={toolsRef} className={`topic-explorer-tools${toolsOpen ? " is-open" : ""}${empty ? "" : " has-menu"}`}>
+      {learning ? <button type="button" className="topic-explorer-back" onClick={() => setLearning(false)} title="Back to your topics">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6" /></svg><span>Your topics</span>
+      </button> : empty ? (leading ? null : <strong className="topic-explorer-title">Explore</strong>) : <TopicSearch compact account={account} onPick={startFrom} onPickTitle={startFromTitle} onPickRepo={setRepoUrl} mapTitles={mapTitles} />}
+      {/* The bar's tools. Layout sits in the bar, with Saved walks and Clear this map under More. When Explore is
+          narrow, on a phone or beside a document, the bar keeps the tabs, search and More, and Layout joins More's list. */}
+      {hasTools ? <div ref={toolsRef} className={`topic-explorer-tools${toolsOpen ? " is-open" : ""}`}>
         <button type="button" className="topic-explorer-more" aria-expanded={toolsOpen} aria-haspopup="true" title="More for this map" onClick={() => setToolsOpen(!toolsOpen)}>More</button>
         <div className="topic-explorer-tools-panel">
           <div className="topic-explorer-tools-inline">
@@ -969,13 +1158,16 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
                 <optgroup label="Landscape: grouped by links">{LANDSCAPES.map((item) => <option key={item.id} value={item.id} title={item.hint}>{item.label}</option>)}</optgroup>
               </select>
             </label> : null}
-            {account?.userId ? <WalksMenu account={account} changed={walksChanged} onOpen={(walk) => { setToolsOpen(false); openSavedWalk(walk); }} onDeleted={forgetSavedWalk} /> : null}
           </div>
-          {!empty ? <div className="topic-explorer-tools-menu">
-            <button type="button" className="topic-explorer-clear" title="Empties this map. Saved notes and saved walks stay, and Undo puts it back." onClick={clearMap}>
+          <div className="topic-explorer-tools-menu">
+            {account?.userId ? <WalksMenu account={account} changed={walksChanged} onOpen={(walk) => { setToolsOpen(false); openSavedWalk(walk); }} onDeleted={forgetSavedWalk} /> : null}
+            {roadmaps ? <button type="button" className="topic-explorer-clear" title="Roadmaps people shared, as courses you can follow" onClick={openLearning}>
+              <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="6" cy="18" r="2" /><circle cx="18" cy="6" r="2" /><path d="M8 18h6a3.5 3.5 0 0 0 0-7h-4a3.5 3.5 0 0 1 0-7h6" /></svg><span>Shared roadmaps</span>
+            </button> : null}
+            {!empty ? <button type="button" className="topic-explorer-clear" title="Empties this map. Saved notes and saved walks stay, and Undo puts it back." onClick={clearMap}>
               <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12" /></svg><span>Clear this map</span>
-            </button>
-          </div> : null}
+            </button> : null}
+          </div>
         </div>
       </div> : null}
     </header>
@@ -991,13 +1183,25 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
     {articleTitle ? <WikipediaPane title={articleTitle} account={account} notes={passageNotes} onNotesChange={setPassageNotes}
       onNavigate={openArticle} onClose={() => setArticleTitle(null)}
       onCreateDocument={createDocument} onExplore={exploreText} onAddTopics={addAnswerTopics} /> : null}
-    <div className="topic-explorer-stage">
+    <div className={`topic-explorer-stage${learning ? " is-covered" : ""}`}>
+    {learning && roadmaps ? <div className="public-graph topic-explorer-learn"><Suspense fallback={null}>
+      <PublicLearn activeId={activeRoadmap} onActive={setActiveRoadmap} refreshKey={roadmapsChanged} onPick={startPicking}
+        canUseAI={Boolean(account?.canAsk)} signedIn={Boolean(sharing?.signedIn)} canHide={Boolean(sharing?.canHide)} startTopic={null}
+        onAddToVault={roadmaps.onAddRoadmap} onAddTopic={roadmaps.onAddTopic} onOpenNote={onOpenDocument} onRead={openArticle}
+        onExplore={(node) => startFrom(topicFromSharedNode(node))} />
+    </Suspense></div> : null}
+    {picking && !learning ? <MapPathPickBanner topics minimum={2} busy={Boolean(busy)} count={picking.length} onCancel={() => setPicking(null)} onDone={shareRoadmap} /> : null}
     <div ref={canvasRef} className={`topic-explorer-canvas${landscape && !empty ? " is-landscape" : ""}`}
       {...(landscape && !empty ? {} : { onPointerDown, onPointerMove, onPointerUp, onPointerCancel: onPointerUp })}>
       {empty ? <div className="topic-explorer-start">
         <h2>Explore any topic</h2>
-        <p>A scratch map that stays out of your workspace. Click a topic to grow it from Wikipedia or AI, and save only what you want.</p>
+        <p>A private scratch map that stays out of your workspace. Click a topic to grow it from Wikipedia or AI, and save only what you want.</p>
         <TopicSearch autoFocus account={account} onPick={startFrom} onPickTitle={startFromTitle} onPickRepo={setRepoUrl} mapTitles={mapTitles} showSuggestions />
+        {recentShared.length || roadmaps ? <div className="topic-explorer-suggestions" role="group" aria-label="Shared by others">
+          <h3>Shared by others</h3>
+          <div>{recentShared.map((node) => <button type="button" key={node.id} title={node.description || undefined} onClick={() => startFrom(topicFromSharedNode(node))}>{node.label}</button>)}
+            {roadmaps ? <button type="button" onClick={openLearning}>Shared roadmaps ›</button> : null}</div>
+        </div> : null}
         <form className="topic-explorer-repo" onSubmit={(event) => { event.preventDefault(); if (repoDraft.trim()) setRepoUrl(repoDraft.trim()); }}>
           <h3>Or explore a codebase</h3>
           <div>
@@ -1024,7 +1228,7 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
             const saved = Boolean(savedTopics[topicId]);
             const nearNote = saved ? undefined : nearShown[id];
             const root = item.parent === null;
-            return <button key={id} type="button" className={`topic-explorer-node${selectedId === id ? " is-selected" : ""}${saved ? " is-saved" : ""}${nearNote ? " is-near" : ""}${root ? " is-root" : ""}${busy?.id === id ? " is-loading" : ""}${item.via.startsWith("AI") ? " is-ai" : ""}`}
+            return <button key={id} type="button" className={`topic-explorer-node${(picking ? picking.includes(id) : selectedId === id) ? " is-selected" : ""}${saved ? " is-saved" : ""}${nearNote ? " is-near" : ""}${root ? " is-root" : ""}${busy?.id === id ? " is-loading" : ""}${item.via.startsWith("AI") ? " is-ai" : ""}`}
               style={{ transform: `translate(${box.x}px, ${box.y}px)`, width: box.width, height: box.height }}
               aria-pressed={selectedId === id} aria-label={`${item.label}${saved ? ", in your map" : nearNote ? `, near your note ${nearNote.title || "Untitled"}` : ""}. Options`}
               title={nearNote ? `Near your note “${nearNote.title || "Untitled"}”${item.detail ? `. ${item.detail}` : ""}` : item.detail || item.label}
@@ -1032,12 +1236,13 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
               onClick={(event) => {
                 event.stopPropagation();
                 if (suppressClick.current) return;
+                if (picking) { togglePick(id); return; }
                 if (arrangement === "brain") { setFocusId(id); setSelectedId(id); return; }
                 setSelectedId(selectedId === id ? null : id);
               }}>
               <strong>{item.label}</strong>
               <span>{saved ? "✓ In your map" : nearNote ? "≈ Near your notes" : root ? item.detail || "Wikipedia" : item.via}</span>
-              {childrenOf(id).length && (selectedId !== id || arrangement === "brain") ? <em aria-hidden="true">{childrenOf(id).length}</em> : null}
+              {picking ? (picking.includes(id) ? <em className="is-step" aria-label={`Step ${picking.indexOf(id) + 1}`}>{picking.indexOf(id) + 1}</em> : null) : childrenOf(id).length && (selectedId !== id || arrangement === "brain") ? <em aria-hidden="true">{childrenOf(id).length}</em> : null}
             </button>;
           })}
         </div>
@@ -1060,7 +1265,7 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
 }
 
 /** One line beside a clicked node: its name and a row of icons, each with its own tooltip. */
-function NodeMenu({ box, canvas, label, detail, url, article, savedAs, branchCount, wikipedia, aiAsked, canAsk, busy, walked, groupCount, nearNote, openLabel, onExpand, onWalk, onRead, onSave, onOpen, onRemove, onClose }: {
+function NodeMenu({ box, canvas, label, detail, url, article, savedAs, branchCount, wikipedia, aiAsked, canAsk, busy, walked, groupCount, nearNote, openLabel, shared, onShared, onHide, onExpand, onWalk, onRead, onSave, onOpen, onRemove, onClose }: {
   box: { x: number; y: number; width: number; height: number };
   canvas: { width: number; height: number };
   label: string; detail: string; url?: string; savedAs?: string; branchCount: number;
@@ -1073,6 +1278,12 @@ function NodeMenu({ box, canvas, label, detail, url, article, savedAs, branchCou
   groupCount: number;
   /** The person's note this topic sits near, when a walk found one. */
   nearNote?: NearNote;
+  /** What others shared about this topic: how many branches this map lacks, and whether there are any at all. */
+  shared?: "looking" | { count: number; any: boolean };
+  /** Adds those branches, or offers to share some when nobody has. */
+  onShared(): void;
+  /** An admin's way to take a shared topic away from everyone. */
+  onHide?: () => void;
   onExpand(source: ExplorerSource, focus?: string): void; onWalk(settings: WalkSettings, options: WalkOptions): void; onRead?: () => void; onSave(withBranches: boolean): void; onOpen(id: string): void; onRemove(): void; onClose(): void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -1134,6 +1345,12 @@ function NodeMenu({ box, canvas, label, detail, url, article, savedAs, branchCou
       {icon(!article ? "A walk follows Wikipedia links, and this topic has no article" : walked ? "Walk further from here: follow Wikipedia links for a few steps" : "Walk from here: follow Wikipedia links for a few steps",
         WALK_ICON, () => { setWalking(!walking); setPrompting(false); }, { off: busy || !article, expanded: walking,
           name: walked ? "Walk further from here" : "Walk from here", hint: "Follows Wikipedia links for a few steps" })}
+      {shared ? icon(shared === "looking" ? "Looking for branches others shared…" : shared.count ? `Add ${shared.count} ${shared.count === 1 ? "branch" : "branches"} others shared`
+        : shared.any ? "Every branch others shared is on this map" : article ? "No shared branches yet. Share some with everyone…" : "No shared branches yet",
+        <path d="M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM3.5 19a5.5 5.5 0 0 1 11 0M16 5.3a3 3 0 0 1 0 5.4M17.5 14a5.5 5.5 0 0 1 3 5" />, onShared,
+        { off: busy || shared === "looking" || (!shared.count && (shared.any || !article)), className: shared !== "looking" && shared.count ? "has-shared" : undefined,
+          name: shared !== "looking" && !shared.count && !shared.any ? "Share branches" : "Branches others shared",
+          hint: shared === "looking" ? "Looking…" : shared.count ? `${shared.count} to add` : shared.any ? "All on this map" : article ? "None yet. Share some with everyone" : "None yet" }) : null}
       <span className="topic-explorer-menu-gap" aria-hidden="true" />
       {savedAs ? icon(openLabel, <path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" />, () => onOpen(savedAs))
         : icon("Save to my map", <path d="M6 4h12v16l-6-4-6 4V4ZM12 8v5M9.5 10.5h5" />, () => onSave(false), { hint: "Adds a note to your vault" })}
@@ -1141,6 +1358,7 @@ function NodeMenu({ box, canvas, label, detail, url, article, savedAs, branchCou
       {onRead ? icon("Read on Wikipedia", <path d="M4 5.5C6.5 4.5 9.5 4.5 12 6c2.5-1.5 5.5-1.5 8-.5V19c-2.5-1-5.5-1-8 .5-2.5-1.5-5.5-1.5-8-.5V5.5ZM12 6v13.5" />, onRead)
         : url ? <a role="menuitem" className="topic-explorer-menu-icon" href={url} target="_blank" rel="noreferrer noopener" data-tip="Read on Wikipedia" aria-label="Read on Wikipedia">
           <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 5.5C6.5 4.5 9.5 4.5 12 6c2.5-1.5 5.5-1.5 8-.5V19c-2.5-1-5.5-1-8 .5-2.5-1.5-5.5-1.5-8-.5V5.5ZM12 6v13.5" /></svg>{words("Read on Wikipedia")}</a> : null}
+      {onHide ? icon("Hide this topic for everyone (admin)", <path d="M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6ZM4 4l16 16" />, onHide, { className: "is-quiet" }) : null}
       {icon(branchCount ? `Remove with its ${branches}` : "Remove from this map", <path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12" />, onRemove, { className: "is-quiet" })}
       <button type="button" className="topic-explorer-menu-icon topic-explorer-menu-close" data-tip="Close (Esc)" aria-label="Close" onClick={onClose}>×</button>
     </div>

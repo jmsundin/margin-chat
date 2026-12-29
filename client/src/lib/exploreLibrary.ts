@@ -9,8 +9,6 @@ import { writeSyncedSetting } from "./interfaceSettings";
 
 export type ExploreLayout = "tiles" | "clusters" | "canvas" | "tree" | "space";
 export const EXPLORE_LAYOUTS: readonly ExploreLayout[] = ["tiles", "clusters", "canvas", "tree", "space"];
-/** The Public space has no 3D yet: its shared graph is drawn by the server. */
-export const PUBLIC_LAYOUTS: readonly ExploreLayout[] = ["tiles", "clusters", "canvas"];
 export const EXPLORE_LAYOUT_LABELS: Record<ExploreLayout, { name: string; description: string }> = {
   tiles: { name: "Tiles", description: "Sections as rooms, sized by what's inside" },
   clusters: { name: "Clusters", description: "A graph that splits into sections as you zoom" },
@@ -29,17 +27,6 @@ export function readExploreLayout(): ExploreLayout {
 
 export function writeExploreLayout(layout: ExploreLayout) {
   writeSyncedSetting(LAYOUT_SETTING, layout);
-}
-
-// The Public space keeps its own layout, starting on Canvas: its shared graph of public topics.
-const PUBLIC_LAYOUT_SETTING = "margin-chat:public-map-layout" as const;
-export function readPublicLayout(): ExploreLayout {
-  let value: string | null = null;
-  try { value = localStorage.getItem(PUBLIC_LAYOUT_SETTING); } catch { /* Private windows start on the shared graph. */ }
-  return value && (PUBLIC_LAYOUTS as readonly string[]).includes(value) ? value as ExploreLayout : "canvas";
-}
-export function writePublicLayout(layout: ExploreLayout) {
-  writeSyncedSetting(PUBLIC_LAYOUT_SETTING, layout);
 }
 
 export interface LibrarySection {

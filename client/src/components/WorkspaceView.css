@@ -25,9 +25,7 @@
 }
 /* Public lines up with Explore on a phone: the same row in the same place, and no extra sidebar button
    (the app header already has one). */
-.workspace-view.is-docked.is-narrow .public-graph-header { padding: 8px 15px; }
-.workspace-view.is-docked.is-narrow .public-graph-header > .knowledge-map-switcher { display: none; }
+.workspace-view.is-docked.is-narrow .topic-explorer-bar > .knowledge-map-switcher { display: none; }
 @media (max-width: 900px) {
-  .workspace-view.is-docked .public-graph-header { padding: 8px 15px; }
-  .workspace-view.is-docked .public-graph-header > .knowledge-map-switcher { display: none; }
+  .workspace-view.is-docked .topic-explorer-bar > .knowledge-map-switcher { display: none; }
 }

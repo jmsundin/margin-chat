@@ -73,7 +73,7 @@
 .repo-explorer-gutter { flex: 0 0 auto; padding: 0 12px 0 10px; text-align: right; color: var(--muted); opacity: .6; white-space: pre; user-select: none; border-right: 1px solid var(--line); }
 .repo-explorer .repo-explorer-code .repo-explorer-pre code { display: block; padding: 0 16px 0 12px; white-space: pre; overflow-wrap: normal; word-break: normal; background: transparent; tab-size: 2; }
 
-@media (max-width: 760px) {
+@container topic-explorer (max-width: 760px) {
   .repo-explorer-search { display: none; }
   .repo-explorer .topic-explorer-bar > button span { display: none; }
   .topic-explorer-pane.repo-explorer-pane { width: auto; }

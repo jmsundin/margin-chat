@@ -31,3 +31,7 @@
 .graph-map-navigation .workspace-mode-control .workspace-mode-option:hover { background: var(--button-surface); color: var(--ink); }
 .graph-map-navigation .workspace-mode-control .workspace-mode-option[aria-checked="true"] { background: var(--button-active-surface); color: var(--accent); }
 @media (pointer: coarse) { .graph-map-navigation .workspace-mode-control .workspace-mode-option { width: 34px; height: 32px; } }
+/* Explore's bar resets its buttons' color too. */
+.topic-explorer-bar .workspace-mode-control .workspace-mode-option { color: var(--muted); }
+.topic-explorer-bar .workspace-mode-control .workspace-mode-option:hover { color: var(--ink); }
+.topic-explorer-bar .workspace-mode-control .workspace-mode-option[aria-checked="true"] { color: var(--accent); }

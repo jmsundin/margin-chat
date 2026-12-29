@@ -82,7 +82,7 @@
 @media (max-width: 560px) {
   .explore-layout-menu > summary .explore-layout-name { display: none; }
   /* The map's own header row has room: keep the layout's name, so the button says what it shows and what it changes. */
-  :is(.graph-map-navigation, .explore-leading-docked, .public-graph-header) .explore-layout-menu > summary .explore-layout-name { display: inline; }
+  :is(.graph-map-navigation, .explore-leading-docked) .explore-layout-menu > summary .explore-layout-name { display: inline; }
   /* A phone's map pane is narrow and short: names only, so the menu fits beside Learn | Explore and above the page. */
   .explore-layout-menu > div { width: max-content; max-width: calc(100vw - 32px); }
   .explore-layout-menu > div button { align-items: center; padding: 10px 12px 10px 8px; }
@@ -339,7 +339,7 @@
 @media (max-width: 900px) { .workspace-view.is-docked .explore-around-bar.is-docked-only { display: flex; } }
 .explore-library-crumbs .map-search-button, .explore-layout-float .map-search-button { border: 1px solid var(--line); background: var(--panel-bg); color: var(--muted); }
 /* Layout sits at the right of the Map's bar (and Public's header), so its menu opens leftward, and keeps its own look there. */
-:is(.graph-map-navigation, .public-graph-header) .explore-layout-menu > div { left: auto; right: 0; }
+:is(.graph-map-navigation) .explore-layout-menu > div { left: auto; right: 0; }
 .graph-map-navigation .explore-layout-menu > div button { min-height: 0; padding: 8px; border: 0; border-radius: 8px; background: none; font-size: 14px; }
 .graph-map-navigation .explore-layout-menu > div button:hover { background: var(--button-surface); }
 .graph-map-navigation .explore-layout-menu > div button[aria-checked="true"] { background: var(--button-active-surface); }

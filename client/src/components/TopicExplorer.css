@@ -1,5 +1,6 @@
 /* Explore mode: a scratch map of any topic, separate from the person's own map. */
-.topic-explorer { position: relative; display: flex; flex-direction: column; flex: 1 1 0%; min-height: 0; min-width: 0; overflow: hidden; background: var(--graph-canvas-bg, var(--bg)); color: var(--ink); }
+/* Its own width, not the window's, decides how the bar and panes fit: beside a document it is narrow on any screen. */
+.topic-explorer { container: topic-explorer / inline-size; position: relative; display: flex; flex-direction: column; flex: 1 1 0%; min-height: 0; min-width: 0; overflow: hidden; background: var(--graph-canvas-bg, var(--bg)); color: var(--ink); }
 .topic-explorer button { font: inherit; color: inherit; cursor: pointer; }
 .topic-explorer svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .topic-explorer button:focus-visible, .topic-explorer a:focus-visible, .topic-explorer input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -11,15 +12,14 @@
 .topic-explorer-back svg { width: 16px; height: 16px; }
 .topic-explorer-title { flex: 1; font-size: .85rem; font-weight: 600; }
 .topic-explorer-reset { color: var(--muted) !important; }
-/* The bar's tools. On a computer they sit in the bar itself, and More holds only Clear this map. */
+/* The bar's tools: Layout sits in the bar, and More holds Saved walks and Clear this map. */
 .topic-explorer-tools, .topic-explorer-tools-panel, .topic-explorer-tools-inline { display: contents; }
-.topic-explorer-more { order: 9; flex: 0 0 auto; display: inline-flex; align-items: center; min-height: 34px; padding: 5px 12px; border: 1px solid var(--line); border-radius: 7px; background: var(--panel-bg); font-size: .78rem; white-space: nowrap; }
+.topic-explorer .topic-explorer-more { order: 9; flex: 0 0 auto; display: inline-flex; align-items: center; min-height: 34px; padding: 5px 12px; border: 1px solid var(--line); border-radius: 7px; background: var(--panel-bg); font-size: .78rem; white-space: nowrap; }
 .topic-explorer-more:hover, .topic-explorer-more[aria-expanded="true"] { background: var(--accent-soft); }
-.topic-explorer-tools:not(.has-menu) > .topic-explorer-more { display: none; }
 .topic-explorer-tools-word { display: none; }
 .topic-explorer-tools-menu { display: none; position: absolute; right: 10px; top: calc(100% - 2px); z-index: 30; min-width: 190px; padding: 6px; border: 1px solid var(--line); border-radius: 10px; background: linear-gradient(var(--panel-strong, var(--panel-bg)), var(--panel-strong, var(--panel-bg))), var(--bg); box-shadow: 0 8px 24px #0003; }
 .topic-explorer-tools.is-open .topic-explorer-tools-menu { display: block; }
-.topic-explorer-clear { display: flex; align-items: center; gap: 9px; width: 100%; min-height: 36px; padding: 6px 10px; border: 0; border-radius: 7px; background: transparent; font-size: .82rem; text-align: left; white-space: nowrap; }
+.topic-explorer .topic-explorer-clear { display: flex; align-items: center; gap: 9px; width: 100%; min-height: 36px; padding: 6px 10px; border: 0; border-radius: 7px; background: transparent; font-size: .82rem; text-align: left; white-space: nowrap; }
 .topic-explorer-clear:hover { background: var(--accent-soft); }
 .topic-explorer-clear svg { flex: none; width: 16px; height: 16px; color: var(--muted); }
 /* The bar's search as one button, and its Cancel: both only on a phone. */
@@ -94,7 +94,7 @@
 .topic-explorer-start h2 { margin: 0; font-size: 1.35rem; font-weight: 650; }
 .topic-explorer-start > p { margin: 8px 0 18px; max-width: 460px; text-align: center; color: var(--muted); font-size: .85rem; line-height: 1.5; }
 .topic-explorer-search { position: relative; width: min(560px, 100%); }
-.topic-explorer-search.is-compact { flex: 1; min-width: 0; width: auto; max-width: 420px; }
+.topic-explorer-search.is-compact { flex: 1; min-width: min(200px, 30%); width: auto; max-width: 420px; }
 .topic-explorer-search label { display: flex; align-items: center; gap: 8px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--panel-bg); }
 .topic-explorer-search label:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .topic-explorer-search label svg { flex: 0 0 16px; width: 16px; height: 16px; color: var(--muted); }
@@ -120,7 +120,7 @@
 .topic-explorer-suggestions button { min-height: 32px; padding: 5px 11px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel-bg); font-size: 12.5px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .topic-explorer-suggestions button:hover { border-color: var(--accent); background: var(--accent-soft); }
 
-@media (max-width: 560px) {
+@container topic-explorer (max-width: 560px) {
   .topic-explorer-back span { display: none; }
   /* A phone's bar: the tabs, search and More, each a full-height target with room between them. The bar is not
      positioned here, so the search that opens from it covers the whole of Explore, not just the bar. */
@@ -157,7 +157,7 @@
 .topic-explorer-world[data-arrangement="canvas"] .topic-explorer-node { cursor: grab; touch-action: none; }
 .topic-explorer-world.is-dragging .topic-explorer-node { transition: none; cursor: grabbing; }
 .topic-explorer-world:not([data-arrangement="tree"]) .topic-explorer-edges path { stroke-width: 1.25px; opacity: .8; }
-@media (max-width: 560px) { .topic-explorer-arrangement svg { display: none; } .topic-explorer-reset { padding: 5px 8px !important; } }
+@container topic-explorer (max-width: 560px) { .topic-explorer-arrangement svg { display: none; } .topic-explorer-reset { padding: 5px 8px !important; } }
 
 /* The reading pane left of the explore map: a Wikipedia article. Notes open in the app's split beside the map. */
 .topic-explorer-body { position: relative; flex: 1 1 0%; min-height: 0; display: flex; }
@@ -222,26 +222,37 @@
 .topic-explorer-documents-list > div button:hover, .topic-explorer-documents-list > div button[aria-pressed="true"] { background: var(--accent-soft); }
 .topic-explorer-documents-list p { margin: 8px; color: var(--muted); font-size: .78rem; }
 
-@media (max-width: 760px) {
+@container topic-explorer (max-width: 760px) {
   .topic-explorer-body.has-panes, .topic-explorer-stage { flex-direction: column; }
   .topic-explorer-pane { width: auto; height: auto; flex: 0 0 52%; border-right: 0; border-left: 0; border-bottom: 1px solid var(--line); resize: none; }
   .topic-explorer-documents-list > div button { min-height: 40px; font-size: .88rem; }
   .topic-explorer-documents-list input { font-size: 16px; }
-  /* More's list: Layout, Saved walks, Open a note beside and Clear this map, each a row with its name. Saved walks
-     and the notes open in place, inside the list, so nothing runs off the side of the screen. */
+}
+/* Saved walks is a row in More's list, and opens in place there. */
+.topic-explorer-tools-menu .topic-explorer-documents { position: static; }
+.topic-explorer-tools-menu .topic-explorer-documents > button { display: flex; gap: 9px; box-sizing: border-box; width: 100%; min-height: 36px; padding: 6px 10px; border: 0; border-radius: 7px; background: transparent; font-size: .82rem; }
+.topic-explorer-tools-menu .topic-explorer-documents > button svg { flex: none; width: 16px; height: 16px; color: var(--muted); }
+.topic-explorer-tools-menu .topic-explorer-documents-list { position: static; box-sizing: border-box; width: 280px; max-width: 100%; margin: 0 0 6px; box-shadow: none; }
+@container topic-explorer (max-width: 780px) {
+  /* More's list: Layout, Saved walks and Clear this map, each a row with its name. */
   .topic-explorer-tools { position: relative; display: block; flex: 0 0 auto; }
-  .topic-explorer-more, .topic-explorer-tools:not(.has-menu) > .topic-explorer-more { display: inline-flex; order: 0; min-height: 40px; padding: 5px 14px; border-radius: 9px; font-size: .85rem; }
+  .topic-explorer .topic-explorer-more { order: 0; min-height: 40px; padding: 5px 14px; border-radius: 9px; font-size: .85rem; }
   .topic-explorer-tools-panel { display: none; }
   .topic-explorer-tools.is-open > .topic-explorer-tools-panel { position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; display: flex; flex-direction: column; gap: 2px; box-sizing: border-box; width: min(320px, calc(100vw - 30px)); max-height: min(70vh, 540px); overflow-y: auto; overscroll-behavior: contain; padding: 6px;
     border: 1px solid var(--line); border-radius: 12px; background: linear-gradient(var(--panel-strong, var(--panel-bg)), var(--panel-strong, var(--panel-bg))), var(--bg); box-shadow: 0 8px 24px #0003; }
   .topic-explorer-tools-inline { display: flex; flex-direction: column; gap: 2px; }
   .topic-explorer-tools-menu, .topic-explorer-tools.is-open .topic-explorer-tools-menu { position: static; display: block; min-width: 0; margin-top: 4px; padding: 4px 0 0; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; box-shadow: none; }
-  .topic-explorer-tools-panel .topic-explorer-arrangement, .topic-explorer-tools-panel .topic-explorer-documents > button, .topic-explorer-clear { display: flex; align-items: center; justify-content: flex-start; gap: 10px; box-sizing: border-box; width: 100%; min-height: 46px; padding: 0 10px; border: 0; border-radius: 8px; background: transparent; font-size: .92rem; }
+  .topic-explorer-tools-panel .topic-explorer-arrangement, .topic-explorer-tools-panel .topic-explorer-documents > button, .topic-explorer .topic-explorer-clear { display: flex; align-items: center; justify-content: flex-start; gap: 10px; box-sizing: border-box; width: 100%; min-height: 46px; padding: 0 10px; border: 0; border-radius: 8px; background: transparent; font-size: .92rem; }
   .topic-explorer-tools-panel .topic-explorer-arrangement svg, .topic-explorer-tools-panel .topic-explorer-documents > button svg, .topic-explorer-clear svg { display: block; flex: none; width: 18px; height: 18px; color: var(--muted); }
   .topic-explorer-tools-word { display: block; flex: 1; }
   .topic-explorer-tools-panel .topic-explorer-arrangement select { font-size: 16px; text-align: right; }
-  .topic-explorer-tools-panel .topic-explorer-documents { position: static; }
-  .topic-explorer-tools-panel .topic-explorer-documents-list { position: static; width: auto; margin: 0 0 6px; box-shadow: none; }
+  .topic-explorer-tools-panel .topic-explorer-documents-list { width: auto; }
+}
+/* As narrow as the map goes beside a document: the view switch and the tabs still fit on one row. */
+@container topic-explorer (max-width: 480px) {
+  .topic-explorer-bar:has(> .workspace-mode-control) .map-mode-switch button { padding-inline: 5px; }
+}
+@media (max-width: 760px) {
   .wikipedia-selection-toolbar .selection-toolbar-button:not(.is-ai) span { display: none; }
 }
 
@@ -327,3 +338,11 @@
 .topic-explorer-canvas.is-landscape { touch-action: auto; cursor: default; }
 .topic-explorer-canvas.is-landscape:active { cursor: default; }
 .topic-explorer-landscape { position: absolute; inset: 0; z-index: 1; isolation: isolate; }
+
+/* What other people shared: a dot when there are branches to add, and the shared roadmaps over the map. */
+.topic-explorer-menu-icon.has-shared { color: var(--accent); }
+.topic-explorer-stage.is-covered > .topic-explorer-canvas { visibility: hidden; }
+.topic-explorer-stage > .topic-explorer-learn { position: absolute; inset: 0; z-index: 8; background: var(--bg); }
+.topic-explorer .topic-explorer-stage > .map-path-pick-banner { top: 10px; }
+.topic-explorer-node > em.is-step { background: var(--accent); color: #fff; }
+.topic-explorer-start > .topic-explorer-suggestions { width: min(560px, 100%); }

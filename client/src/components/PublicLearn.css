@@ -1,7 +1,7 @@
-/* Learn in the Public space: the course fills the pane under Public's header, a lesson opens beside it. */
+/* Shared roadmaps in Explore: the course fills the pane under Explore's bar, a lesson opens beside it. */
 .public-learn { position: relative; display: flex; flex: 1 1 0%; min-height: 0; min-width: 0; container-type: inline-size; container-name: public-learn; }
 .public-learn-course { position: relative; flex: 1 1 0%; min-width: 0; --map-header-bottom: 0px; }
-.public-learn .map-course { z-index: 1; }
+.public-learn .map-course { z-index: 1; bottom: 0; }
 .public-learn-status { z-index: 8; }
 
 .public-learn-add { display: inline-flex; align-items: center; gap: 6px; min-height: 30px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 8px;

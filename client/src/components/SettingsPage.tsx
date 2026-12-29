@@ -82,7 +82,7 @@ interface SettingsPageProps {
   vaultIndex?: VaultPassageIndex;
   /** The free trial: no account, so only the settings that work in this browser. */
   guest?: boolean;
-  /** Opens a topic from History in the Public graph. */
+  /** Opens a topic from History in Explore. */
   onOpenPublicTopic?: (node: PublicGraphNode) => void;
 }
 
@@ -95,7 +95,7 @@ const SECTIONS: Array<{ id: SettingsSection; label: string; description: string;
   { id: "appearance", label: "Editor & look", description: "Theme, the page and how the AI joins in.", keywords: "theme dark light editor live preview quiet page simple minimal toolbar focus" },
   { id: "voice", label: "Voice typing", description: "Talk instead of typing in any text field.", keywords: "dictation mic microphone hold space talk speech" },
   { id: "storage", label: "Vault & storage", description: "Where your Markdown files live and how they sync.", keywords: "markdown vault folder cloud sync download upload files storage deleted backup" },
-  { id: "history", label: "History", description: "Public topics you explored, newest first. Only you can see it.", keywords: "history trail browsing public graph topics visited explored wikipedia wikidata clear" },
+  { id: "history", label: "History", description: "Shared topics you added to Explore or your vault, newest first. Only you can see it.", keywords: "history trail browsing public graph topics visited explored wikipedia wikidata clear" },
   { id: "updates", label: "Updates", description: "Your version, and the newest one.", keywords: "update upgrade latest new version check restart install release about" },
 ];
 

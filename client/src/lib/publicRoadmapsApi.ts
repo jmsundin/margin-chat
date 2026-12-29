@@ -4,7 +4,7 @@ import type { MapPath, MapPathStep } from "./mapPaths";
 import type { RoadmapStatus } from "../types";
 
 /**
- * Roadmaps made in Public (thread "Make Public map work like My notes"): courses through public
+ * Roadmaps shared from Explore: courses through public
  * topics that everyone sees. Each lesson is a public topic; its summary comes from Wikipedia and AI
  * writes the full lesson once, for everyone. Your progress through one stays on this device.
  */
@@ -95,14 +95,6 @@ export function readActivePublicRoadmap(): string | null {
 export function rememberActivePublicRoadmap(id: string | null) {
   try { if (id) window.localStorage?.setItem(ACTIVE_KEY, id); else window.localStorage?.removeItem(ACTIVE_KEY); } catch { /* not remembered */ }
 }
-const MODE_KEY = "margin-chat:public-map-mode";
-export function readPublicMapMode(): "learn" | "explore" {
-  try { return window.localStorage?.getItem(MODE_KEY) === "learn" ? "learn" : "explore"; } catch { return "explore"; }
-}
-export function rememberPublicMapMode(mode: "learn" | "explore") {
-  try { window.localStorage?.setItem(MODE_KEY, mode); } catch { /* not remembered */ }
-}
-
 /**
  * A public roadmap in the shape Learn draws for your own roadmaps: each lesson's "document" is
  * its public topic id, and each lesson needs the one before it in its stage.

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { createEmptyState, createStandaloneNoteConversation } from "../client/src/initialState";
 import { applyRoadmapChange, getRoadmap } from "../client/src/lib/roadmap";
-import { buildMapPath, createMapPath, listMapPaths, pathNameFromGoal, stepAround } from "../client/src/lib/mapPaths";
+import { buildMapPath, createMapPath, listMapPaths, listRoadmapTiles, pathNameFromGoal, stepAround } from "../client/src/lib/mapPaths";
 
 const at = "2026-11-14T12:00:00.000Z";
 
@@ -47,6 +47,16 @@ describe("paths on the Map", () => {
     expect(stepAround(path, "c", 1)).toBe("c");
     expect(stepAround(path, "a", -1)).toBe("a");
     expect(listMapPaths(state.conversations)).toEqual([{ id: "p", name: "Path", finished: 1, total: 3 }]);
+  });
+
+  test("Tile view's roadmaps show progress, the next step and the roadmap they sit under", () => {
+    let state = createMapPath(vault(["A", "B"]), { id: "p", noteId: "pn", title: "Path", docIds: ["a", "b"], createdAt: at, stageId: "s", nodeIds: ["na", "nb"] });
+    state = createMapPath(state, { id: "deep", noteId: "dn", title: "Deeper", docIds: ["b"], createdAt: at, stageId: "s2", nodeIds: ["nd"] });
+    state.conversations.a = { ...state.conversations.a, parentId: "p" };
+    state.conversations.deep = { ...state.conversations.deep, parentId: "a" };
+    const tiles = new Map(listRoadmapTiles(state.conversations).map((tile) => [tile.id, tile]));
+    expect(tiles.get("p")).toEqual({ id: "p", name: "Path", finished: 0, total: 2, stages: 1, nextUp: "A" });
+    expect(tiles.get("deep")).toMatchObject({ parentName: "Path", nextUp: "B" });
   });
 
   test("a step whose note was deleted drops out of the path", () => {

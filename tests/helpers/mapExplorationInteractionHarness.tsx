@@ -148,18 +148,18 @@ try {
   assert.equal(cards().length, 0, "Imported history does not appear on the map by itself");
   await click(element('[aria-label="Close history"]'));
 
-  // Words that match nothing in the map find Wikipedia articles; picking one opens it in the
-  // Public space, where public topics live, and adds nothing to your own map.
+  // Words that match nothing in the map find Wikipedia articles; picking one opens it in
+  // Explore, a private scratch map, and adds nothing to your own map.
   await type("Systems");
   await until(() => all(".map-look-further-option").some((item) => item.textContent.includes("Systems thinking")), "Wikipedia matches appear in the search results");
   assert(element('[aria-label="Look further for Systems"]').textContent.includes("Not in your map yet"));
   await click(all(".map-look-further-option").find((item) => item.textContent.includes("Systems thinking")));
-  await until(() => query('[aria-label="Public topics"]') && all(".public-graph-node").some((item) => item.textContent.includes("Systems thinking")), "The topic opens in the Public space");
-  assert.equal(requests.find((request) => request.path === "/api/public-graph/topics")?.body.wikidataId, "Q990001");
+  await until(() => query('[aria-label="Explore any topic"]') && all(".topic-explorer-node").some((item) => item.textContent.includes("Systems thinking")), "The topic opens in Explore");
+  assert(!requests.some((request) => request.path.startsWith("/api/public-graph/") && request.body), "Exploring shares nothing: only the shared graph is read");
   assert.equal(query('[aria-label="Previews on the map"]'), null, "No previews bar");
   assert.equal(Object.values(current.conversations).filter((item) => item.publicTopic).length, 0, "Opening a public topic adds nothing to the workspace");
   await click(button("My notes"));
-  assert.equal(query('[aria-label="Public topics"]'), null, "My notes is the map again");
+  assert.equal(query('[aria-label="Explore any topic"]'), null, "My notes is the map again");
   assert.deepEqual(cards(), [], "Public topics never appear on your map");
   await type("");
   await act(async () => { element('[aria-label="Search this map"]').blur(); });

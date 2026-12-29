@@ -41,6 +41,12 @@ export async function upsertPublicGraphNode(client, node) {
   return upsertNode(client, node);
 }
 
+/** The visible topic kept under this key, if anyone opened it: a look only, nothing is added. */
+export async function findPublicGraphNodeId(client, { topicKey }) {
+  const found = await client.query("select id from marginchat_public_graph_nodes where topic_key = $1 and hidden = false", [topicKey]);
+  return found.rows[0]?.id ?? null;
+}
+
 export async function readPublicGraphNode(client, { id, includeHidden = false }) {
   const found = await client.query(`select ${nodeColumns} from marginchat_public_graph_nodes where id = $1`, [id]);
   if (!found.rowCount) return null;

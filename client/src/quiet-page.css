@@ -223,3 +223,20 @@
   background: var(--panel-strong, var(--bg)); box-shadow: 0 8px 24px rgb(0 0 0 / .18);
 }
 .is-quiet-page .live-document-modes.is-compact .document-authorship-summary { white-space: normal; }
+
+/* A page squeezed narrow, as beside a wide map: its header keeps the page's own title, before the path to it and
+   the mode's name. Buttons waiting for the pointer give their room to the title until then. */
+@container document-pane (max-width: 460px) {
+  .document-page-path .document-breadcrumb:not(:last-child) { display: none; }
+  .document-page-path .document-breadcrumb { flex: 0 1 auto; }
+  .document-page-path .document-breadcrumb-trigger { max-width: 100%; }
+  .document-header-actions .document-mode-trigger[data-mode="write"] > .document-mode-label { display: none; }
+}
+@media (hover: hover) {
+  @container document-pane (max-width: 460px) {
+    .is-quiet-page .document-panel > .document-header > .document-header-toolbar { position: relative; }
+    .is-quiet-page .document-panel > .document-header .document-page-path ~ .document-header-actions:not(:has(.document-roadmap-chip, .document-mode-trigger:not([data-mode="write"]))) {
+      position: absolute; right: 28px; z-index: 1; background: var(--bg); box-shadow: -10px 0 8px var(--bg);
+    }
+  }
+}

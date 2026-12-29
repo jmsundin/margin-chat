@@ -51,7 +51,10 @@ describe("Explore's bar", () => {
     const markup = bar("with-topics", { signedIn: true });
     const more = markup.indexOf('class="topic-explorer-more"');
     expect(more).toBeGreaterThan(markup.indexOf("topic-explorer-search-open"));
-    expect(markup).toContain('class="topic-explorer-tools has-menu"');
+    // Beside the map only Layout sits in the bar; the rest is in More's own list.
+    const list = markup.indexOf('class="topic-explorer-tools-menu"');
+    expect(markup.indexOf("Layout</span>", more)).toBeLessThan(list);
+    expect(markup.indexOf("<span>Saved walks</span>", more)).toBeGreaterThan(list);
     const order = ["Layout</span>", "<span>Saved walks</span>", "<span>Clear this map</span>"].map((words) => markup.indexOf(words, more));
     for (const at of order) expect(at).toBeGreaterThan(more);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
