@@ -295,3 +295,103 @@
 .vault-fetch-indicator.has-rows .vault-fetch-label {
   white-space: normal;
 }
+
+/* On a computer, routine loading and syncing is just a small ring in the top right corner, under the header's
+   buttons. Pointing at it opens the card naming the documents. */
+.vault-sync-corner {
+  position: fixed;
+  right: 16px;
+  top: 60px;
+  z-index: var(--z-toast);
+}
+
+.vault-sync-dot {
+  align-items: center;
+  background: none;
+  border: 0;
+  border-radius: 50%;
+  cursor: default;
+  display: flex;
+  height: 24px;
+  justify-content: center;
+  margin-left: auto;
+  opacity: 0.55;
+  padding: 0;
+  transition: opacity 0.15s ease;
+  width: 24px;
+}
+
+.vault-sync-corner:hover .vault-sync-dot,
+.vault-sync-dot:focus-visible {
+  opacity: 1;
+}
+
+.vault-sync-ring {
+  height: 14px;
+  transform: rotate(-90deg);
+  width: 14px;
+}
+
+.vault-sync-ring circle {
+  fill: none;
+  stroke-width: 2.5;
+}
+
+.vault-sync-ring-track { stroke: var(--line-strong); }
+
+.vault-sync-ring-fill {
+  stroke: var(--sage);
+  transition: stroke-dashoffset 0.2s ease-out;
+}
+
+/* The card sits under the ring, out of sight until the ring is pointed at or focused. */
+.vault-sync-corner .vault-fetch-indicator.vault-sync-card {
+  display: none;
+  position: absolute;
+  right: 0;
+  top: 24px;
+}
+
+.vault-sync-corner:hover .vault-sync-card,
+.vault-sync-corner:focus-within .vault-sync-card {
+  display: flex;
+}
+
+.vault-sync-announce {
+  clip-path: inset(50%);
+  height: 1px;
+  overflow: hidden;
+  position: absolute;
+  white-space: nowrap;
+  width: 1px;
+}
+
+/* A sync with documents that didn't upload: the card stays until it's closed, so it can be clicked. */
+.vault-fetch-indicator.is-dismissable {
+  pointer-events: auto;
+}
+
+.vault-fetch-failed {
+  color: var(--danger, #b4483c);
+  flex: none;
+  font-size: 0.8rem;
+  font-weight: 700;
+  line-height: 1;
+  text-align: center;
+  width: 11px;
+}
+
+.vault-fetch-close {
+  background: none;
+  border: 0;
+  color: var(--muted);
+  cursor: pointer;
+  flex: none;
+  font: inherit;
+  font-size: 1rem;
+  line-height: 1;
+  margin-left: auto;
+  padding: 0 2px;
+}
+
+.vault-fetch-close:hover { color: var(--ink); }

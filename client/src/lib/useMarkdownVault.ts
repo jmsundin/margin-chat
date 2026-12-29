@@ -201,8 +201,10 @@ export function useMarkdownVault(args: {
     }
     window.clearTimeout(timers.show);
     timers.show = undefined;
-    setSyncActivity((current) => current?.shown && items.length ? { items, running: false, shown: true } : null);
-    timers.hide = window.setTimeout(() => { if (mounted.current) setSyncActivity(null); }, SYNC_LINGER_MS);
+    // A document that didn't upload stays listed until the next sync or until it is closed, so it can't be missed.
+    const failed = items.some((item) => item.state === "failed");
+    setSyncActivity((current) => (current?.shown || failed) && items.length ? { items, running: false, shown: true } : null);
+    if (!failed) timers.hide = window.setTimeout(() => { if (mounted.current) setSyncActivity(null); }, SYNC_LINGER_MS);
   };
   engine.onUpload = () => {
     if (mounted.current) setUploads((count) => count + 1);
@@ -1328,6 +1330,8 @@ export function useMarkdownVault(args: {
       // The desktop app holds the same files back from the cloud until it hears the answer too.
       if (desktopSyncFolder.current) await controlDesktopSync(choice);
     }, fetchStatus, openingPath, streamingPaths, arrivingIds,
+    /** Close the finished sync's list, such as one naming documents that didn't upload. */
+    dismissSyncActivity: () => setSyncActivity((current) => current?.running ? current : null),
     /** The folder being opened as the vault right now; the workspace stays usable meanwhile. */
     connectingFolder,
     /** Why opening the last folder failed; cleared when another is opened. */
