@@ -894,6 +894,8 @@ function WorkspaceAppContent({
   const [linkGuests, setLinkGuests] = useState<Array<{ id: string; sourceId: string }>>([]);
   /** A linked document still downloading from the cloud, to open beside its link's document once it arrives. */
   const [pendingWikiLinkOpen, setPendingWikiLinkOpen] = useState<{ sourceId: string; id: string; roadmap?: true } | null>(null);
+  /** Links asked for from related notes whose other note is still downloading from the cloud. */
+  const [pendingRelatedLinks, setPendingRelatedLinks] = useState<{ sourceId: string; id: string }[]>([]);
   const [recentModelSelections, setRecentModelSelections] = useState<
     RecentBackendServiceSelection[]
   >(() => loadRecentModelSelections(recentModelSelectionsStorageKey));
@@ -1486,6 +1488,14 @@ function WorkspaceAppContent({
     if (pendingWikiLinkOpen.roadmap) { handleOpenRoadmapFromTiles(pendingWikiLinkOpen.id); return; }
     openLinkedDocumentBeside(state.conversations[pendingWikiLinkOpen.sourceId] ? pendingWikiLinkOpen.sourceId : activeConversation.id, pendingWikiLinkOpen.id);
   }, [pendingWikiLinkOpen, state.conversations]);
+  useEffect(() => {
+    const ready = pendingRelatedLinks.filter((link) => state.conversations[link.id] && state.conversations[link.sourceId]);
+    if (!ready.length) return;
+    setPendingRelatedLinks((current) => current.filter((link) => !ready.includes(link)));
+    const now = new Date().toISOString();
+    setState((current) => ready.reduce((next, link) => setPersonalMapConnection(next, link.sourceId, link.id, true, now), current));
+    setMapEditMessage("Connection added to your map.");
+  }, [pendingRelatedLinks, state.conversations]);
   // Until a vault folder is open (the first-run folder screen), the window is just the app's.
   useDesktopWindowTitle(vault.vaultFolderPrompt ? null : activeConversation.title || "Untitled document", vault.localDirectoryStatus.directoryName);
   const activeMarginNotesVisible = !closedMarginNotes[activeConversation.id]
@@ -6553,6 +6563,18 @@ function WorkspaceAppContent({
    * A related note from Keep reading. The server finds notes across the whole vault, so one may still be only in the
    * cloud (not downloaded to this device yet): it is downloaded first, then opened here or beside, as a [[link]] is.
    */
+  // A related note found by the server may not be on this device yet; it is downloaded first, then linked.
+  function linkRelatedDocument(sourceId: string, conversationId: string) {
+    if (state.conversations[conversationId]) { handleSetMapConnection(sourceId, conversationId, true); return; }
+    setPendingRelatedLinks((current) => [...current, { sourceId, id: conversationId }]);
+    const forget = () => setPendingRelatedLinks((current) => current.filter((link) => link.id !== conversationId || link.sourceId !== sourceId));
+    if (!vault.loadCloudDocuments) { forget(); return; }
+    vault.loadCloudDocuments([conversationId]).catch((error) => {
+      console.warn("The related note couldn't be downloaded to link it", error);
+      forget();
+    });
+  }
+
   function openRelatedDocument(conversationId: string, mode: "here" | "beside") {
     if (state.conversations[conversationId]) {
       if (mode === "beside") openSearchResultBeside(conversationId);
@@ -8533,7 +8555,7 @@ function WorkspaceAppContent({
           <DocumentKeepReading neighbors={{ ...documentNeighbors, children: getChildTabDocuments(conversation) }} lesson={lessonOf(conversation)} onOpen={handleOpenNeighbor} />
           <DocumentRelatedReading conversation={conversation} state={state} relatedCloud={vault.relatedCloud}
             onOpen={(id) => openRelatedDocument(id, "here")} onOpenBeside={(id) => openRelatedDocument(id, "beside")}
-            onLink={(id) => handleSetMapConnection(conversation.id, id, true)} onKeepArticle={(topic) => handleKeepWikipediaArticle(conversation.id, topic)} />
+            onLink={(id) => linkRelatedDocument(conversation.id, id)} onKeepArticle={(topic) => handleKeepWikipediaArticle(conversation.id, topic)} />
         </> : inMargin && view === "chat" ? renderNotesOnNote(conversation, view, null) : null}
       renderBlockNotes={inMargin && view === "chat" ? (blockId) => renderNotesOnNote(conversation, view, blockId) : undefined}
       // Full screen is in the document's ⋯ menu; the header shows only the way back out.
@@ -9899,7 +9921,7 @@ function WorkspaceAppContent({
             related={askableConversation ? {
               conversation: askableConversation, state, relatedCloud: vault.relatedCloud,
               onOpen: (id, mode) => { handleCloseSearch(); if (mode === "beside") openSearchResultBeside(id); else handleSelectConversation(id, { nextViewMode: "chat" }); },
-              onLink: (id) => handleSetMapConnection(askableConversation.id, id, true),
+              onLink: (id) => linkRelatedDocument(askableConversation.id, id),
               onKeepArticle: (topic) => { handleCloseSearch(); handleKeepWikipediaArticle(askableConversation.id, topic); },
             } : undefined}
             onOpenDocument={handleOpenVaultSearchDocument}
