@@ -78,6 +78,14 @@ describe("main chat tile groups", () => {
     expect(markup).toContain(">Groups 1<");
   });
 
+  test("the Roadmaps filter shows roadmaps in place of documents", () => {
+    const roadmaps = { tiles: [{ id: "r", name: "Lower my ApoB", finished: 1, total: 4, stages: 2, nextUp: "Statins" }], onOpen: () => {}, onDraft: () => null };
+    expect(render({ roadmaps })).toContain(">Roadmaps 1<");
+    const shown = render({ roadmaps, tab: "roadmaps" });
+    expect(shown).toContain("Next: Statins");
+    expect(shown).not.toContain("Research thread");
+  });
+
   test("Groups and Spaces tabs show only when their features are on", () => {
     const plain = render();
     expect(plain).not.toContain('role="tablist"');

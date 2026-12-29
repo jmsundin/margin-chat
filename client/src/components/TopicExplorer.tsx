@@ -160,6 +160,9 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
   const canvasRef = useRef<HTMLDivElement>(null);
   // New nodes come into view: the whole map when it fits, otherwise the node and its branches.
   const fitted = useRef(false);
+  /** The view as the map last fitted it, and what it fitted: every topic, or the ones just added. */
+  const autoFit = useRef<{ view: ExplorerView; ids: string[] | null } | null>(null);
+  const fittedSize = useRef({ width: 0, height: 0 });
   /** The walk that is running, or the last one that ran: a walk that another one replaced leaves the map's hold alone. */
   const walkToken = useRef<object | null>(null);
   const busyRef = useRef<typeof busy>(null);
@@ -263,7 +266,7 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
   useEffect(() => {
     if (!size.width || !size.height) return;
     if (!revealIds) {
-      if (!fitted.current && layout.boxes.size) { fitted.current = true; setView(overview()); }
+      if (!fitted.current && layout.boxes.size) { fitted.current = true; showFitted(overview(), null); }
       return;
     }
     const bounds = boundsOf(revealIds.ids.flatMap((id) => layout.boxes.get(id) ?? []));
@@ -271,9 +274,27 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
     const current = latest.current.view;
     const left = bounds.x * current.scale + current.x, top = bounds.y * current.scale + current.y;
     const inside = left >= 16 && top >= 16 && left + bounds.width * current.scale <= size.width - 16 && top + bounds.height * current.scale <= size.height - 16;
-    if (!inside) setView(fitView(bounds, size.width, size.height));
+    if (!inside) showFitted(fitView(bounds, size.width, size.height), revealIds.ids);
     setRevealIds(null);
   }, [revealIds, layout, size, empty]);
+
+  function showFitted(next: ExplorerView, ids: string[] | null) {
+    autoFit.current = { view: next, ids };
+    setView(next);
+  }
+  // The map's area changed, as when a note opens beside it or the divider moves: a map nobody has moved is
+  // fitted again, and one the person panned or zoomed keeps the same spot in the middle.
+  useLayoutEffect(() => {
+    if (!size.width || !size.height) return;
+    const before = fittedSize.current;
+    fittedSize.current = size;
+    if (!before.width || (before.width === size.width && before.height === size.height) || !fitted.current || revealIds) return;
+    const fit = autoFit.current;
+    if (fit && latest.current.view === fit.view) {
+      const bounds = fit.ids ? boundsOf(fit.ids.flatMap((id) => layout.boxes.get(id) ?? [])) : null;
+      showFitted(bounds ? fitView(bounds, size.width, size.height) : overview(), bounds ? fit.ids : null);
+    } else setView((current) => ({ ...current, x: current.x + (size.width - before.width) / 2, y: current.y + (size.height - before.height) / 2 }));
+  }, [size]);
 
   function chooseView(value: string) {
     if (isLandscape(value)) { setLandscape(value); return; }
@@ -338,12 +359,13 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
     const whole = fitView(bounds, size.width, size.height);
     if (whole.scale >= 0.45) return whole;
     const anchor = layout.boxes.get(selectedId ?? "") ?? layout.boxes.get(focusId ?? "") ?? layout.boxes.get(childrenIndex(state).roots[0] ?? "") ?? bounds;
-    const scale = 0.7;
+    // Beside a document the map only just stops fitting, so it keeps the smallest readable size and loses little off its edges.
+    const scale = size.width > 480 ? 0.45 : 0.7;
     return { scale, x: size.width / 2 - (anchor.x + anchor.width / 2) * scale, y: size.height / 2 - (anchor.y + anchor.height / 2) * scale };
   }
 
   function reveal(ids: string[]) { setRevealIds({ ids, request: ++counter.current }); }
-  function fitAll() { const bounds = boundsOf(layout.boxes.values()); if (bounds && size.width) setView(fitView(bounds, size.width, size.height)); }
+  function fitAll() { const bounds = boundsOf(layout.boxes.values()); if (bounds && size.width) showFitted(fitView(bounds, size.width, size.height), [...layout.boxes.keys()]); }
   function zoomBy(factor: number, at = { x: size.width / 2, y: size.height / 2 }) {
     setView((current) => {
       const scale = clampScale(current.scale * factor);
@@ -955,9 +977,9 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
         <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6" /></svg><span>My map</span>
       </button>}
       {empty ? (leading ? null : <strong className="topic-explorer-title">Explore</strong>) : <TopicSearch compact account={account} onPick={startFrom} onPickTitle={startFromTitle} onPickRepo={setRepoUrl} mapTitles={mapTitles} />}
-      {/* The bar's tools. On a computer they sit in the bar, with Clear this map under More. On a phone the bar keeps
-          the tabs, search and More, and every tool is a named row in More's list (Jon 12-28). */}
-      {hasTools ? <div ref={toolsRef} className={`topic-explorer-tools${toolsOpen ? " is-open" : ""}${empty ? "" : " has-menu"}`}>
+      {/* The bar's tools. Layout sits in the bar, with Saved walks and Clear this map under More. When Explore is
+          narrow, on a phone or beside a document, the bar keeps the tabs, search and More, and Layout joins More's list. */}
+      {hasTools ? <div ref={toolsRef} className={`topic-explorer-tools${toolsOpen ? " is-open" : ""}`}>
         <button type="button" className="topic-explorer-more" aria-expanded={toolsOpen} aria-haspopup="true" title="More for this map" onClick={() => setToolsOpen(!toolsOpen)}>More</button>
         <div className="topic-explorer-tools-panel">
           <div className="topic-explorer-tools-inline">
@@ -969,13 +991,13 @@ export default function TopicExplorer({ workspaceKey, account, savedTopics, mapT
                 <optgroup label="Landscape: grouped by links">{LANDSCAPES.map((item) => <option key={item.id} value={item.id} title={item.hint}>{item.label}</option>)}</optgroup>
               </select>
             </label> : null}
-            {account?.userId ? <WalksMenu account={account} changed={walksChanged} onOpen={(walk) => { setToolsOpen(false); openSavedWalk(walk); }} onDeleted={forgetSavedWalk} /> : null}
           </div>
-          {!empty ? <div className="topic-explorer-tools-menu">
-            <button type="button" className="topic-explorer-clear" title="Empties this map. Saved notes and saved walks stay, and Undo puts it back." onClick={clearMap}>
+          <div className="topic-explorer-tools-menu">
+            {account?.userId ? <WalksMenu account={account} changed={walksChanged} onOpen={(walk) => { setToolsOpen(false); openSavedWalk(walk); }} onDeleted={forgetSavedWalk} /> : null}
+            {!empty ? <button type="button" className="topic-explorer-clear" title="Empties this map. Saved notes and saved walks stay, and Undo puts it back." onClick={clearMap}>
               <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12" /></svg><span>Clear this map</span>
-            </button>
-          </div> : null}
+            </button> : null}
+          </div>
         </div>
       </div> : null}
     </header>

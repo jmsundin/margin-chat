@@ -841,7 +841,7 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
         onCreateDocument={onCreateExploreDocument}
         onOpenDocument={(id) => personalProps.onOpenConversation(id)}
         sidebar={{ container: personalProps.explorerContainer ?? null, onPicked: personalProps.onFocusCanvas }} showRequest={exploreShow}
-        leading={spaceSwitch}
+        leading={<>{sidebarToggle}{sidebarToggle ? viewToggle : null}{spaceSwitch}</>}
         onClose={() => { setExploring(false); setExploringFrom(undefined); }} /> : null}
       {!exploring && mapTools && personalProps.explorerContainer ? createPortal(<StoredExploreSidebar workspaceKey={personalProps.workspaceKey ?? "workspace"}
         userId={publicMapAccount?.userId} onAuthExpired={exploreAuthExpired} onPickTopic={pickExploredTopic} onOpenWalk={pickSavedWalk} />, personalProps.explorerContainer) : null}
