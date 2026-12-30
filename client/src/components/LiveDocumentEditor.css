@@ -51,6 +51,20 @@
 
 /* Saved passages with margin notes. */
 .live-document-host .message-anchor { border-radius: 3px; }
+/* A passage with a note on it reads as the writer's own words with a quiet dotted line under them: no fill, no box.
+   Pointing at it, tapping it, or reading its note turns the line solid, which is all the feedback it needs.
+   Dotted, so it doesn't read as a link (links are solid underlines). */
+.live-document-host .message-anchor[data-annotation-branches] {
+  --note-ink: var(--quiet-note-dot, var(--sage, #6f8f7a));
+  background: transparent; padding: 0; border-radius: 0; box-shadow: none; outline: none;
+  text-decoration: underline dotted; text-decoration-color: color-mix(in srgb, var(--note-ink) 70%, transparent);
+  text-decoration-thickness: 1.5px; text-underline-offset: 4px; text-decoration-skip-ink: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.live-document-host .message-anchor[data-annotation-branches]:is(:hover, :focus, :focus-visible) {
+  background: transparent; box-shadow: none; outline: none;
+  text-decoration-style: solid; text-decoration-color: var(--note-ink);
+}
 
 /* Media, drawings, tables and diagrams render in place until you click into them. */
 /* `contain` keeps a wide table from widening the editor; the table scrolls inside its own box instead. */

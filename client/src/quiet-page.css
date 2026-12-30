@@ -113,13 +113,13 @@
   .is-quiet-page .margin-document-frame:hover > .chat-panel.document-panel { background: color-mix(in srgb, var(--ink) 3%, transparent); }
 }
 
-/* The passage a note is about: a sage underline, not a fill. */
-.is-quiet-page .live-document-host .message-anchor {
+/* The passage a note is about: a quiet underline, not a fill (LiveDocumentEditor.css draws noted passages). */
+.is-quiet-page .live-document-host .message-anchor:not([data-annotation-branches]) {
   background: transparent; padding: 0; border-radius: 0;
   text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--sage) 75%, transparent);
   text-decoration-thickness: 1.5px; text-underline-offset: 5px;
 }
-.is-quiet-page .live-document-host .message-anchor:is(:hover, :focus-visible) { background: var(--sage-soft); }
+.is-quiet-page .live-document-host .message-anchor:not([data-annotation-branches]):is(:hover, :focus-visible) { background: var(--sage-soft); }
 
 /* Two voices: what AI wrote carries a faint violet rule beside it (the page is serif either way; see paper.css). */
 .is-quiet-page .live-document-host .live-document-block[data-authorship="ai"] {

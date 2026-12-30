@@ -788,7 +788,8 @@ export default function DocumentMargin({ bodyRef, documentId, label, items, widt
   // On a phone, the AI's notes underline their passages in the AI's ink.
   const aiRule = sheet ? items.filter((item) => item.ai).map((item) => passage(item.id)).join(",") : "";
   const linkedRule = (aiRule ? `${aiRule} { --note-ink: var(--quiet-ai-ink, var(--accent)); }` : "")
-    + (linkedId ? `${passage(linkedId)} { background-color: var(--margin-linked-passage); box-shadow: 0 1.5px 0 var(--margin-linked-line); }` : "")
+    // The passage of the note being read: its line turns solid and a touch stronger, with no fill or box.
+    + (linkedId ? `${passage(linkedId)} { text-decoration-style: solid; text-decoration-color: var(--note-ink); text-decoration-thickness: 2px; }` : "")
     // Placed after the hover rule so a passage being thought about keeps its wave.
     + (pendingRule ? `${pendingRule} { background: var(--margin-thinking-wave) 0 100% / var(--margin-thinking-at) 5px no-repeat; box-shadow: none; text-decoration: none; padding-bottom: 4px; animation: margin-note-thinking 9s cubic-bezier(.15,.7,.3,1) forwards; }` : "");
 
