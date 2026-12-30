@@ -19,28 +19,38 @@ function Fixture() {
 }
 await act(async () => root.render(createElement(Fixture)));
 const frame = () => container.querySelector(".margin-document-frame") as unknown as HTMLDivElement;
-const handle = () => container.querySelector(".margin-document-resize") as unknown as HTMLButtonElement;
+const handle = (edge = "right") => container.querySelector(`[data-note-resize-edge="${edge}"]`) as unknown as HTMLElement;
 const dimensions = () => ({ width: parseInt(frame().style.width), height: parseInt(frame().style.height) });
-async function pointer(type: string, x: number, y: number, id = 1) {
-  await act(async () => (type === "pointerdown" ? handle() : browser).dispatchEvent(new browser.PointerEvent(type, { bubbles: true, pointerId: id, isPrimary: true, button: 0, clientX: x, clientY: y }) as unknown as Event));
+async function pointer(type: string, x: number, y: number, id = 1, edge = "right") {
+  await act(async () => (type === "pointerdown" ? handle(edge) : browser).dispatchEvent(new browser.PointerEvent(type, { bubbles: true, pointerId: id, isPrimary: true, button: 0, clientX: x, clientY: y }) as unknown as Event));
 }
-async function key(key: string, shiftKey = false) {
-  await act(async () => handle().dispatchEvent(new browser.KeyboardEvent("keydown", { bubbles: true, key, shiftKey }) as unknown as Event));
+async function key(key: string, shiftKey = false, edge = "right") {
+  await act(async () => handle(edge).dispatchEvent(new browser.KeyboardEvent("keydown", { bubbles: true, key, shiftKey }) as unknown as Event));
 }
 try {
   assert.deepEqual(dimensions(), { width: 280, height: 380 });
   await pointer("pointerdown", 280, 380);
+  assert.equal(container.querySelector(".margin-document-resize"), null, "No corner grip: the side edges resize the note.");
   await pointer("pointermove", 420, 560);
-  assert.deepEqual(dimensions(), { width: 420, height: 560 });
+  // An edge changes only the width.
+  assert.deepEqual(dimensions(), { width: 420, height: 380 });
   assert.equal(commits.length, 0, "Preview must not persist every pointer move");
   await pointer("pointerup", 420, 560);
-  assert.deepEqual(commits, [{ width: 420, height: 560 }]);
+  assert.deepEqual(commits, [{ width: 420, height: 380 }]);
   assert.equal(browser.document.body.style.cursor, "");
   assert.equal(browser.document.body.style.userSelect, "");
 
-  await key("ArrowLeft");
+  // The left edge: dragging it left makes the note wider.
+  await pointer("pointerdown", 100, 300, 2, "left");
+  await pointer("pointermove", 40, 300, 2);
+  assert.deepEqual(dimensions(), { width: 480, height: 380 });
+  await pointer("pointerup", 40, 300, 2);
+  assert.deepEqual(commits.at(-1), { width: 480, height: 380 });
+  await key("ArrowRight", false, "left");
+  assert.deepEqual(dimensions(), { width: 460, height: 380 });
+  await key("ArrowLeft", true);
   await key("ArrowDown", true);
-  assert.deepEqual(dimensions(), { width: 400, height: 640 });
+  assert.deepEqual(dimensions(), { width: 380, height: 460 });
   await key("Home");
   await key("ArrowLeft");
   await key("ArrowUp");
@@ -60,7 +70,7 @@ try {
   assert.equal(commits.length, countBeforeCancel);
   assert.equal(container.querySelector("p")!.textContent, "Preserved note content");
   assert.equal(browser.document.body.style.cursor, "");
-  console.log(JSON.stringify({ checks: ["pointer preview and commit", "keyboard resize and bounds", "reset", "cancellation preserves size and content"] }));
+  console.log(JSON.stringify({ checks: ["right and left edge drags change width only", "keyboard resize and bounds", "reset", "cancellation preserves size and content"] }));
 } finally {
   await act(async () => root.unmount());
   await browser.happyDOM.close();

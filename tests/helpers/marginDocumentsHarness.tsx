@@ -224,7 +224,7 @@ try {
   assert.equal(element(`[data-document-tab-id="${mainId}"] [role="tab"]`).getAttribute("aria-selected"), "true", "A margin note's document keeps its tab selected.");
   checks.push('full rich editing persists and breadcrumb navigation opens a note in its margin');
 
-  const resize = notePane(noteId).querySelector('.margin-document-resize');
+  const resize = notePane(noteId).querySelector('[data-note-resize-edge="right"]');
   await act(async () => {
     resize.dispatchEvent(new browser.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
   });

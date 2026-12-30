@@ -107,10 +107,8 @@
 
 @media (hover: hover) {
   /* "Open beside" always shows, so you can see a note opens wider; the rest waits until you point at the note. */
-  .is-quiet-page .margin-document-frame .document-header :is(.document-header-actions > :not(.note-open-beside-button), .document-close-button),
-  .is-quiet-page .margin-document-frame > .margin-document-resize { opacity: 0; transition: opacity .15s ease; }
+  .is-quiet-page .margin-document-frame .document-header :is(.document-header-actions > :not(.note-open-beside-button), .document-close-button) { opacity: 0; transition: opacity .15s ease; }
   .is-quiet-page .margin-document-frame:is(:hover, :focus-within) .document-header :is(.document-header-actions > *, .document-close-button),
-  .is-quiet-page .margin-document-frame:is(:hover, :focus-within) > .margin-document-resize,
   .is-quiet-page .margin-document-frame .document-header:has([aria-expanded="true"]) :is(.document-header-actions > *, .document-close-button) { opacity: 1; }
   .is-quiet-page .margin-document-frame:hover > .chat-panel.document-panel { background: color-mix(in srgb, var(--ink) 3%, transparent); }
 }
