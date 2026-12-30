@@ -53,6 +53,7 @@ import {
   useState,
   useSyncExternalStore,
   type CSSProperties,
+  type MouseEvent as ReactMouseEvent,
 } from "react";
 import { flushSync } from "react-dom";
 import BranchRail from "./components/BranchRail";
@@ -101,6 +102,7 @@ import { QUIZ_RUN_FILE_NAME, QUIZ_RUN_HTML } from "./lib/quizRunGame";
 import PlaySourcesDialog from "./components/PlaySourcesDialog";
 import type { HtmlScreen } from "./lib/htmlDocuments";
 import { pickProactivePassage, stanceQuestionPrompt, thinkingThread, THINK_WITH_ME_PROMPT, type EnterCaret } from "./lib/proactiveQuestions";
+import { plainNoteLine } from "./lib/noteLabel";
 import { applyWorkReply, decisionPageMarkdown, emptyWork, parseWork, serializeWork, workAskPrompt, workKindOf, WORK_IT_OUT_TYPE, type WorkAsk, type WorkItOut, type WorkKind, type WorkStep } from "./lib/workItOut";
 import { WorkItOutPanel } from "./components/WorkItOutPanel";
 import { DEFAULT_NOTEBOOK_PREFS, THINKS_SHORTCUT_LABEL, isThinksShortcut, readNotebookPrefs, saveNotebookPrefs, subscribeNotebookPrefs } from "./lib/notebookPrefs";
@@ -946,6 +948,18 @@ function WorkspaceAppContent({
    * Keyed by the top note (the one on the page's own line).
    */
   const [noteWindowRoots, setNoteWindowRoots] = useState<Record<string, string>>({});
+  /** Deeper notes opened in place from their one-line "continue" row: shown in full right there, without moving the window. */
+  const [expandedDeepNotes, setExpandedDeepNotes] = useState<Record<string, boolean>>({});
+  /** Whether a note already shows in full in the window that starts at `root`: under it, or opened in place from a continue row. */
+  function showsInWindow(note: Conversation, root: Conversation) {
+    if (note.id === root.id) return true;
+    let current: Conversation | undefined = note;
+    while (current?.parentId && current.parentId !== root.id) {
+      if (!expandedDeepNotes[current.id]) return false;
+      current = state.conversations[current.parentId];
+    }
+    return current?.parentId === root.id;
+  }
   /** Top notes whose breadcrumbs show the whole path instead of "… › parent". */
   const [expandedNoteCrumbs, setExpandedNoteCrumbs] = useState<Record<string, boolean>>({});
   /** The margin note on the page's own line that a note on notes sits under (the note itself when it is that). */
@@ -968,7 +982,7 @@ function WorkspaceAppContent({
     const top = topMarginNote(note);
     if (!note || !top) return;
     const root = noteWindowRoot(top);
-    if (note.id === root.id || note.parentId === root.id) return;
+    if (showsInWindow(note, root)) return;
     const inside = getConversationPath(state.conversations, note.id).some((each) => each.id === root.id);
     // Deeper than the window: it opens at the note's parent, so the note shows in full under its line.
     const next = inside ? note.parentId! : note.id;
@@ -985,7 +999,10 @@ function WorkspaceAppContent({
       if (!note.document?.marginNote || !note.document.generations.some((generation) => generation.status === "streaming")) continue;
       const parent = note.parentId ? state.conversations[note.parentId] : undefined;
       const top = topMarginNote(note);
-      if (!parent || !top || parent.parentId !== noteWindowRoot(top).id || Date.now() - Date.parse(note.createdAt) > 30_000) continue;
+      if (!parent || !top || Date.now() - Date.parse(note.createdAt) > 30_000) continue;
+      const root = noteWindowRoot(top);
+      // Under a deeper note opened in place: the new question opens in place under it too.
+      if (parent.parentId !== root.id) { if (parent.id !== root.id && showsInWindow(parent, root) && !expandedDeepNotes[note.id]) setExpandedDeepNotes((current) => ({ ...current, [note.id]: true })); continue; }
       setNoteWindowRoots((current) => ({ ...current, [top.id]: parent.id }));
     }
   }, [state.conversations]);
@@ -8899,7 +8916,9 @@ function WorkspaceAppContent({
   }
   function renderMarginFamily(note: Conversation, view: "chat" | "graph", fitContent = false) {
     // A note's own notes show inside it, indented under the lines they answer (see renderNotesOnNote).
-    return <div className="margin-document-family">
+    // Think with me reads like a conversation: the AI's reply sits indented under your paragraph, and you go on
+    // writing at your own level, on the line kept after it, rather than inside the reply (which would indent forever).
+    return <div className={`margin-document-family${repliedTo(note) ? " is-written-on-here" : ""}`}>
       <MarginDocumentFrame data-document-id={note.id} size={note.document?.marginNote?.size} fitContent={fitContent}
         onResize={(size) => handleResizeMarginDocument(note.id, size)}
         onResizePreview={(size) => setMarginResizePreviews((current) => ({ ...current, [note.id]: size ?? undefined }))}
@@ -8921,38 +8940,77 @@ function WorkspaceAppContent({
       return blockId === null ? !anchor || !blockIds.has(anchor) : anchor === blockId;
     });
     if (!children.length) return null;
-    // Two levels below the window's note, a note is one line that continues the thought where it can be read in full.
+    // Two levels below the window's note, a note is one line that continues the thought; tapping it opens it in place.
     const top = topMarginNote(note);
-    if (top && noteWindowRoot(top).id !== note.id) return <div className="note-children is-continue" role="group" aria-label="Notes on this line">
-      {children.map((child) => {
-        const label = getEditableDocumentText(child).trim().split(/\r?\n/)[0]?.slice(0, 160) || child.title || "Note";
-        const below = countNotesBelow(child);
-        return <button key={child.id} type="button" className="note-child-continue" data-note-child-id={child.id}
-          onClick={() => { const reply = awaitsReply(child); if (reply) holdKeyboard(); handleFocusVisibleDocument(child.id);
+    const deep = Boolean(top) && noteWindowRoot(top!).id !== note.id;
+    const rows = children.map((child) => {
+      if (!deep || expandedDeepNotes[child.id]) return renderNoteChild(child, view, deep);
+      const label = plainNoteLine(getEditableDocumentText(child), 160) || child.title || "Note";
+      const below = countNotesBelow(child);
+      return <button key={child.id} type="button" className="note-child-continue" data-note-child-id={child.id}
+          onClick={() => { const reply = awaitsReply(child); if (reply) holdKeyboard();
+            setExpandedDeepNotes((current) => ({ ...current, [child.id]: true }));
             if (reply) window.setTimeout(() => writeAtEndOfNote(child.id), 120); }}
-          aria-label={`Continue: ${label}`}>
+          aria-label={`Open here: ${label}`}>
           <span className="note-child-continue-text">{label}</span>
           <span className="note-child-continue-more" aria-hidden="true">{below ? `${below} more ›` : "›"}</span>
         </button>;
-      })}
+    });
+    return <div className={`note-children${deep ? " is-deep" : ""}`} role="group" aria-label="Notes on this line">{rows}</div>;
+  }
+  /** One note on a note, in full under its line: its arrow folds it to one line (a deeper one opened in place goes back to its row). */
+  function renderNoteChild(child: Conversation, view: "chat" | "graph", openedInPlace: boolean) {
+    const folded = Boolean(foldedNotes[child.id]);
+    const pending = Boolean(child.document?.generations.some((generation) => generation.status === "streaming"));
+    const label = plainNoteLine(getEditableDocumentText(child), 120) || (pending ? "Thinking…" : child.title || "Note");
+    const below = countNotesBelow(child);
+    const toggle = () => openedInPlace && !folded
+      ? setExpandedDeepNotes((current) => { const next = { ...current }; delete next[child.id]; return next; })
+      : toggleNoteFold(child.id);
+    return <div key={child.id} className={`note-child${folded ? " is-folded" : ""}${pending ? " is-pending" : ""}${openedInPlace ? " is-opened-in-place" : ""}`} data-note-child-id={child.id}>
+      <button type="button" className="note-child-toggle" aria-expanded={!folded} onClick={toggle}
+        aria-label={`${folded ? "Unfold" : "Fold"} note: ${label}`} title={folded ? "Unfold" : "Fold"}>
+        <svg aria-hidden="true" width="10" height="10" viewBox="0 0 10 10"><path d="M3 2l4 3-4 3" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"/></svg>
+      </button>
+      {folded ? <button type="button" className="note-child-folded" onClick={() => toggleNoteFold(child.id)} tabIndex={-1} aria-hidden="true">
+        <span className="note-child-folded-text">{label}</span>{below ? <span className="note-child-count">{below} more</span> : null}
+      </button> : renderMarginFamily(child, view, true)}
     </div>;
-    return <div className="note-children" role="group" aria-label="Notes on this line">
-      {children.map((child) => {
-        const folded = Boolean(foldedNotes[child.id]);
-        const pending = Boolean(child.document?.generations.some((generation) => generation.status === "streaming"));
-        const label = getEditableDocumentText(child).trim().split(/\r?\n/)[0]?.slice(0, 120) || (pending ? "Thinking…" : child.title || "Note");
-        const below = countNotesBelow(child);
-        return <div key={child.id} className={`note-child${folded ? " is-folded" : ""}${pending ? " is-pending" : ""}`} data-note-child-id={child.id}>
-          <button type="button" className="note-child-toggle" aria-expanded={!folded} onClick={() => toggleNoteFold(child.id)}
-            aria-label={`${folded ? "Unfold" : "Fold"} note: ${label}`} title={folded ? "Unfold" : "Fold"}>
-            <svg aria-hidden="true" width="10" height="10" viewBox="0 0 10 10"><path d="M3 2l4 3-4 3" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"/></svg>
-          </button>
-          {folded ? <button type="button" className="note-child-folded" onClick={() => toggleNoteFold(child.id)} tabIndex={-1} aria-hidden="true">
-            <span className="note-child-folded-text">{label}</span>{below ? <span className="note-child-count">{below} more</span> : null}
-          </button> : renderMarginFamily(child, view, true)}
-        </div>;
-      })}
-    </div>;
+  }
+  /**
+   * A tap on the blank space of a note thread (beside a line, under the last note, in the room kept above the
+   * phone keyboard) writes there: in the note whose indent the tap lines up with, the nearest one above it,
+   * at the end of that note. How far in you tap is how deep the line goes, and so what it answers.
+   */
+  function writeWhereTapped(event: ReactMouseEvent<HTMLElement>) {
+    const target = event.target as HTMLElement;
+    if (target.closest(".cm-line, button, a, input, textarea, select, [role='button'], [role='menu'], .document-header, .note-crumbs")) return;
+    if (window.getSelection()?.toString()) return;
+    const frames = [...event.currentTarget.querySelectorAll<HTMLElement>(".margin-document-frame[data-document-id]")]
+      .filter((frame) => frame.offsetParent && frame.querySelector(".cm-content"));
+    let best: { id: string; top: number } | null = null;
+    for (const frame of frames) {
+      const content = frame.querySelector<HTMLElement>(".cm-content")!.getBoundingClientRect();
+      const top = frame.getBoundingClientRect().top;
+      // Lined up with this note's text or further in, and below where it starts: the latest such note wins.
+      if (event.clientX < content.left - 14 || top > event.clientY) continue;
+      if (!best || top >= best.top) best = { id: frame.dataset.documentId!, top };
+    }
+    if (!best) return;
+    const editor = [...document.querySelectorAll<HTMLElement>(`.margin-document-frame[data-document-id="${best.id}"] .cm-editor`)].find((element) => element.offsetParent);
+    if (!editor) return;
+    // The phone keyboard only comes up for focus taken during the tap itself.
+    holdKeyboard();
+    writeAtEndOfNote(best.id, editor);
+  }
+  /**
+   * The AI's latest reply to a note's last paragraph, when it waits for the user: the user answers in that note,
+   * on its next line (below the reply), so the conversation keeps one level of indent.
+   */
+  function repliedTo(note: Conversation) {
+    const last = getEditableDocument(note).blocks.filter((block) => block.content.trim()).at(-1);
+    if (!last || getDocumentBlockAuthorship(last, note.messages) === "ai") return null;
+    return getMarginDocuments(note).filter((child) => child.branchAnchor?.sourceBlockId === last.id && awaitsReply(child)).at(-1) ?? null;
   }
   /** A note that ends with the AI's words (its question) waits for an answer, written on the line under it. */
   function awaitsReply(note: Conversation) {
@@ -8991,7 +9049,7 @@ function WorkspaceAppContent({
   /** A top margin note as its margin shows it: from its window's note down, with breadcrumbs back up when deeper. */
   function renderMarginWindow(top: Conversation, view: "chat" | "graph") {
     const root = noteWindowRoot(top);
-    if (root.id === top.id) return renderMarginFamily(top, view, true);
+    if (root.id === top.id) return <div className="margin-note-window" onClickCapture={writeWhereTapped}>{renderMarginFamily(top, view, true)}</div>;
     const path = getConversationPath(state.conversations, root.id);
     const above = path.slice(path.findIndex((each) => each.id === top.id), -1);
     const page = top.parentId ? state.conversations[top.parentId] : undefined;
@@ -8999,8 +9057,8 @@ function WorkspaceAppContent({
     const open = Boolean(expandedNoteCrumbs[top.id]);
     const shown = open ? crumbs : crumbs.slice(-1);
     const name = (each: Conversation) => each.id === page?.id ? (each.title || "Page")
-      : getEditableDocumentText(each).trim().split(/\r?\n/)[0]?.slice(0, 80) || each.title || "Note";
-    return <div className="margin-note-window">
+      : plainNoteLine(getEditableDocumentText(each), 80) || each.title || "Note";
+    return <div className="margin-note-window" onClickCapture={writeWhereTapped}>
       <nav className={`note-crumbs${open ? " is-open" : ""}`} aria-label="Where this note sits">
         {!open && crumbs.length > 1 ? <><button type="button" className="note-crumb is-more" aria-label="Show the whole path"
           aria-expanded={false} onClick={() => setExpandedNoteCrumbs((current) => ({ ...current, [top.id]: true }))}>…</button>

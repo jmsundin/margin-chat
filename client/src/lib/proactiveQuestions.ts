@@ -12,7 +12,6 @@ import type { AIStance } from "./notebookPrefs";
 
 /** Shorter than this and a line is too thin to question ("Notes", "Todo"). */
 const MIN_PASSAGE_CHARS = 12;
-const MAX_PASSAGE_CHARS = 900;
 
 export interface ProactivePassage {
   /** The paragraph's place: document, block and where it starts. One question per key per session. */
@@ -93,11 +92,10 @@ export function pickProactivePassage(conversation: Conversation, asked: Readonly
   const unit = unitAround(content, offset ?? content.trimEnd().length);
   const start = unit.from, end = start + content.slice(start, unit.to).trimEnd().length;
   let from = start;
-  // Without its heading, list or quote marks, and not so long the note covers a page.
+  // Without its heading, list or quote marks. The whole paragraph, however long: all of it goes to the AI.
   while (from < end && /\s/.test(content[from])) from += 1;
   const marks = LINE_MARKS.exec(content.slice(from));
   if (marks) from += marks[0].length;
-  if (end - from > MAX_PASSAGE_CHARS) from = end - MAX_PASSAGE_CHARS;
   if (end - from < MIN_PASSAGE_CHARS) return null;
   // A note anywhere on this passage (or on the whole block, when its place isn't known) means it was already asked about.
   if (noted.some((note) => note.blockId === blockId && (note.from === undefined || note.to === undefined || (note.from < end && note.to > from)))) return null;
@@ -136,10 +134,11 @@ export function stanceQuestionPrompt(base: string, stance: AIStance): string {
 /** One earlier step of a thread of notes on notes: the words a note was put on, and what the note says. */
 export interface ThinkingStep { about: string; note: string }
 /** The page a thread of notes hangs from, and the notes from the first one down to the one being written in. */
-export interface ThinkingThread { page: { title: string; text: string }; earlierInThisThread: ThinkingStep[] }
+export interface ThinkingThread { page: { title: string; text: string }; earlierInThisThread: ThinkingStep[]; wholeThread: string }
 
-const MAX_THREAD_PAGE_CHARS = 6000;
-const MAX_THREAD_STEP_CHARS = 1200;
+const MAX_THREAD_PAGE_CHARS = 12000;
+const MAX_THREAD_STEP_CHARS = 1500;
+const MAX_WHOLE_THREAD_CHARS = 16000;
 const clip = (text: string, max: number) => text.length > max ? `${text.slice(0, max)}…` : text;
 
 /**
@@ -160,9 +159,53 @@ export function thinkingThread(conversations: Record<string, Conversation>, conv
     current = current.parentId ? conversations[current.parentId] : undefined;
   }
   if (!current) return null;
-  const text = getEditableDocument(current).blocks.map((block) => block.content).join("\n\n").trim();
+  const page = current;
+  const text = getEditableDocument(page).blocks.map((block) => block.content).join("\n\n").trim();
   // Around the passage the thread started from, when the page is too long to send whole.
   const start = steps[0]?.about ? text.indexOf(steps[0].about) : -1;
   const from = text.length <= MAX_THREAD_PAGE_CHARS || start < 0 ? 0 : Math.max(0, Math.min(start - MAX_THREAD_PAGE_CHARS / 2, text.length - MAX_THREAD_PAGE_CHARS));
-  return { page: { title: current.title, text: (from > 0 ? "…" : "") + clip(text.slice(from), MAX_THREAD_PAGE_CHARS) }, earlierInThisThread: steps };
+  // The first note of this thread on the page: every note under it, every branch, goes in the outline.
+  let top: Conversation = conversation;
+  while (top.parentId && top.parentId !== page.id && conversations[top.parentId]) top = conversations[top.parentId];
+  return { page: { title: page.title, text: (from > 0 ? "…" : "") + clip(text.slice(from), MAX_THREAD_PAGE_CHARS) }, earlierInThisThread: steps,
+    wholeThread: wholeThreadOutline(conversations, top, conversation.id) };
+}
+
+/** The notes a note has on its own lines, in the order of those lines (then oldest first). */
+function notesOnNote(conversations: Record<string, Conversation>, note: Conversation) {
+  const order = new Map(getEditableDocument(note).blocks.map((block, index) => [block.id, index]));
+  return Object.values(conversations).filter((child) => child.parentId === note.id && child.document?.marginNote)
+    .sort((a, b) => (order.get(a.branchAnchor?.sourceBlockId ?? "") ?? Infinity) - (order.get(b.branchAnchor?.sourceBlockId ?? "") ?? Infinity)
+      || a.createdAt.localeCompare(b.createdAt));
+}
+
+/**
+ * The whole thread as the user sees it in the margin: each note indented under the note it answers, all
+ * branches and the notes below the one being written in too, so the AI reads the section as one piece.
+ * Lines by the AI start with "AI:", the user's own lines with "Me:".
+ */
+export function wholeThreadOutline(conversations: Record<string, Conversation>, top: Conversation, currentId: string) {
+  const lines: string[] = [];
+  const seen = new Set<string>();
+  const walk = (note: Conversation, depth: number) => {
+    if (seen.has(note.id)) return;
+    seen.add(note.id);
+    const pad = "  ".repeat(depth);
+    const about = note.branchAnchor?.quote?.trim().replace(/\s+/g, " ");
+    lines.push(`${pad}- Note${about ? ` beside "${clip(about, 160)}"` : ""}${note.id === currentId ? " (the note in `document`, being written in now)" : ""}:`);
+    let used = 0;
+    for (const block of getEditableDocument(note).blocks) {
+      const content = block.content.trim();
+      if (!content) continue;
+      const who = getDocumentBlockAuthorship(block, note.messages) === "ai" ? "AI" : "Me";
+      const body = clip(content, Math.max(0, MAX_THREAD_STEP_CHARS - used));
+      used += body.length;
+      lines.push(...body.split(/\r?\n/).map((line, index) => `${pad}    ${index ? "  " : `${who}: `}${line}`));
+      if (used >= MAX_THREAD_STEP_CHARS) break;
+    }
+    for (const child of notesOnNote(conversations, note)) walk(child, depth + 1);
+  };
+  walk(top, 0);
+  const outline = lines.join("\n");
+  return outline.length > MAX_WHOLE_THREAD_CHARS ? `${outline.slice(0, MAX_WHOLE_THREAD_CHARS)}\n…` : outline;
 }

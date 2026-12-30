@@ -68,6 +68,13 @@ describe("Thinks with you: a question after Enter", () => {
     expect(pickProactivePassage(doc([block("e", "", 4)]), new Set(), [], { blockId: "e", offset: 0 })).toBeNull();
   });
 
+  test("a long paragraph is questioned whole, from its first word", () => {
+    const long = `${"The start matters. ".repeat(80)}And the end.`;
+    const passage = pickProactivePassage(doc([block("p", long, 4)]), new Set(), [], { blockId: "p", offset: long.length })!;
+    expect(passage.from).toBe(0);
+    expect(passage.quote).toBe(long);
+  });
+
   test("leans the question the way the user chose", () => {
     expect(stanceQuestionPrompt("Ask.", "neutral")).toContain("even-handed");
     expect(stanceQuestionPrompt("Ask.", "antagonistic")).toContain("without hostility");
@@ -95,5 +102,15 @@ describe("Thinks with you: a question after Enter", () => {
     expect(thread.earlierInThisThread.map((step) => step.about)).toEqual(["Do I deepen my current stack or focus on AI?", "Because they are different technologies."]);
     expect(thread.earlierInThisThread[0].note).toContain("Why are these competing paths?");
     expect(thread.earlierInThisThread[1].note).toBe("(the note in `document`)");
+    // The whole section, other branches and notes below too, indented the way it shows in the margin.
+    const third = { ...note("n3", "n1", "Why are these competing paths?", "Is time the real limit?"), createdAt: "2026-01-02" } as Conversation;
+    const below = note("n4", "n2", "Ok, what are the software skills relevant to AI?", "Python, data work, evals.");
+    const whole = thinkingThread({ ...all, n3: third, n4: below }, second)!.wholeThread;
+    const lines = whole.split("\n");
+    expect(lines[0]).toBe('- Note beside "Do I deepen my current stack or focus on AI?":');
+    expect(whole).toContain('  - Note beside "Because they are different technologies." (the note in `document`, being written in now):');
+    expect(whole).toContain('    - Note beside "Ok, what are the software skills relevant to AI?":');
+    expect(whole).toContain("Python, data work, evals.");
+    expect(whole).toContain("Is time the real limit?");
   });
 });
