@@ -496,6 +496,14 @@ button.document-margin-note-title.is-fold:focus-visible { outline: 2px solid var
 /* The room kept under the last line while the phone keyboard is up belongs to the whole thread, not to each
    note inside it: nested notes keep none, so no blank band opens under a deeper note. */
 .note-child .live-document-host.is-typing-on-phone { padding-bottom: 0; }
+/* Think with me as a conversation: under the AI's reply to your last paragraph, your own note keeps its next line
+   in view (below the reply, at your level), so you go on writing there. The reply's own blank line, just above it
+   and one step in, is where you write to go deeper. */
+.margin-document-family.is-written-on-here > .margin-document-frame > .document-panel > .document-panel-content > .panel-body > .rich-document-editor > .live-document-host > .cm-editor > .cm-scroller > .cm-content > .cm-line.is-resting-end:last-child {
+  display: block !important; height: auto !important; min-height: 1.5em !important; padding-block: 2px !important; overflow: visible !important; }
+.margin-document-family.is-written-on-here > .margin-document-frame > .document-panel > .document-panel-content > .panel-body > .rich-document-editor > .live-document-host > .cm-editor > .cm-scroller > .cm-content > .cm-line.is-resting-end:last-child::before { content: none; }
+@media (pointer: coarse), (max-width: 700px) {
+  .margin-document-family.is-written-on-here > .margin-document-frame > .document-panel > .document-panel-content > .panel-body > .rich-document-editor > .live-document-host > .cm-editor > .cm-scroller > .cm-content > .cm-line.is-resting-end:last-child { min-height: 40px !important; } }
 @media (pointer: coarse), (max-width: 700px) { .live-document-host .cm-content > .cm-line.is-awaiting-answer { min-height: 40px; padding-block: 6px; } }
 /* A side document open in the margin reads like a note there: of its header, only its ⋮ menu stays (its other
    controls come back when it is opened as a page), so nothing unseen sits over its first line. */

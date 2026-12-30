@@ -8908,7 +8908,9 @@ function WorkspaceAppContent({
   }
   function renderMarginFamily(note: Conversation, view: "chat" | "graph", fitContent = false) {
     // A note's own notes show inside it, indented under the lines they answer (see renderNotesOnNote).
-    return <div className="margin-document-family">
+    // Think with me reads like a conversation: the AI's reply sits indented under your paragraph, and you go on
+    // writing at your own level, on the line kept after it, rather than inside the reply (which would indent forever).
+    return <div className={`margin-document-family${repliedTo(note) ? " is-written-on-here" : ""}`}>
       <MarginDocumentFrame data-document-id={note.id} size={note.document?.marginNote?.size} fitContent={fitContent}
         onResize={(size) => handleResizeMarginDocument(note.id, size)}
         onResizePreview={(size) => setMarginResizePreviews((current) => ({ ...current, [note.id]: size ?? undefined }))}
@@ -8992,6 +8994,15 @@ function WorkspaceAppContent({
     // The phone keyboard only comes up for focus taken during the tap itself.
     holdKeyboard();
     writeAtEndOfNote(best.id, editor);
+  }
+  /**
+   * The AI's latest reply to a note's last paragraph, when it waits for the user: the user answers in that note,
+   * on its next line (below the reply), so the conversation keeps one level of indent.
+   */
+  function repliedTo(note: Conversation) {
+    const last = getEditableDocument(note).blocks.filter((block) => block.content.trim()).at(-1);
+    if (!last || getDocumentBlockAuthorship(last, note.messages) === "ai") return null;
+    return getMarginDocuments(note).filter((child) => child.branchAnchor?.sourceBlockId === last.id && awaitsReply(child)).at(-1) ?? null;
   }
   /** A note that ends with the AI's words (its question) waits for an answer, written on the line under it. */
   function awaitsReply(note: Conversation) {
