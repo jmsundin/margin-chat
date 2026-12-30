@@ -88,6 +88,8 @@ interface Props extends ConversationGraphViewProps {
   /** Turn this roadmap on (a new requestId asks again). */
   /** Turns a roadmap on; `learn` opens it as a course instead of on the map. */
   pathRequest?: { id: string; requestId: number; learn?: boolean } | null;
+  /** Goes up by one each time a document from the vault is picked outside the map (the sidebar): Explore gives way to My notes. */
+  notesRequest?: number;
   /** Every roadmap as tiles: Tile view's Roadmaps tab. */
   onShowAllRoadmaps?: () => void;
   /** Document, Tile and Map, shown beside the sidebar's button while the sidebar is closed. */
@@ -100,7 +102,7 @@ const errorMessage = (error: unknown, fallback: string) => error instanceof Erro
 const hostname = (url: string) => { try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return url; } };
 const editable = (target: EventTarget | null) => target instanceof HTMLElement && (target.isContentEditable || Boolean(target.closest("input, textarea, select, [contenteditable]:not([contenteditable='false'])")));
 
-export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSidebar, sidebarOpen, urlMapAIOptions, onSavePublicTopic, publicMapAccount, onCreateMapNote, onSetMapConnection, onRemoveMapNote, onUndoMapEdit, onDismissMapEdit, mapEditMessage, canUndoMapEdit, onAddChildNote, onExpandTopicWithAI, onCancelTopicExpansion, expandingTopicId, topicExpansionProgress, topicExpansionError, onDismissTopicExpansionError, onAddTopicConnections, onSavePrivateAnswer, onKeepExplored, onCreateExploreDocument, onOpenAskAI, onOpenSearch, topicRequest, paths: pathActions, phoneStepSlot = null, pathRequest, onMoreFeatures, onShowAllRoadmaps, viewToggle, onMakeRoomForExplore, publicTopicRequest, ...personalProps }: Props) {
+export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSidebar, sidebarOpen, urlMapAIOptions, onSavePublicTopic, publicMapAccount, onCreateMapNote, onSetMapConnection, onRemoveMapNote, onUndoMapEdit, onDismissMapEdit, mapEditMessage, canUndoMapEdit, onAddChildNote, onExpandTopicWithAI, onCancelTopicExpansion, expandingTopicId, topicExpansionProgress, topicExpansionError, onDismissTopicExpansionError, onAddTopicConnections, onSavePrivateAnswer, onKeepExplored, onCreateExploreDocument, onOpenAskAI, onOpenSearch, topicRequest, notesRequest = 0, paths: pathActions, phoneStepSlot = null, pathRequest, onMoreFeatures, onShowAllRoadmaps, viewToggle, onMakeRoomForExplore, publicTopicRequest, ...personalProps }: Props) {
   const mapTools = useFeature("mapTools");
   const [sourcesFor, setSourcesFor] = useState<string | "add" | null>(null);
   const [addedTopicId, setAddedTopicId] = useState<string | null>(null);
@@ -138,6 +140,13 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
     exploreTopic(topicRequest.topic, topicRequest.via);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [topicRequest]);
+  // A document picked in the sidebar is one of your notes, so the map shows My notes, where that document is.
+  const seenNotesRequest = useRef(notesRequest);
+  useEffect(() => {
+    if (notesRequest === seenNotesRequest.current) return;
+    seenNotesRequest.current = notesRequest;
+    setExploring(false);
+  }, [notesRequest]);
   function chooseSpace(space: MapSpace) {
     // Explore is a scratch map shown in place of your own. It is not remembered, so the map opens on My notes.
     if (space === "explore") openExplore(); else setExploring(false);

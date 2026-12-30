@@ -7172,6 +7172,8 @@ function WorkspaceAppContent({
     saveLastDocumentSheet(next);
   }
 
+  /** Counts documents picked from the sidebar while the map shows: each one takes the map out of Explore to My notes. */
+  const [mapNotesRequest, setMapNotesRequest] = useState(0);
   /** A topic picked in Settings → History opens in Explore, with the map brought out to show it. */
   const [publicTopicRequest, setPublicTopicRequest] = useState<{ node: PublicGraphNode; requestId: number } | null>(null);
   function handleOpenPublicTopic(node: PublicGraphNode) {
@@ -7302,15 +7304,21 @@ function WorkspaceAppContent({
     handleSelectConversation(previousId, replace ? { replaceId: currentId } : { restorePath: false });
   }
 
+  /**
+   * A document picked from the sidebar (or a list like it) is shown, wherever you are. Beside the map the map leaves
+   * Explore for My notes, the document comes back if its pane was closed or lowered, and the map centers on it.
+   */
   function handleRevealConversation(conversationId: string, options: { keepSidebarOpen?: boolean } = {}) {
-    if (mainViewMode === "graph") {
-      setGraphFocusRequest({
-        conversationId,
-        requestId: ++graphFocusRequestCounterRef.current,
-      });
-    }
-
-    handleSelectConversation(conversationId, options);
+    const onMap = showMapModal || mainViewMode === "graph";
+    if (!onMap) { handleSelectConversation(conversationId, options); return; }
+    setMapNotesRequest((count) => count + 1);
+    handleSelectConversation(conversationId, { ...options, nextViewMode: "chat" });
+    if (!showMapModal || shownSheet.mode !== "docked") handleExpandSheet();
+    else raisePeekedSheet();
+    const requestId = ++graphFocusRequestCounterRef.current;
+    // After the map has measured the room the document leaves it.
+    window.setTimeout(() => setGraphFocusRequest((current) => current && current.requestId > requestId ? current
+      : { conversationId, requestId, keepViewMode: true }), 80);
   }
 
   function handleSelectOutlineItem(outlineItemId: string) {
@@ -9603,6 +9611,7 @@ function WorkspaceAppContent({
                     onMakeRoomForExplore={showMapModal ? lowerSheetForExplore : undefined}
                     publicTopicRequest={publicTopicRequest}
                     topicRequest={mapTopicRequest}
+                    notesRequest={mapNotesRequest}
                     onOpenSearch={() => handleOpenSearch()}
                     onAddTopicConnections={handleAddTopicConnections}
                     onSavePrivateAnswer={handleSavePrivateAnswer}
