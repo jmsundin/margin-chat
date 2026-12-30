@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { createDesktopVaultSync, type DesktopVaultSync } from "../desktop/sync/vaultSyncDaemon";
+import { BACKGROUND_SYNC_MS, createDesktopVaultSync, FOCUSED_SYNC_MS, type DesktopVaultSync } from "../desktop/sync/vaultSyncDaemon";
 import { nodeDirectoryHandle } from "../desktop/sync/nodeDirectoryHandle";
 import { nodeVaultFs } from "../desktop/vaultFs.mjs";
 import { createVaultFolders } from "../desktop/vaultFolders.mjs";
@@ -73,7 +73,7 @@ async function edit(device: VaultSync, files: Record<string, VaultFile | null>) 
 
 const NEVER = { set: () => 0, clear: () => undefined };
 
-async function desktop(options: { transport: VaultTransport; home?: string; offline?: () => boolean } ) {
+async function desktop(options: { transport: VaultTransport; home?: string; offline?: () => boolean; timers?: { set(handler: () => void, ms: number): unknown; clear(timer: unknown): void } } ) {
   const home = options.home ?? await mkdtemp(path.join(tmpdir(), "margin-desktop-sync-"));
   const root = path.join(home, "Vault");
   await mkdir(root, { recursive: true });
@@ -96,7 +96,7 @@ async function desktop(options: { transport: VaultTransport; home?: string; offl
     fetch: (() => { throw new Error("The test transport is used instead."); }) as never,
     serverUrl: "https://margin.test",
     transport,
-    timers: NEVER,
+    timers: options.timers ?? NEVER,
     onStatus: (status) => statuses.push(status.state),
     onFolderWritten: (paths) => written.push(paths),
   });
@@ -160,6 +160,19 @@ describe("desktop sync of the vault folder", () => {
     expect(await folderFile(app.root, "~$Sheet.xlsx")).toBe("an office lock file");
     // One document per identity: nothing was duplicated.
     expect(Object.keys(onPhone).filter((name) => name.endsWith(".md") && !name.startsWith(".margin-chat/")).sort()).toEqual(["Known.md", "Plain.md"]);
+  });
+
+  test("checks the cloud often while a window is in front and only every 10 minutes behind other windows", async () => {
+    const remote = cloud();
+    const scheduled: number[] = [];
+    const app = await desktop({ transport: remote.transport, timers: { set: (_handler, ms) => { scheduled.push(ms); return scheduled.length; }, clear: () => undefined } });
+    await app.sync.syncNow();
+    expect(scheduled.at(-1)).toBe(FOCUSED_SYNC_MS);
+    // Every check wakes the database, which sleeps only after 5 quiet minutes.
+    app.sync.setFocused(false);
+    await app.sync.syncNow();
+    expect(scheduled.at(-1)).toBe(BACKGROUND_SYNC_MS);
+    expect(BACKGROUND_SYNC_MS).toBeGreaterThan(5 * 60_000);
   });
 
   test("a cloud change pulled into the folder uploads nothing; a save in the app uploads once", async () => {

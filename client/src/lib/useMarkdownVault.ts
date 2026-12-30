@@ -80,6 +80,9 @@ export interface VaultFetchStatus {
   finished?: boolean;
 }
 
+/** How often a hidden desktop window checks the cloud. Every check wakes the database (set to 15 s before 2026-12-30). */
+const HIDDEN_DESKTOP_REFRESH_MS = 10 * 60_000;
+
 export function useMarkdownVault(args: {
   user: AuthenticatedUser;
   storageUserId?: string;
@@ -1057,14 +1060,17 @@ export function useMarkdownVault(args: {
 
   useEffect(() => {
     if (!ready) return;
+    let lastHiddenRefresh = Date.now();
     const refresh = () => {
       if (document.visibilityState === "hidden") {
         // A phone may close a hidden app without another event, so keep a copy before saving.
         rescueUnsavedEdits();
         if (localSaveTimer.current !== undefined || stateRef.current !== displayedState.current) saveNow();
         // A browser tab rests while hidden. The desktop app keeps its vault folder and the cloud in step while
-        // its window is behind others or minimized, as people edit in the browser or in other apps meanwhile.
-        if (!isDesktopApp()) return;
+        // its window is behind others or minimized, as people edit in the browser or in other apps meanwhile,
+        // but only now and then: every check wakes the database, which sleeps after 5 quiet minutes.
+        if (!isDesktopApp() || Date.now() - lastHiddenRefresh < HIDDEN_DESKTOP_REFRESH_MS) return;
+        lastHiddenRefresh = Date.now();
       }
       scheduleAutomaticRefresh();
     };
