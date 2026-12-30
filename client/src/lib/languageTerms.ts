@@ -155,7 +155,9 @@ export function useLanguageTerms({ userId, enabled = true }: { userId: string; e
     if (!enabled) return undefined;
     account.current = true;
     void sync();
-    const interval = window.setInterval(() => void sync(), 5 * 60_000);
+    // Only while the app is on screen: a hidden window's pulls kept the database awake around the clock.
+    // Coming back into view pulls at once, and a change made here still syncs on its own timer.
+    const interval = window.setInterval(() => { if (document.visibilityState !== "hidden") void sync(); }, 5 * 60_000);
     const onVisible = () => { if (document.visibilityState === "visible") void sync(); };
     const onOnline = () => { account.current = true; void sync(); };
     document.addEventListener("visibilitychange", onVisible);

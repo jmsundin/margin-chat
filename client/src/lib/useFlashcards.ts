@@ -150,7 +150,8 @@ export function useFlashcards({ userId, conversations, enabled = true }: { userI
   useEffect(() => {
     if (!loaded || !enabled) return;
     void sync();
-    const interval = window.setInterval(() => void sync(), PULL_EVERY_MS);
+    // Only while the app is on screen: a hidden window's pulls kept the database awake around the clock.
+    const interval = window.setInterval(() => { if (document.visibilityState !== "hidden") void sync(); }, PULL_EVERY_MS);
     const onVisible = () => { if (document.visibilityState === "visible") void sync(); };
     const onOnline = () => { accountSync.current = true; void sync(); };
     document.addEventListener("visibilitychange", onVisible);
