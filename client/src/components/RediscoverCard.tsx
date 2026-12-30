@@ -38,6 +38,16 @@ export function rediscoverShouldWait(root: ParentNode = document) {
   return !!root.querySelector(REDISCOVER_WAITS_FOR);
 }
 
+/**
+ * On a phone, the keyboard is up while the caret is in a page, a note or a box, and the card would
+ * sit right over what is being written (a tap on that text then hit Open). It waits until editing stops.
+ */
+export function rediscoverWaitsForKeyboard(active: Element | null = typeof document === "undefined" ? null : document.activeElement,
+  phone = typeof window !== "undefined" && !!window.matchMedia?.("(max-width: 720px) and (pointer: coarse)").matches) {
+  if (!phone || !active) return false;
+  return (active as HTMLElement).isContentEditable || active.getAttribute("contenteditable") === "true" || /^(INPUT|TEXTAREA|SELECT)$/u.test(active.tagName);
+}
+
 const FEEDBACK: Partial<Record<RediscoverAnswer, string>> = {
   glad: "It will come back later, a little further apart each time.",
   notNow: "It will come back in about two weeks.",
@@ -98,7 +108,7 @@ export default function RediscoverCard({ ready, state, activeId, onOpen, onConne
     if (!ready || !on || !settingsLoaded || tried.current) return;
     let timer = 0;
     const attempt = () => {
-      if (rediscoverShouldWait()) { timer = window.setTimeout(attempt, WAIT_AGAIN_MS); return; }
+      if (rediscoverShouldWait() || rediscoverWaitsForKeyboard()) { timer = window.setTimeout(attempt, WAIT_AGAIN_MS); return; }
       // Never in the middle of writing or reading: it waits for a pause.
       if (rediscoverInterrupts()) { timer = window.setTimeout(attempt, 1000); return; }
       tried.current = true;

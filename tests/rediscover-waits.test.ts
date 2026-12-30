@@ -25,3 +25,16 @@ test("the Rediscover card waits for a pause in typing, clicking or scrolling", a
   expect(rediscoverInterrupts(10_000, 9_000)).toBe(true);
   expect(rediscoverInterrupts(10_000 + REDISCOVER_PAUSE_MS, 10_000)).toBe(false);
 });
+
+test("on a phone the Rediscover card waits while the keyboard is up for a page, note or box", async () => {
+  const { rediscoverWaitsForKeyboard } = await import("../client/src/components/RediscoverCard");
+  const editor = document.createElement("div"); editor.setAttribute("contenteditable", "true");
+  const box = document.createElement("textarea");
+  const button = document.createElement("button");
+  expect(rediscoverWaitsForKeyboard(editor as any, true)).toBe(true);
+  expect(rediscoverWaitsForKeyboard(box as any, true)).toBe(true);
+  expect(rediscoverWaitsForKeyboard(button as any, true)).toBe(false);
+  expect(rediscoverWaitsForKeyboard(null, true)).toBe(false);
+  // A computer's card still comes on a pause in typing, as before.
+  expect(rediscoverWaitsForKeyboard(editor as any, false)).toBe(false);
+});
