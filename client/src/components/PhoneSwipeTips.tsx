@@ -65,7 +65,7 @@ export default function PhoneSwipeTips({ active, hasSideDocs }: { active: boolea
   const title = due === "title";
   return createPortal(<div className={`phone-swipe-tip is-${due}`} role="status" style={title ? { top: top + 8 } : undefined}>
     <span className="phone-swipe-tip-arrow" aria-hidden="true">←</span>
-    <span>{title ? "Swipe the title for side docs" : "Swipe the page for margin notes"}</span>
+    <span>{title ? "Swipe the title for side docs" : "Swipe the page to read note titles"}</span>
     <button type="button" aria-label="Hide this tip" onClick={() => markSeen(title ? TITLE_KEY : PAGE_KEY)}>×</button>
   </div>, document.body);
 }

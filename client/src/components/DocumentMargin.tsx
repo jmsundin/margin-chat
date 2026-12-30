@@ -2,8 +2,8 @@ import OpenBesideIcon from "./OpenBesideIcon";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import "./DocumentMargin.css";
-import { MobileKeyboardDirect, useMobileKeyboard } from "./MobileKeyboard";
-import PhoneNotePills, { PAGE_NOTES_SWIPE_EVENT, PhoneNotesButton, pageSwipeDirection, scrollsSidewaysFirst } from "./PhoneNotePills";
+import { MobileKeyboardDirect } from "./MobileKeyboard";
+import PhoneNotePills, { PAGE_NOTES_SWIPE_EVENT, pageSwipeDirection, scrollsSidewaysFirst } from "./PhoneNotePills";
 import { DEFAULT_NOTEBOOK_PREFS, readNotebookPrefs, subscribeNotebookPrefs } from "../lib/notebookPrefs";
 
 export interface DocumentMarginItem {
@@ -627,8 +627,7 @@ export default function DocumentMargin({ bodyRef, documentId, label, items, widt
     };
   }, [bodyRef, sheet, marks]);
   const closeNotes = useCallback(() => setNotesOut(false), []);
-  const { overlayOpen } = useMobileKeyboard();
-  // Several documents sit side by side in the phone's row: only the one on screen shows its Notes button and pills.
+  // Several documents sit side by side in the phone's row: only the one on screen shows its note pills.
   const [onScreen, setOnScreen] = useState(true);
   useEffect(() => {
     const panel = sheet && marks ? bodyRef.current?.closest<HTMLElement>(".document-panel") : null;
@@ -836,14 +835,10 @@ export default function DocumentMargin({ bodyRef, documentId, label, items, widt
       body.scrollTop += event.deltaY;
     }}>
     {linkedRule ? <style>{linkedRule}</style> : null}
-    {sheet && onScreen && items.length ? createPortal(<>
-      {notesOut && !sheetFull ? <PhoneNotePills bodyRef={bodyRef} label={label} openId={openId} onOpen={setOpenId} onClose={closeNotes}
-        entries={items.map((item) => ({ id: item.id, name: bubbleText(item), ai: item.ai, pending: item.pending, document: item.kind === "document" }))} /> : null}
-      {!openId && !overlayOpen ? <PhoneNotesButton count={items.length} out={notesOut} onToggle={() => {
-        setNotesOut((out) => !out);
-        if (!notesOut) window.dispatchEvent(new Event(PAGE_NOTES_SWIPE_EVENT));
-      }} /> : null}
-    </>, asideRef.current?.closest(".app-shell") ?? document.body) : null}
+    {sheet && onScreen && items.length && !sheetFull ? createPortal(<PhoneNotePills bodyRef={bodyRef} label={label} openId={openId} out={notesOut} onClose={closeNotes}
+      onOpen={(id) => { setNotesOut(false); setOpenId(id); }}
+      entries={items.map((item) => ({ id: item.id, name: bubbleText(item), ai: item.ai, pending: item.pending, document: item.kind === "document" }))} />,
+      asideRef.current?.closest(".app-shell") ?? document.body) : null}
     {/* With the titles out, a tap anywhere else (even inside an HTML page, whose taps never reach
         this document) lands here and tucks them back into the margin. */}
     {tabsOut ? <div className="document-margin-tabs-backdrop" aria-hidden="true" onPointerDown={() => setTabsOut(false)} /> : null}
