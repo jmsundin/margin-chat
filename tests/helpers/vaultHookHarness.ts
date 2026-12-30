@@ -1199,8 +1199,11 @@ async function checkDesktopGate() {
 
   // The app's window is behind the browser or minimized (macOS reports it hidden) while people edit in the
   // browser and in other apps: the folder and the cloud still meet, both ways, without the window coming back.
+  // A hidden window checks the cloud only every 10 minutes (each check wakes the database), so time moves on.
   await act(async () => { await current.vault.syncNow(); });
   Object.defineProperty(browser.document, "visibilityState", { configurable: true, value: "hidden" });
+  const realNow = Date.now;
+  Date.now = () => realNow() + 11 * 60_000;
   try {
     await remote.commit(user.id, [{ path: "Docs/from-browser.md", content: doc("from-browser", "Written in the browser while the app was hidden."), baseRevision: null }]);
     await writeText(second.handle, "Docs/from-editor.md", "# From another editor\n\nSaved in the folder while the app was hidden.\n");
@@ -1212,6 +1215,7 @@ async function checkDesktopGate() {
       return Object.entries(files).some(([path, entry]: [string, any]) => path.endsWith(".md") && !entry.deleted && path.includes("from-editor"));
     }, "A file saved in the folder did not reach the cloud while the app's window was hidden.");
   } finally {
+    Date.now = realNow;
     Object.defineProperty(browser.document, "visibilityState", { configurable: true, value: "visible" });
   }
   checks.push("with the window hidden, the folder and the cloud still sync both ways");

@@ -22,8 +22,14 @@ import { nodeDirectoryHandle } from "./nodeDirectoryHandle";
 
 /** While a window is in front, the cloud is asked for other devices' changes this often. */
 export const FOCUSED_SYNC_MS = 15_000;
-/** Otherwise this often. */
-export const BACKGROUND_SYNC_MS = 60_000;
+/**
+ * Otherwise this often. Every check wakes the database, which sleeps only after 5 quiet minutes, so an app
+ * left open behind other windows checks rarely. Bringing a window forward syncs at once, and changes in the
+ * folder still upload within a second. Set to every minute before 2026-12-30.
+ */
+export const BACKGROUND_SYNC_MS = 10 * 60_000;
+/** A missing folder (an unplugged drive) is looked for again this often; this check stays on this computer. */
+export const MISSING_FOLDER_CHECK_MS = 60_000;
 /** A failed sync is tried again after this, doubling each time up to RETRY_MAX_MS. */
 export const RETRY_FIRST_MS = 5_000;
 export const RETRY_MAX_MS = 5 * 60_000;
@@ -216,7 +222,7 @@ export function createDesktopVaultSync(options: DesktopSyncOptions) {
     if (error instanceof FolderUnavailableError) {
       publish({ state: "attention", attention: { reason: "missing", message } });
       // Look for it again now and then, such as after its drive is plugged back in.
-      return BACKGROUND_SYNC_MS;
+      return MISSING_FOLDER_CHECK_MS;
     }
     if (isSignedOut(error)) {
       signedOut = true;
