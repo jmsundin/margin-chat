@@ -40,7 +40,9 @@ export default function MarginDocumentFrame({ size, label = "margin note", onRes
     pointerId: number; x: number; y: number; start: MarginDocumentSize; next: MarginDocumentSize;
     /** Fitting its content with no cap: a drag only sideways keeps it growing with its lines. */
     grows: boolean;
-    element: HTMLButtonElement; cursor: string; userSelect: string;
+    /** -1 for the left edge: dragging it left makes the note wider. */
+    direction: 1 | -1;
+    element: HTMLElement; cursor: string; userSelect: string;
   } | null>(null);
 
   useEffect(() => {
@@ -60,7 +62,8 @@ export default function MarginDocumentFrame({ size, label = "margin note", onRes
       const current = drag.current;
       if (!current || current.pointerId !== event.pointerId) return;
       event.preventDefault();
-      current.next = getMarginDocumentSize({ width: current.start.width + event.clientX - current.x, height: current.start.height + event.clientY - current.y });
+      // Its edges change only its width; a note that fits its lines keeps growing with them.
+      current.next = getMarginDocumentSize({ width: current.start.width + (event.clientX - current.x) * current.direction, height: current.start.height });
       setPreview(current.next);
       callbacks.current.onResizePreview?.(current.next);
     };
@@ -91,8 +94,11 @@ export default function MarginDocumentFrame({ size, label = "margin note", onRes
   }} className={`margin-document margin-document-frame${preview ? " is-resizing" : ""}${fitContent ? " is-fit-content" : ""}${fitContent && capped ? " is-capped" : ""}${className ? ` ${className}` : ""}`}
     style={{ ...style, width: renderedSize.width, ...(fitContent && !preview ? { height: "auto", maxHeight: capped ? renderedSize.height : "none" } : { height: renderedSize.height, maxHeight: "none" }) }}>
     {children}
-    <button type="button" className="margin-document-resize" aria-label={`Resize ${label}`} aria-describedby={instructionsId}
-      title="Drag to resize. Use arrow keys for width and height, Shift for larger steps. Double-click to reset."
+    {(["left", "right"] as const).map((edge) => <div key={edge} role="separator" aria-orientation="vertical" tabIndex={0}
+      className={`margin-document-resize-edge is-${edge}`} data-note-resize-edge={edge}
+      aria-label={`Resize ${label} from the ${edge}`} aria-describedby={instructionsId}
+      aria-valuemin={MIN_SIZE.width} aria-valuemax={MAX_SIZE.width} aria-valuenow={renderedSize.width}
+      title={`Drag the ${edge} edge to make the note wider or narrower. Double-click to reset.`}
       onPointerDown={(event) => {
         if (event.button !== 0 || event.isPrimary === false || drag.current) return;
         event.preventDefault();
@@ -102,8 +108,8 @@ export default function MarginDocumentFrame({ size, label = "margin note", onRes
         // A note that fits its content starts the drag from the size it shows.
         const frame = event.currentTarget.parentElement;
         const start = fitContent && frame ? getMarginDocumentSize({ width: frame.offsetWidth || renderedSize.width, height: frame.offsetHeight || renderedSize.height }) : renderedSize;
-        drag.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, start, next: start, grows: fitContent && !capped, element: event.currentTarget, cursor: document.body.style.cursor, userSelect: document.body.style.userSelect };
-        document.body.style.cursor = "nwse-resize";
+        drag.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, start, next: start, grows: fitContent && !capped, direction: edge === "left" ? -1 : 1, element: event.currentTarget, cursor: document.body.style.cursor, userSelect: document.body.style.userSelect };
+        document.body.style.cursor = "col-resize";
         document.body.style.userSelect = "none";
         setPreview(start);
       }}
@@ -112,19 +118,19 @@ export default function MarginDocumentFrame({ size, label = "margin note", onRes
         event.preventDefault();
         event.stopPropagation();
         const step = event.shiftKey ? 80 : 20;
+        // The left edge moves the other way: ← widens the note from its left.
+        const wider = edge === "left" ? "ArrowLeft" : "ArrowRight", narrower = edge === "left" ? "ArrowRight" : "ArrowLeft";
         // A note growing with its lines keeps growing when only its width changes.
         const tall = fitContent && !capped ? MAX_SIZE.height : renderedSize.height;
         const shown = event.currentTarget.parentElement?.offsetHeight || renderedSize.height;
         const next = event.key === "Home" ? MIN_SIZE : event.key === "End" ? MAX_SIZE : {
-          width: renderedSize.width + (event.key === "ArrowRight" ? step : event.key === "ArrowLeft" ? -step : 0),
+          width: renderedSize.width + (event.key === wider ? step : event.key === narrower ? -step : 0),
           height: event.key === "ArrowDown" ? Math.min(tall, shown) + step : event.key === "ArrowUp" ? Math.min(tall, shown) - step : tall,
         };
         onResize(getMarginDocumentSize(next));
       }}
       // Double-click resets: a note that fits its content grows with its lines again.
-      onDoubleClick={(event) => { event.preventDefault(); event.stopPropagation(); onResize(fitContent ? { width: DEFAULT_SIZE.width, height: MAX_SIZE.height } : { ...DEFAULT_SIZE }); }}>
-      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 13 13 5M10 13l3-3" /></svg>
-    </button>
-    <span id={instructionsId} className="margin-document-resize-instructions">{renderedSize.width} pixels wide, {renderedSize.height} pixels tall. Drag or use arrow keys to resize. Hold Shift for larger steps. Home sets the minimum size; End sets the maximum.</span>
+      onDoubleClick={(event) => { event.preventDefault(); event.stopPropagation(); onResize(fitContent ? { width: DEFAULT_SIZE.width, height: MAX_SIZE.height } : { ...DEFAULT_SIZE }); }} />)}
+    <span id={instructionsId} className="margin-document-resize-instructions">{renderedSize.width} pixels wide, {renderedSize.height} pixels tall. Drag either side edge to change the width, or use the arrow keys. Hold Shift for larger steps. Home sets the minimum size; End sets the maximum.</span>
   </div>;
 }

@@ -35,7 +35,7 @@ export interface DocumentMarginItem {
   stack?: { id: string; label: string; onOpen: () => void }[];
   /** Room the open note needs beyond the usual note width: the narrow margin for its own notes. */
   extraWidth?: number;
-  /** The width this note was resized to (drag its corner); unset, it opens at the margin's usual note width. */
+  /** The width this note was resized to (drag its left or right edge); unset, it opens at the margin's usual note width. */
   width?: number;
   /** A side document kept in the margin (not a note): its card ends with "Open as page", which is `onOpenBeside`. */
   kind?: "document";
@@ -307,6 +307,9 @@ function useNoteSheet(marks: boolean) {
  * scrolls with the text; notes about the whole document come first, at the top. When notes
  * would overlap, later ones move down and a line keeps them tied to their passage.
  */
+/** Room between a shown note's right resize edge and the document's right resize edge. */
+const NOTE_EDGE_CLEARANCE = 16;
+
 export default function DocumentMargin({ bodyRef, documentId, label, items, width, activeId, activeNoteKey, onHeightChange, marks = false, noteWidth = 280, onWidenChange, fixedWidth = false }: Props) {
   const asideRef = useRef<HTMLElement>(null);
   const trackRef = useRef<HTMLDivElement>(null);
@@ -690,7 +693,8 @@ export default function DocumentMargin({ bodyRef, documentId, label, items, widt
     if (!beside || !shownKey) { frame.style.removeProperty("--margin-note-overhang"); return; }
     const right = aside.getBoundingClientRect().right;
     const notes = [...aside.querySelectorAll<HTMLElement>(".document-margin-mark-note.is-shown")];
-    const overhang = Math.max(0, ...notes.map((note) => Math.ceil(note.getBoundingClientRect().right - right)));
+    // Past the note's own right resize edge too, so the two grips never sit on one line.
+    const overhang = Math.max(0, ...notes.map((note) => Math.ceil(note.getBoundingClientRect().right + NOTE_EDGE_CLEARANCE - right)));
     if (overhang) frame.style.setProperty("--margin-note-overhang", `${overhang}px`);
     else frame.style.removeProperty("--margin-note-overhang");
     return () => { frame.style.removeProperty("--margin-note-overhang"); };
