@@ -51,6 +51,11 @@ jobs:
           sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
           sudo apt-get install -y postgresql-client-17
           echo "/usr/lib/postgresql/17/bin" >> "$GITHUB_PATH"
+      # Production has the PostGIS extension enabled, so its dump creates it; the app doesn't use it.
+      - name: Add PostGIS to the throwaway database server
+        run: >-
+          docker exec "${{ job.services.postgres.id }}" bash -c
+          "apt-get update -qq && apt-get install -y -qq --no-install-recommends postgresql-17-postgis-3"
       - name: Restore the newest backups and check them
         env:
           OFFSITE_BACKUP_S3_ENDPOINT: ${{ secrets.OFFSITE_BACKUP_S3_ENDPOINT }}

@@ -9,7 +9,7 @@ The same run also copies the Postgres database (accounts, billing ledger, chats,
 ## Checks and alerts
 
 - **Failure alert.** When a daily backup or a weekly restore check fails, the run opens an issue named "Backup failing: …" assigned to the repository owner (GitHub emails the assignee) or comments on the one already open. The next good run closes it.
-- **Weekly restore check.** Every Sunday the **Backup restore check** workflow downloads the newest database dump, restores it into a throwaway Postgres 17 database with pgvector, and checks that every dumped table came back and that `marginchat_users` has rows. It also restores the newest vault backup into a scratch folder, which checks every file's size and SHA-256. Either check fails if its newest backup is more than 36 hours old, which catches a daily job that quietly stopped. The run's summary page lists what was restored. It never connects to production.
+- **Weekly restore check.** Every Sunday the **Backup restore check** workflow downloads the newest database dump, restores it into a throwaway Postgres 17 database with pgvector and PostGIS, and checks that every dumped table came back and that `marginchat_users` has rows. It also restores the newest vault backup into a scratch folder, which checks every file's size and SHA-256. Either check fails if its newest backup is more than 36 hours old, which catches a daily job that quietly stopped. The run's summary page lists what was restored. It never connects to production.
 - GitHub turns off scheduled workflows in a public repository after 60 days without a commit. If that ever happens, GitHub emails the owner; re-enable both workflows under **Actions**.
 
 ## Retention
@@ -54,7 +54,7 @@ Download a dump from the bucket's `postgres/` folder, then restore it into an em
 pg_restore --no-owner --no-privileges --dbname="postgresql://…new database…" 20261025072300.dump
 ```
 
-Use `pg_restore` 17 or newer. The weekly restore check does exactly this into a throwaway database; its run summary shows the last good restore. To restore the production database itself to a recent moment, use Neon's own restore (Branches → the production branch → Restore) within its history window first: it is faster and keeps everything up to that second.
+Use `pg_restore` 17 or newer, and a server that offers the pgvector and PostGIS extensions (Neon does): production has both enabled, so the dump creates both. The weekly restore check does exactly this into a throwaway database; its run summary shows the last good restore. To restore the production database itself to a recent moment, use Neon's own restore (Branches → the production branch → Restore) within its history window first: it is faster and keeps everything up to that second.
 
 ### The vault store
 
