@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { backupBlobStore, createNeonReleaseProvider, mapLimit, restoreBlobBackup, validateBlobStoreTokens } from "../scripts/release/providers.mjs";
+import { backupBlobStore, readBlobBackup, createNeonReleaseProvider, mapLimit, restoreBlobBackup, validateBlobStoreTokens } from "../scripts/release/providers.mjs";
 
 const hash = (value: string | Buffer) => createHash("sha256").update(value).digest("hex");
 const sourceToken = "vercel_blob_rw_sourceStore_fake";
@@ -450,6 +450,22 @@ describe("release Blob providers", () => {
     await expect(backupBlobStore({ releaseId: "forbidden", sourceToken, backupToken, sdk: fake.sdk, sleep: async (ms: number) => { waits.push(ms); } }))
       .rejects.toThrow(/Private Blob read failed \(Error: Vercel Blob: Failed to fetch blob: 403 Forbidden\)/);
     expect(waits).toHaveLength(0);
+  });
+
+  test("retries when an off-site bucket has a brief internal error, so one bad read doesn't fail a whole restore", async () => {
+    const fake = blobFake();
+    seedVault(fake);
+    const { inventory } = await backupBlobStore({ releaseId: "bucket-hiccup", sourceToken, backupToken, sdk: fake.sdk });
+    let failures = 1;
+    // The error Cloudflare R2 gave the weekly restore check on 2026-12-27.
+    const bucket = { ...fake.sdk, get: async (pathname: string, options: any) => {
+      if (failures-- > 0) throw Object.assign(new Error("We encountered an internal error. Please try again."), { code: "InternalError" });
+      return fake.sdk.get(pathname, options);
+    } };
+    const waits: number[] = [];
+    const result = await readBlobBackup({ inventory, backupSdk: bucket, backupToken, sleep: async (ms: number) => { waits.push(ms); } } as any);
+    expect(result.objectCount).toBe(inventory.objects.length);
+    expect(waits).toHaveLength(1);
   });
 
   test("stops starting new parallel work after the first failure", async () => {

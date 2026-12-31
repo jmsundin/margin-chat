@@ -295,6 +295,8 @@ const isRateLimited = (error) => error?.constructor?.name === "BlobServiceRateLi
  * store, suspended store and other 4xx errors fail at once. */
 const isTransient = (error) => {
   const names = [error?.constructor?.name, error?.name];
+  // What an S3-compatible bucket such as R2 answers when it is briefly unwell.
+  if (["InternalError", "ServiceUnavailable", "SlowDown", "RequestTimeout"].includes(error?.code) || /encountered an internal error/iu.test(error?.message ?? "")) return true;
   if (names.some((name) => ["BlobServiceNotAvailable", "BlobUnknownError", "BlobRequestAbortedError", "TimeoutError", "AbortError"].includes(name))) return true;
   const text = `${error?.message ?? ""} ${error?.cause?.code ?? ""} ${error?.cause?.message ?? ""}`;
   return /\b5\d\d\b|fetch failed|socket|ECONNRESET|ECONNREFUSED|ETIMEDOUT|EPIPE|ENOTFOUND|EAI_AGAIN|UND_ERR|other side closed|network|timed? ?out/iu.test(text);
