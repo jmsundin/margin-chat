@@ -1,6 +1,8 @@
 /* Phones: a page's margin notes as pills at its right edge, level with their passages. Tucked, each pops out only as far
    as the margin beside the text (--peek); swiped out, they show their titles over the page's edge. The page keeps its width. */
-.phone-note-pills { position: fixed; inset: 0; z-index: 58; pointer-events: none; overflow: hidden; }
+/* clip, not just hidden: a hidden box can still be scrolled, and focusing a tapped tab scrolled the whole layer sideways so
+   tucked tabs slid out blank over the words. */
+.phone-note-pills { position: fixed; inset: 0; z-index: 58; pointer-events: none; overflow: hidden; overflow: clip; }
 .phone-note-pill { position: absolute; right: 0; display: flex; align-items: center; gap: 7px; max-width: min(240px, 64vw); min-height: 36px; padding: 7px 12px 7px 11px;
   border: 0; border-radius: 18px 0 0 18px; background: #1d1c1a; color: #fff; font: inherit; font-size: .82rem; font-weight: 600; line-height: 1.25; text-align: left;
   box-shadow: 0 6px 16px rgb(0 0 0 / .24); pointer-events: auto; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent;
