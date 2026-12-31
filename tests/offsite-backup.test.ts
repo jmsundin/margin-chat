@@ -40,7 +40,7 @@ function vercelBlobFake() {
 const xml = (value: string) => value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 /** Just enough of the S3 API (PUT, GET, HEAD, ListObjectsV2) for Bun's S3 client, like an R2 bucket. */
-function fakeBucket({ pageSize = 2 } = {}) {
+function fakeBucket({ pageSize = 2, weakReads = false } = {}) {
   const objects = new Map<string, { bytes: Uint8Array; type: string; etag: string }>();
   const requests: string[] = [];
   let serial = 0;
@@ -79,7 +79,7 @@ function fakeBucket({ pageSize = 2 } = {}) {
     const record = objects.get(key);
     if (!record) return new Response(`<?xml version="1.0"?><Error><Code>NoSuchKey</Code></Error>`, { status: 404, headers: { "content-type": "application/xml" } });
     return new Response(request.method === "HEAD" ? null : record.bytes, { headers: {
-      "content-type": record.type, etag: record.etag.replace(/"/g, ""), "content-length": String(record.bytes.length), "last-modified": new Date().toUTCString(),
+      "content-type": record.type, etag: weakReads && /^(text|application\/json)/.test(record.type) ? `W/${record.etag}` : record.etag.replace(/"/g, ""), "content-length": String(record.bytes.length), "last-modified": new Date().toUTCString(),
     } });
   } });
   const env = {
@@ -91,6 +91,46 @@ function fakeBucket({ pageSize = 2 } = {}) {
   };
   return { objects, requests, server, env, sdk: () => createS3BlobSdk(offsiteConfig(env)) };
 }
+
+/** Cloudflare compresses text on the way out, so R2 reads give text a weak ETag while listings give the plain one. */
+describe("an off-site bucket that gives text weak ETags on reads", () => {
+  test("still reuses unchanged files, also from inventories that recorded the weak form", async () => {
+    const production = vercelBlobFake();
+    const vault = createVaultService({ storage: createBlobVaultStorage({ BLOB_READ_WRITE_TOKEN: sourceToken }, production), env: {} });
+    const bucket = fakeBucket({ weakReads: true });
+    const directory = await mkdtemp(join(tmpdir(), "margin-offsite-weak-"));
+    try {
+      await vault.commit("jon", ["One", "Two", "Three"].map((name) => ({ path: `${name}.md`, content: `# ${name}`, baseRevision: null })));
+      const bodies = [...production.objects.keys()].filter((key) => key.includes("/files/"));
+      const reads: string[] = [];
+      const source = { ...production, get: (pathname: string) => { reads.push(pathname); return production.get(pathname); } };
+      const backup = async (day: string, onProgress?: (line: string) => void) => {
+        reads.length = 0;
+        return runOffsiteBackup({ env: bucket.env, sdk: source, backupSdk: bucket.sdk(), now: () => new Date(`2026-12-${day}T07:23:00Z`), onProgress });
+      };
+      const first = await backup("01");
+      expect(reads.filter((key) => bodies.includes(key))).toHaveLength(bodies.length);
+      await backup("02");
+      expect(reads.filter((key) => bodies.includes(key))).toEqual([]);
+
+      // What the backups before this fix saved: "W/"abc"" for every text file.
+      const saved = bucket.objects.get("releases/20261202072300-daily/inventory.json")!;
+      const legacy = JSON.parse(Buffer.from(saved.bytes).toString("utf8"));
+      for (const object of legacy.objects) if (/^(text|application\/json)/.test(object.contentType)) object.backupEtag = `"W/${object.backupEtag}`;
+      expect(legacy.objects.some((object: any) => object.backupEtag.startsWith('"W/"'))).toBe(true);
+      saved.bytes = new Uint8Array(Buffer.from(JSON.stringify(legacy)));
+      const restored = await restoreOffsiteBackup({ env: bucket.env, directory, backupId: "20261202072300-daily", backupSdk: bucket.sdk() });
+      expect(restored.objectCount).toBe(first.objectCount);
+      const lines: string[] = [];
+      await backup("03", (line) => lines.push(line));
+      expect(reads.filter((key) => bodies.includes(key))).toEqual([]);
+      expect(lines.join("\n")).not.toContain("copied again");
+    } finally {
+      bucket.server.stop(true);
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+});
 
 describe("off-site backups", () => {
   const production = vercelBlobFake();

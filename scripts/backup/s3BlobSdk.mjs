@@ -10,8 +10,9 @@ export function createS3BlobSdk({ endpoint, bucket, accessKeyId, secretAccessKey
     if (typeof value !== "string" || !value.trim()) throw new Error(`The off-site backup bucket needs its ${name}.`);
   }
   const client = new S3Client({ endpoint, bucket, accessKeyId, secretAccessKey, region });
-  // Providers differ in quoting ETags between listings and reads; backups compare them.
-  const etag = (value) => typeof value === "string" && value ? `"${value.replace(/^"|"$/gu, "")}"` : value;
+  // Providers differ in quoting ETags between listings and reads, and Cloudflare marks the ETag of
+  // text it can compress as weak (W/"...") on reads only; backups compare the two.
+  const etag = (value) => typeof value === "string" && value ? `"${value.replace(/^W\//u, "").replace(/^"|"$/gu, "")}"` : value;
   const missing = (error) => error?.code === "NoSuchKey" || error?.code === "NotFound" || /\b404\b/u.test(error?.message ?? "");
 
   return {

@@ -257,6 +257,9 @@ function strongEtag(etag) {
   return etag;
 }
 
+/** Off-site inventories written before 2026-12-31 recorded a weak ETag as `"W/"abc"`; the listing says `"abc"`. */
+const sameBackupEtag = (stored, recorded) => stored === recorded || stored === recorded.replace(/^"W\/"/u, '"');
+
 function safeBlobPathname(value) {
   return typeof value === "string" && value.length > 0 && !value.startsWith("/") &&
     !/[\\\u0000-\u001f\u007f]/.test(value) && !value.split("/").some((part) => !part || part === "." || part === "..");
@@ -564,7 +567,7 @@ async function verifyInventoryObjects(sdk, token, inventory, { concurrency = BLO
   const progress = progressReporter(onProgress, label, inventory.objects.length);
   await mapLimit(inventory.objects, concurrency, async (object) => {
     const stored = await readBlob(sdk, token, object.backupPathname);
-    if (stored.etag !== object.backupEtag || stored.bytes.length !== object.size || sha256(stored.bytes) !== object.sha256 || stored.contentType !== object.contentType) throw new Error("Blob backup integrity verification failed.");
+    if (!sameBackupEtag(stored.etag, object.backupEtag) || stored.bytes.length !== object.size || sha256(stored.bytes) !== object.sha256 || stored.contentType !== object.contentType) throw new Error("Blob backup integrity verification failed.");
     if (isVaultManifest(object.pathname)) manifests.set(object.pathname, stored.bytes);
     if (vaultShardPath.test(object.pathname)) {
       verifyShard(object.pathname, stored.bytes);
@@ -600,11 +603,14 @@ async function previousBackup(sdk, token, { releaseId, identities, sourcePrefix 
       for (const [pathname, entry] of await listBlobs(sdk, token, `releases/${release}/objects/`)) present.set(pathname, entry);
     }
     const objects = new Map();
+    const unusable = { missing: 0, changed: 0 };
     for (const object of inventory.objects) {
       const stored = present.get(object.backupPathname);
-      if (stored?.etag === object.backupEtag && stored.size === object.size) objects.set(object.pathname, object);
+      if (!stored) unusable.missing += 1;
+      else if (!sameBackupEtag(stored.etag, object.backupEtag) || stored.size !== object.size) unusable.changed += 1;
+      else objects.set(object.pathname, object);
     }
-    return { releaseId: id, objects };
+    return { releaseId: id, objects, unusable };
   }
   return { releaseId: null, objects: new Map() };
 }
@@ -702,6 +708,8 @@ export async function backupBlobStore({ releaseId, sourceToken, backupToken, sou
       ...(check ? { revisionDigests: { utf8: check.utf8, base64: check.base64 } } : {}) };
   });
   validateVaultReferences(manifests, shards, new Map(objects.map((object) => [object.pathname, object])), revisionChecks);
+  // Copying everything again is safe but reads the whole store, so say when it happens.
+  if (previous.unusable?.missing || previous.unusable?.changed) onProgress?.(`Blob backup: copied again what backup ${previous.releaseId} couldn't vouch for: ${previous.unusable.missing} missing, ${previous.unusable.changed} with another ETag or size`);
   if (previous.releaseId) onProgress?.(`Blob backup: reused ${reusedCount} unchanged files from backup ${previous.releaseId}`);
   const inventory = { schemaVersion: 1, state: "complete", releaseId, ...identities, sourcePrefix, startedAt, completedAt: now().toISOString(),
     consistency: "Per-user captured manifests with verified immutable revisions; other objects captured individually. No global point-in-time or atomic database/Blob snapshot.", objects };
@@ -752,7 +760,7 @@ export async function restoreBlobBackup({ inventory, backupToken, targetToken, t
   // can refer to an object that is missing or corrupt in the rehearsal store.
   await mapLimit(reads, concurrency, async (object) => {
     const stored = await readBlob(blob, backupToken, object.backupPathname);
-    if (stored.etag !== object.backupEtag || stored.bytes.length !== object.size || sha256(stored.bytes) !== object.sha256 || stored.contentType !== object.contentType) throw new Error("Blob backup integrity verification failed.");
+    if (!sameBackupEtag(stored.etag, object.backupEtag) || stored.bytes.length !== object.size || sha256(stored.bytes) !== object.sha256 || stored.contentType !== object.contentType) throw new Error("Blob backup integrity verification failed.");
     if (isVaultManifest(object.pathname)) manifests.set(object.pathname, stored.bytes);
     if (vaultShardPath.test(object.pathname)) {
       verifyShard(object.pathname, stored.bytes);
