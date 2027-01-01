@@ -1533,7 +1533,7 @@ export default function LiveDocumentEditor(props: RichDocumentEditorProps) {
     view.focus();
     switch (command.id) {
       case "ai": return invoke(view);
-      case "explain": case "summarize": case "continue": case "quiz": case "workitout": return invoke(view, undefined, false, command.id);
+      case "explain": case "summarize": case "continue": case "quiz": case "workitout": case "nextsteps": return invoke(view, undefined, false, command.id);
       case "link": case "date":
         view.dispatch(view.state.replaceSelection(command.id === "link" ? "[[" : formatDocumentDateTime()), { userEvent: "input", scrollIntoView: true });
         return true;

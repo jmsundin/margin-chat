@@ -122,6 +122,8 @@ export interface DocumentPanelProps {
   customBody?: ReactNode;
   /** `/` → Work it out on this line (Settings → Features → Work it out). */
   onWorkItOut?: (blockId: string) => void;
+  /** `/` → Next steps: the line becomes the goal of a Next steps document under this one. */
+  onNextSteps?: (blockId: string) => void;
   /** The roadmap is the page: it fills the panel, and the document's own text opens from it. */
   roadmapFill?: boolean;
   /** The "Tell the AI: …" line above the document's text. */
@@ -825,6 +827,11 @@ export default function DocumentPanel(props: DocumentPanelProps) {
         onHistory={historyAction}
         onReorderBlock={(id,beforeId) => {const current=latestDocument.current;const block=current.blocks.find((item)=>item.id===id);if(!block||id===beforeId)return;const blocks=current.blocks.filter((item)=>item.id!==id);const index=blocks.findIndex((item)=>item.id===beforeId);blocks.splice(index<0?blocks.length:index,0,block);change({...current,blocks}, { beforeFocus: { blockId: id, from: 0, to: 0 }, afterFocus: { blockId: id, from: 0, to: 0 } });}}
         onInvokeAI={(next) => {
+          if (next.quickAsk === "nextsteps") {
+            props.onClearSelection?.();
+            setTimeout(() => props.onNextSteps?.(next.blockId), 0);
+            return;
+          }
           if (next.quickAsk === "workitout") {
             props.onClearSelection?.();
             // After the edit that removed the typed command has reached the document.

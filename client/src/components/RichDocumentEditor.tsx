@@ -73,7 +73,7 @@ export interface RichDocumentInvocation {
   /** A Space shortcut continues an existing typing interaction. */
   typing?: boolean;
   /** A `/` command such as /summarize: send this quick ask at once, without opening the Ask AI box. */
-  quickAsk?: "explain" | "summarize" | "continue" | "quiz" | "workitout";
+  quickAsk?: "explain" | "summarize" | "continue" | "quiz" | "workitout" | "nextsteps";
   restoreFocus: (options?: { restoreSpaces?: boolean }) => void;
 }
 /** The action menu at the caret, opened when nothing is selected. */
