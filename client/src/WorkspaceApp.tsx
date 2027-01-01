@@ -1790,6 +1790,8 @@ function WorkspaceAppContent({
     let quietUntil = performance.now() + ZOOM_THROUGH_IDLE_MS;
     function handleWheel(event: WheelEvent) {
       if (!event.ctrlKey && !event.metaKey) return;
+      // Pinching on a board zooms the board, not back out to the map.
+      if (event.target instanceof Element && event.target.closest(".excalidraw")) return;
       const now = performance.now();
       const deltaY = event.deltaMode === 1 ? event.deltaY * 16 : event.deltaY;
       if (deltaY <= 0) {
@@ -3456,7 +3458,9 @@ function WorkspaceAppContent({
     if (
       !canvas ||
       event.ctrlKey ||
-      target instanceof Element && target.closest("select, .document-child-tabs-panel") ||
+      // A board or drawing pans and zooms itself, like the map: two-finger scrolls
+      // carry a little sideways drift, which this listener would otherwise take.
+      target instanceof Element && target.closest("select, .document-child-tabs-panel, .excalidraw") ||
       isProfileDialogWheelTarget(target)
     ) {
       return;
