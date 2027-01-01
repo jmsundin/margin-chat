@@ -4,7 +4,7 @@
  */
 import { convertToExcalidrawElements } from "@excalidraw/excalidraw";
 import type { BinaryFiles } from "@excalidraw/excalidraw/types";
-import { BOARD_AI_COLOR, BOARD_AI_FILL, BOARD_AI_INK, BOARD_USER_COLOR, boardAIMark, boundsOf, placeBeside, type BoardAIMark, type BoardElementLike, type BoardLink, type BoardTurnInfo, type Box } from "./boardAI";
+import { BOARD_AI_COLOR, BOARD_AI_FILL, BOARD_AI_INK, BOARD_USER_COLOR, boardAIMark, boundsOf, overlaps, placeBeside, type BoardAIMark, type BoardElementLike, type BoardLink, type BoardTurnInfo, type Box } from "./boardAI";
 import type { BoardLook } from "./boardAISettings";
 
 export type Shape = ReturnType<typeof convertToExcalidrawElements>[number];
@@ -35,6 +35,10 @@ function boxShapes(text: string, look: BoardLook, options: { sticky?: boolean; l
     label: { text, fontSize: 16, fontFamily: FONT[look], strokeColor: options.sticky ? BOARD_AI_INK : BOARD_AI_COLOR },
   }] as unknown as Skeletons, { regenerateIds: true });
 }
+
+/** An unseen shape that holds a place. */
+export const blankShape = (size: { width: number; height: number }): Shape =>
+  convertToExcalidrawElements([{ type: "rectangle", x: 0, y: 0, ...size, opacity: 0 }] as unknown as Skeletons, { regenerateIds: true })[0];
 
 /** An arrow tied to the shapes at its ends, so it follows when either moves. */
 function joinShapes(from: BoardElementLike, to: BoardElementLike, look: BoardLook, side: "left" | "right" | "below"): Shape {
@@ -84,7 +88,7 @@ function stamp(piece: Piece, answers: string, dx: number, dy: number): Shape[] {
       ...(piece.info.ghost && shape.strokeStyle !== "solid" ? { line: shape.strokeStyle } : {}) };
     return { ...shape, x: shape.x + dx, y: shape.y + dy,
       strokeColor: shape.type === "text" && shape.strokeColor === BOARD_AI_INK ? BOARD_AI_INK : BOARD_AI_COLOR,
-      ...(piece.info.ghost ? { strokeStyle: "dashed", opacity: GHOST_OPACITY } : {}),
+      ...(piece.info.ghost && shape.opacity !== 0 ? { strokeStyle: "dashed", opacity: GHOST_OPACITY } : {}),
       groupIds: [...shape.groupIds, turn], customData: { ...shape.customData, marginChat: mark } } as Shape;
   });
 }
@@ -99,8 +103,11 @@ export function withPieces(scene: readonly Shape[], pieces: Piece[], options: {
   from?: string; look: BoardLook;
   /** Which side of `near` to draw on when the right is taken by the rest of a diagram. */
   side?: "left" | "right";
+  /** Spots kept for answers still being written. */
+  avoid?: readonly Box[];
 }): { scene: Shape[]; turns: string[] } {
   const kept = options.replace ? withoutTurns(scene, options.replace) : [...scene];
+  const taken = [...kept, ...(options.avoid ?? []).map((box, index): BoardElementLike => ({ ...box, id: `avoid-${index}`, type: "rectangle" }))];
   const gap = options.arrange === "row" ? 90 : 28;
   let along = 0, across = 0;
   const spots = pieces.map((piece) => {
@@ -111,11 +118,9 @@ export function withPieces(scene: readonly Shape[], pieces: Piece[], options: {
     return spot;
   });
   const size = options.arrange === "row" ? { width: along - gap, height: across } : { width: across, height: along - gap };
-  const clear = (at: { x: number; y: number }) => {
-    const spot = placeBeside({ x: at.x - 80, y: at.y, width: 0, height: 0 }, size, kept);
-    return spot.x === at.x && spot.y === at.y;
-  };
-  const origin = options.at && clear(options.at) ? options.at : placeBeside(options.near, size, kept, options.side);
+  // Arrows don't count: the ones to its neighbours touch the edge of an answer being drawn again.
+  const clear = (at: { x: number; y: number }) => !taken.some((shape) => !shape.isDeleted && shape.type !== "arrow" && shape.type !== "line" && overlaps({ x: at.x, y: at.y, ...size }, shape, 0));
+  const origin = options.at && clear(options.at) ? options.at : placeBeside(options.near, size, taken, options.side);
   const added: Shape[] = [];
   const turns: string[] = [];
   const arrows: string[] = [];

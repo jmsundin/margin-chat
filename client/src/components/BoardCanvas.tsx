@@ -3,13 +3,12 @@ import { CaptureUpdateAction, Excalidraw, hashElementsVersion, serializeAsJSON }
 import type { ExcalidrawImperativeAPI, ExcalidrawInitialDataState, ExcalidrawProps } from "@excalidraw/excalidraw/types";
 import { drawingMarkdown, readDrawing } from "../lib/documentDrawing";
 import {
-  answersItself, boardAIMark, boardBoxAt, boardBoxWords, boardLesson, boardLines, boardLinkedDocument, boardNotes, boardSentence, boardTurns, boardWords, boundsOf,
-  nearbyNotes, notesToAnswer, selectedNote,
-  type BoardActions, type BoardAnswer, type BoardAsk, type BoardElementLike, type BoardNote, type BoardTask, type BoardTurn, type BoardTurnInfo, type Box,
+  answersItself, boardAIMark, boardBoxAt, boardBoxWords, boardLinkedDocument, boardNoteAt, boardNotes, boardTurns, notesToAnswer, selectedNote,
+  type BoardActions, type BoardElementLike, type BoardNote, type BoardTask, type BoardTurn, type Box,
 } from "../lib/boardAI";
-import { addBoardSpend, boardCompareModels, boardExtrasField, readBoardExtras, type BoardAISettings, type BoardModel, type BoardRole } from "../lib/boardAISettings";
-import { besideDiagram, columnShapes, diagramShapes, keepTurn, linkShapes, makeBoxMine, newTurnId, splitDuplicates, stickyShapes, withoutTurns, withPieces, type Piece, type Shape } from "../lib/boardShapes";
-import { findMermaidFences, mermaidDiagramReply } from "../lib/mermaidDiagrams";
+import { boardCompareModels, boardExtrasField, readBoardExtras, type BoardAISettings } from "../lib/boardAISettings";
+import { boardRunner, BoardRunner, type BoardAnswerTask, type BoardJob, type BoardRunnerState, type BoardSurface } from "../lib/boardRunner";
+import { blankShape, keepTurn, makeBoxMine, newTurnId, splitDuplicates, withoutTurns, type Piece, type Shape } from "../lib/boardShapes";
 import { BoardAIMenu, BoardBoxMenu, BoardChoice, BoardTurnBar, turnCaption, type BarAction, type BoxAction } from "./BoardAIControls";
 import "@excalidraw/excalidraw/index.css";
 import "./DocumentDrawing.css";
@@ -40,12 +39,14 @@ interface BoardView {
   turn: string | null; note: string | null;
   /** The AI box last clicked; the answer just drawn, whose bar shows until something else is clicked. */
   box: string | null; clickedTurn: string | null; fresh: string | null;
+  /** The person's note last clicked, for when the selection is more than it: a group, or nothing with the hand tool. */
+  clickedNote: string | null;
   /** Dragging, drawing or typing: the controls step aside. */
   busy: boolean;
 }
 
 function createView() {
-  let value: BoardView = { scrollX: 0, scrollY: 0, zoom: 1, width: 0, height: 0, key: "", turn: null, note: null, box: null, clickedTurn: null, fresh: null, busy: false };
+  let value: BoardView = { scrollX: 0, scrollY: 0, zoom: 1, width: 0, height: 0, key: "", turn: null, note: null, box: null, clickedTurn: null, fresh: null, clickedNote: null, busy: false };
   const listeners = new Set<() => void>();
   return {
     get: () => value,
@@ -58,14 +59,18 @@ function createView() {
   };
 }
 
-interface Job { id: string; label: string; about: string }
-interface Notice { text: string; error: boolean; retry?: () => void }
-
 const WORKING: Record<BoardTask, string> = {
   map: "Drawing a diagram for your note…", question: "Thinking of questions…", steps: "Finding small next steps…", teach: "Writing a short lesson…",
   sources: "Looking for notes and articles…", counter: "Thinking about the other side…", expand: "Breaking the box into parts…", why: "Finding the reason…",
   step: "Finding the smallest next step…", notes: "Looking through your notes…", check: "Checking…",
 };
+
+/** Room kept for an answer until its real size is known. */
+const ROOM: Record<BoardTask, { width: number; height: number }> = {
+  map: { width: 420, height: 380 }, question: { width: 220, height: 220 }, steps: { width: 220, height: 220 }, teach: { width: 220, height: 400 }, sources: { width: 220, height: 200 },
+  counter: { width: 220, height: 110 }, expand: { width: 220, height: 220 }, why: { width: 220, height: 110 }, step: { width: 220, height: 60 }, notes: { width: 220, height: 130 }, check: { width: 0, height: 0 },
+};
+const NO_RUNNER = new BoardRunner();
 
 /**
  * A board document's canvas, full page. Changes are saved into the document's
@@ -76,6 +81,7 @@ const WORKING: Record<BoardTask, string> = {
  * board's menu says: with which model, as what, how big, and only when asked if the
  * person prefers. Each answer is one step Undo removes, and has a bar to draw it
  * again, keep it or take it away. The AI never changes the person's shapes.
+ * The work itself is the board's runner's, which goes on when this closes.
  */
 export default function BoardCanvas({ markdown, theme, readOnly = false, onChange, actions }: {
   markdown: string; theme: "light" | "dark"; readOnly?: boolean; onChange: (markdown: string) => void;
@@ -99,13 +105,14 @@ export default function BoardCanvas({ markdown, theme, readOnly = false, onChang
   const [extras, setExtras] = useState(() => readBoardExtras(markdown));
   const extrasRef = useRef(extras);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [jobs, setJobs] = useState<Job[]>([]);
-  const [notice, setNotice] = useState<Notice | null>(null);
+  const runner = actions ? boardRunner(actions.boardId) : NO_RUNNER;
+  if (actions) runner.actions = actions;
+  const { jobs, previews, notice } = useSyncExternalStore(runner.subscribe, runner.getState);
   const [view] = useState(createView);
   // Notes on the board when it opened (or arrived from another device) are never answered on their own.
   const knownNotes = useRef<Set<string> | null>(null);
   const askedNotes = useRef(new Set<string>());
-  const running = useRef(new Set<AbortController>());
+  const surface = useRef<BoardSurface | null>(null);
   const latest = useRef<{ elements: readonly Shape[]; editingId: string | null }>({ elements: [], editingId: null });
   const aiTimer = useRef<number | undefined>(undefined);
   const app = useRef(actions);
@@ -156,136 +163,60 @@ export default function BoardCanvas({ markdown, theme, readOnly = false, onChang
     board.updateScene({ elements: change(board.getSceneElementsIncludingDeleted()), captureUpdate: CaptureUpdateAction.IMMEDIATELY });
   }
 
-  /** Runs one piece of AI work with its line in the status pill; a failure offers Try again. */
-  async function work(task: BoardTask, about: string, run: (signal: AbortSignal) => Promise<void>, label = WORKING[task]) {
-    const controller = new AbortController();
-    const job: Job = { id: crypto.randomUUID(), label, about };
-    running.current.add(controller);
-    setNotice(null);
-    setJobs((current) => [...current, job]);
-    try { await run(controller.signal); }
-    catch (error) {
-      if (!controller.signal.aborted) {
-        setNotice({ error: true, text: error instanceof Error && error.message ? error.message : "The AI couldn't answer just now.",
-          retry: () => void work(task, about, run, label) });
-      }
-    } finally {
-      running.current.delete(controller);
-      setJobs((current) => current.filter((item) => item.id !== job.id));
-    }
-  }
+  const makeSurface = (): BoardSurface => ({
+    scene: () => api.current?.getSceneElementsIncludingDeleted() ?? [],
+    extras: () => extrasRef.current,
+    busy: () => view.get().busy,
+    commit: ({ elements, files, extras: next }) => {
+      if (files) api.current?.addFiles(Object.values(files));
+      if (elements) updateBoard(() => elements);
+      if (next && next !== extrasRef.current) saveExtras(next);
+    },
+    drew: (turns) => view.set({ fresh: turns.at(-1) ?? null }),
+    show: (area, fit) => {
+      const now = view.get();
+      const left = (area.x + now.scrollX) * now.zoom, top = (area.y + now.scrollY) * now.zoom;
+      if (left >= 0 && top >= 60 && left + area.width * now.zoom <= now.width && top + area.height * now.zoom <= now.height - 60) return;
+      api.current?.scrollToContent({ ...blankShape(area), x: area.x, y: area.y }, fit ? { fitToViewport: true, viewportZoomFactor: 0.9, maxZoom: 1, animate: true,
+        // Clear of the open properties panel, which covers the left of a wide board.
+        ...(now.width > 900 ? { canvasOffsets: { left: 230 } } : {}) } : { animate: true });
+    },
+  });
 
-  async function ask(request: Omit<BoardAsk, "reads" | "nearby" | "board"> & { near: Box & { id: string } }): Promise<BoardAnswer> {
-    const { near, ...rest } = request;
-    const elements = latest.current.elements;
-    const { reads, model } = extrasRef.current.ai;
-    const answer = await app.current!.ask({ model, ...rest, reads,
-      nearby: nearbyNotes(elements, { ...near, text: "" }), ...(reads === "board" || reads === "vault" ? { board: boardWords(elements, near.id) } : {}) });
-    if (answer.costMicros) saveExtras({ ...extrasRef.current, spend: addBoardSpend(extrasRef.current.spend, answer.costMicros) });
-    return answer;
-  }
-
-  const credit = (answer: BoardAnswer): Partial<BoardTurnInfo> => ({ model: answer.model, modelLabel: answer.modelLabel, ...(answer.costMicros ? { costMicros: answer.costMicros } : {}) });
-
-  async function diagramPiece(request: Parameters<typeof ask>[0], more: Partial<BoardTurnInfo> = {}): Promise<Piece> {
-    const answer = await ask(request);
-    const source = findMermaidFences(mermaidDiagramReply(answer.reply))[0]?.source.trim();
-    if (!source) throw new Error("The AI didn't send back a diagram. Try again, or pick another model.");
-    const made = await diagramShapes(source, extrasRef.current.ai.look);
-    if (!made.shapes.length) throw new Error("The AI's diagram was empty. Try again, or pick another model.");
-    return { ...made, info: { task: "map", about: request.note, kind: request.kind, size: request.size, source, ...credit(answer), ...more } };
-  }
-
-  /** Every kind of answer but a diagram, as shapes. */
-  async function answerPieces(task: Exclude<BoardRole, "map"> | "why" | "step" | "expand", request: Parameters<typeof ask>[0]): Promise<Piece[]> {
-    const look = extrasRef.current.ai.look;
-    if (task === "sources") {
-      const [notes, articles] = await Promise.all([app.current!.findNotes(request.note, request.signal).catch(() => []), app.current!.findArticles(request.note, request.signal).catch(() => [])]);
-      const links = [...notes.slice(0, 3), ...articles.slice(0, 2)];
-      return links.length ? [{ shapes: linkShapes(links, look), info: { task, about: request.note } }] : [];
-    }
-    const answer = await ask(request);
-    const info = { task, about: request.note, ...credit(answer) };
-    const empty = () => new Error("The AI's answer was empty. Try again, or pick another model.");
-    if (task === "teach") {
-      const lesson = boardLesson(answer.reply);
-      if (!lesson.steps.length) throw empty();
-      return [{ info, shapes: columnShapes([...lesson.steps.map((text) => ({ text, joined: true })), ...(lesson.check ? [{ text: lesson.check.question, sticky: true }] : [])], look),
-        ...(lesson.check ? { check: lesson.check } : {}) }];
-    }
-    if (task === "counter" || task === "why") {
-      const text = boardSentence(answer.reply);
-      if (!text) throw empty();
-      return [{ info, shapes: stickyShapes([text], look) }];
-    }
-    const lines = boardLines(answer.reply, task === "step" ? 1 : task === "expand" ? 4 : 3);
-    if (!lines.length) throw empty();
-    if (task === "question") return [{ info, shapes: stickyShapes(lines, look) }];
-    if (task === "steps") {
-      const choice = lines.length > 1 ? newTurnId() : undefined;
-      // The one request's cost is shown once, on the first step.
-      return lines.map((text, index) => ({ shapes: columnShapes([{ text }], look), info: { ...info, ...(index ? { costMicros: undefined } : {}), ghost: true, choice } }));
-    }
-    return [{ info: { ...info, ghost: true }, shapes: columnShapes(lines.map((text) => ({ text })), look) }];
-  }
-
-  /** Puts answers on the board, beside the note or box they are about, if it is still there. */
-  function put(pieces: Piece[], about: { id: string; kind: "note" | "box"; fallback?: Box }, options: { arrange?: "row" | "column"; replace?: ReadonlySet<string>; at?: { x: number; y: number }; from?: string } = {}) {
-    const board = api.current;
-    if (!board || !pieces.length) return;
-    const scene = board.getSceneElementsIncludingDeleted();
-    // The note may have moved, or been deleted, while the AI was thinking.
-    const near = about.kind === "note" ? boardNotes(scene).find((note) => note.id === about.id) : scene.find((shape) => shape.id === about.id && !shape.isDeleted);
-    if (!near && !about.fallback) return;
-    for (const piece of pieces) if (piece.files) board.addFiles(Object.values(piece.files));
-    const box = about.kind === "box" ? scene.find((shape) => shape.id === about.id && !shape.isDeleted) : undefined;
-    const turn = box ? boardTurns(scene).get(boardAIMark(box)?.turn ?? "") : undefined;
-    const others = turn ? scene.filter((shape) => turn.ids.includes(shape.id) && shape.id !== about.id && shape.type !== "text" && shape.type !== "arrow") : [];
-    const made = withPieces(scene, pieces, { answers: about.id, near: near ?? about.fallback!, ...(turn && box ? besideDiagram(box, turn.bounds, others) : {}), look: extrasRef.current.ai.look, ...options });
-    board.updateScene({ elements: made.scene, captureUpdate: CaptureUpdateAction.IMMEDIATELY });
-    view.set({ fresh: made.turns.at(-1) ?? null, box: null, clickedTurn: null });
-    if (!box) return;
-    // Asked for on one box, so it must be seen: the board moves only when part of the answer is out of sight.
-    const added = new Set(made.turns), now = view.get();
-    const shapes = made.scene.filter((shape) => !shape.isDeleted && added.has(boardAIMark(shape)?.turn ?? ""));
-    const area = boundsOf(shapes);
-    const left = (area.x + now.scrollX) * now.zoom, top = (area.y + now.scrollY) * now.zoom;
-    if (left < 0 || top < 60 || left + area.width * now.zoom > now.width || top + area.height * now.zoom > now.height - 60) board.scrollToContent([box, ...shapes], { animate: true });
-  }
-
-  function answerNote(note: BoardNote) {
+  /** Each answer is one more beside the note: asking again never replaces what is there. */
+  function answerNote(note: BoardNote, pressed = false) {
     if (!app.current) return;
     askedNotes.current.add(note.id);
-    const { roles, kind, size, compare, model } = extrasRef.current.ai;
+    const { roles, kind, size, compare, model, look } = extrasRef.current.ai;
     for (const role of roles) {
       const request = { task: role, note: note.text, near: note };
+      const work = { task: role, about: note.id, label: WORKING[role], place: { id: note.id, kind: "note" as const }, size: ROOM[role], ...(pressed ? { show: "pan" as const } : {}) };
       if (role === "map" && compare) {
-        const models = boardCompareModels({ ...extrasRef.current.ai }, model ?? app.current.documentModel);
-        void work("map", note.id, async (signal) => {
-          const drawn = await Promise.allSettled(models.map((item) => diagramPiece({ ...request, kind, size, model: item, signal })));
-          signal.throwIfAborted();
-          const pieces = drawn.flatMap((result) => result.status === "fulfilled" ? [result.value] : []);
-          const failed = drawn.find((result) => result.status === "rejected");
-          if (!pieces.length) throw failed?.reason;
-          const choice = newTurnId();
-          put(pieces.length > 1 ? pieces.map((piece) => ({ ...piece, info: { ...piece.info, ghost: true, choice } })) : pieces, { id: note.id, kind: "note" }, { arrange: "row" });
-          // Three diagrams in a row rarely fit beside a note; a comparison is only one when all are in sight.
-          const drawnTurns = new Set([...boardTurns(api.current?.getSceneElements() ?? []).values()].filter((turn) => turn.info?.choice === choice).map((turn) => turn.id));
-          const drawnShapes = (api.current?.getSceneElements() ?? []).filter((shape) => shape.id === note.id || drawnTurns.has(boardAIMark(shape)?.turn ?? ""));
-          if (drawnTurns.size) api.current?.scrollToContent(drawnShapes, { fitToViewport: true, viewportZoomFactor: 0.9, maxZoom: 1, animate: true,
-            // Clear of the open properties panel, which covers the left of a wide board.
-            ...(view.get().width > 900 ? { canvasOffsets: { left: 230 } } : {}) });
-          if (failed) setNotice({ error: false, text: `${pieces.length} of ${models.length} models drew it. ${failed.reason instanceof Error ? failed.reason.message : ""}`.trim() });
-        }, "Three models are drawing…");
+        const models = boardCompareModels(extrasRef.current.ai, model ?? app.current.documentModel);
+        const gap = 90;
+        // Three diagrams in a row rarely fit beside a note; a comparison is only one when all are in sight.
+        void runner.start({ ...work, label: "Three models are drawing…", place: { ...work.place, arrange: "row" }, show: "fit", size: { width: ROOM.map.width * models.length + gap * (models.length - 1), height: ROOM.map.height },
+          run: async ({ signal, draft, note: say }) => {
+            const choice = newTurnId(), ghost = { ghost: true, choice };
+            // Each keeps its own place in the row while the others catch up.
+            const empty = (): Piece => ({ shapes: [blankShape(ROOM.map)], info: { task: "map", about: note.text } });
+            const parts: Array<() => Promise<Piece>> = models.map(() => async () => empty());
+            const last: Array<Piece | null> = models.map(() => null);
+            const drawn = await Promise.allSettled(models.map((item, index) => runner.diagram({ ...request, kind, size, model: item, signal }, look, ghost, (build) => {
+              parts[index] = build;
+              draft(() => Promise.all(parts.map(async (part, at) => (last[at] = await part().catch(() => last[at] ?? empty())))));
+            })));
+            const pieces = drawn.flatMap((result) => result.status === "fulfilled" ? [result.value] : []);
+            const failed = drawn.find((result) => result.status === "rejected");
+            if (!pieces.length) throw failed?.reason;
+            if (failed) say(`${pieces.length} of ${models.length} models drew it. ${failed.reason instanceof Error ? failed.reason.message : ""}`.trim());
+            // One alone is no choice: it lands like any other answer.
+            return pieces.length > 1 ? pieces : pieces.map(({ info: { ghost: _ghost, choice: _choice, ...info }, ...piece }) => ({ ...piece, info }));
+          } });
       } else if (role === "map") {
-        void work("map", note.id, async (signal) => { const piece = await diagramPiece({ ...request, kind, size, signal }); signal.throwIfAborted(); put([piece], { id: note.id, kind: "note" }); });
+        void runner.start({ ...work, run: async ({ signal, draft }) => [await runner.diagram({ ...request, kind, size, signal }, look, {}, (build) => draft(async () => [await build()]))] });
       } else {
-        void work(role, note.id, async (signal) => {
-          const pieces = await answerPieces(role, { ...request, signal });
-          signal.throwIfAborted();
-          if (!pieces.length) { setNotice({ error: false, text: "No notes or articles found for this." }); return; }
-          put(pieces, { id: note.id, kind: "note" });
-        });
+        void runner.start({ ...work, nothing: "No notes or articles found for this.", run: ({ signal, draft }) => runner.answer(role, { ...request, signal }, look, draft) });
       }
     }
   }
@@ -295,19 +226,16 @@ export default function BoardCanvas({ markdown, theme, readOnly = false, onChang
     if (!info) return;
     // A suggestion drawn again replaces the whole set it was one of.
     const replace = new Set([...boardTurns(latest.current.elements).values()].filter((item) => item.id === turn.id || (info.choice && item.info?.choice === info.choice)).map((item) => item.id));
-    const model = action.model ?? info.model ?? null;
     const near = { ...turn.bounds, id: turn.answers };
     const fallback = { x: turn.bounds.x - 80, y: turn.bounds.y, width: 0, height: 0 };
     const kind: "note" | "box" = boardNotes(latest.current.elements).some((note) => note.id === turn.answers) ? "note" : "box";
     const from = kind === "box" ? turn.answers : undefined;
-    void work(info.task, turn.id, async (signal) => {
-      const request = { task: info.task, note: info.about, near, model, signal, ...(from ? { diagram: diagramWords(turn.answers) } : {}) };
-      const pieces = info.task === "map"
-        ? [await diagramPiece({ ...request, kind: action.kind ?? info.kind ?? "auto", size: info.size ?? "m", redraw: { change: action.change, source: info.source ?? turn.words.join("\n") } })]
-        : await answerPieces(info.task as Parameters<typeof answerPieces>[0], request);
-      signal.throwIfAborted();
-      put(pieces, { id: turn.answers, kind, fallback }, { replace, at: turn.bounds, from });
-    }, info.task === "map" ? "Drawing it again…" : WORKING[info.task]);
+    const { look } = extrasRef.current.ai;
+    const request = { task: info.task, note: info.about, near, model: action.model ?? info.model ?? null, ...(from ? { diagram: diagramWords(turn.answers) } : {}) };
+    void runner.start({ task: info.task, about: turn.id, label: info.task === "map" ? "Drawing it again…" : WORKING[info.task], size: turn.bounds, place: { id: turn.answers, kind, fallback, replace, at: turn.bounds, from },
+      run: async ({ signal, draft }) => info.task === "map"
+        ? [await runner.diagram({ ...request, signal, kind: action.kind ?? info.kind ?? "auto", size: info.size ?? "m", redraw: { change: action.change, source: info.source ?? turn.words.join("\n") } }, look, {}, (build) => draft(async () => [await build()]))]
+        : runner.answer(info.task as BoardAnswerTask, { ...request, signal }, look, draft) });
   }
 
   /** The words of the diagram a box is in. */
@@ -348,27 +276,17 @@ export default function BoardCanvas({ markdown, theme, readOnly = false, onChang
       focusBoard();
       return;
     }
-    if (action === "notes") {
-      void work("notes", box.id, async (signal) => {
-        const links = (await app.current!.findNotes(words, signal)).slice(0, 3);
-        signal.throwIfAborted();
-        if (!links.length) { setNotice({ error: false, text: "None of your notes match this box." }); return; }
-        put([{ shapes: linkShapes(links, extrasRef.current.ai.look), info: { task: "notes", about: words } }], { id: box.id, kind: "box" }, { from: box.id });
-      });
-    } else {
-      void work(action, box.id, async (signal) => {
-        const pieces = await answerPieces(action, { task: action, note: words, near, diagram: diagramWords(box.id), signal });
-        signal.throwIfAborted();
-        put(pieces, { id: box.id, kind: "box" }, { from: box.id });
-      });
-    }
+    const request = { task: action, note: words, near, ...(action === "notes" ? {} : { diagram: diagramWords(box.id) }) };
+    const { look } = extrasRef.current.ai;
+    view.set({ box: null });
+    void runner.start({ task: action, about: box.id, label: WORKING[action], size: ROOM[action], show: "pan", place: { id: box.id, kind: "box", from: box.id }, nothing: "None of your notes match this box.",
+      run: ({ signal, draft }) => runner.answer(action, { ...request, signal }, look, draft) });
     focusBoard();
   }
 
   async function checkAnswer(box: Shape, check: { question: string; answer: string }, reply: string) {
     const about = boardTurns(latest.current.elements).get(boardAIMark(box)?.turn ?? "")?.info?.about ?? check.question;
-    const answer = await ask({ task: "check", note: about, near: box, check: { ...check, reply } });
-    return boardSentence(answer.reply) || "The AI's answer was empty. Try again.";
+    return runner.check({ task: "check", note: about, near: box, check: { ...check, reply } });
   }
 
   const check = useRef(() => undefined as void);
@@ -384,16 +302,18 @@ export default function BoardCanvas({ markdown, theme, readOnly = false, onChang
   useEffect(() => {
     const hide = () => { if (document.visibilityState === "hidden") flush.current(); };
     const leave = () => flush.current();
-    const controllers = running.current;
     document.addEventListener("visibilitychange", hide);
     window.addEventListener("pagehide", leave);
     return () => {
       document.removeEventListener("visibilitychange", hide); window.removeEventListener("pagehide", leave);
-      window.clearTimeout(aiTimer.current);
-      for (const controller of controllers) controller.abort();
+      // A note written just before leaving is asked about all the same.
+      check.current();
       flush.current();
+      // What the AI is still writing goes on, and lands in the saved board.
+      if (surface.current) runner.detach(surface.current);
+      surface.current = null;
     };
-  }, []);
+  }, [runner]);
   useEffect(() => {
     if (markdown === saved.current) return;
     // Another device, or an undo in the document's text, changed the scene: show that one.
@@ -416,7 +336,7 @@ export default function BoardCanvas({ markdown, theme, readOnly = false, onChang
     setAIOn(next);
     try { window.localStorage.setItem(BOARD_AI_SETTING, next ? "on" : "off"); } catch { /* the choice lasts this visit */ }
     if (next) leaveWrittenNotes();
-    else { for (const controller of running.current) controller.abort(); running.current.clear(); setNotice(null); setMenuOpen(false); }
+    else { runner.stop(); setMenuOpen(false); }
   }
   const toggle = useRef(toggleAI);
   toggle.current = toggleAI;
@@ -428,6 +348,7 @@ export default function BoardCanvas({ markdown, theme, readOnly = false, onChang
     onChange: (elements, appState, files) => {
       if (knownNotes.current === null) knownNotes.current = new Set(boardNotes(elements).map((note) => note.id));
       latest.current = { elements, editingId: appState.editingTextElement?.id ?? null };
+      if (!surface.current && !readOnly) { surface.current = makeSurface(); runner.attach(surface.current); }
       if (aiEnabledRef.current) { window.clearTimeout(aiTimer.current); aiTimer.current = window.setTimeout(() => check.current(), BOARD_AI_DELAY_MS); }
       const key = boardSceneKey(elements, appState, files);
       const selected = elements.filter((element) => appState.selectedElementIds[element.id] && !element.isDeleted);
@@ -448,8 +369,10 @@ export default function BoardCanvas({ markdown, theme, readOnly = false, onChang
     },
     onPointerDown: (tool, pointer) => {
       // With the hand as well as the arrow: looking around a board is when you ask about a box.
-      const box = tool.type === "selection" || tool.type === "hand" ? boardBoxAt(latest.current.elements, pointer.origin.x, pointer.origin.y) : null;
-      view.set({ box: box?.id ?? null, clickedTurn: box ? boardAIMark(box)?.turn ?? null : null, fresh: null });
+      const looking = tool.type === "selection" || tool.type === "hand", { x, y } = pointer.origin;
+      const box = looking ? boardBoxAt(latest.current.elements, x, y) : null;
+      view.set({ box: box?.id ?? null, clickedTurn: box ? boardAIMark(box)?.turn ?? null : null, fresh: null,
+        clickedNote: looking && !box ? boardNoteAt(latest.current.elements, x, y)?.id ?? null : null });
     },
     onLinkOpen: (element, event) => {
       const documentId = boardLinkedDocument(element.link);
@@ -458,7 +381,7 @@ export default function BoardCanvas({ markdown, theme, readOnly = false, onChang
       app.current?.openDocument(documentId);
     },
     onDuplicate: (next, previous) => splitDuplicates(next as readonly Shape[], previous as readonly Shape[]),
-  }), [readOnly, view]);
+  }), [readOnly, runner, view]); // eslint-disable-line react-hooks/exhaustive-deps
   const aiButton = useMemo(() => hasActions && !readOnly ? <div className="board-ai-toggle" data-on={aiOn}>
     <button type="button" aria-pressed={aiOn} onClick={() => toggle.current()}
       title={aiOn ? "On: the AI answers your notes on this board. Click to turn off." : "Off: notes stay yours alone. Click to have the AI answer new notes."}>
@@ -476,14 +399,15 @@ export default function BoardCanvas({ markdown, theme, readOnly = false, onChang
     <Excalidraw initialData={initialData} theme={theme} viewModeEnabled={readOnly} handleKeyboardGlobally={false}
       renderTopRightUI={topRight} UIOptions={uiOptions} {...handlers} />
     {aiButton ? <div className="board-ai-phone">{aiButton}</div> : null}
-    {aiEnabled && actions ? <BoardOverlay view={view} elements={() => latest.current.elements} actions={actions} jobs={jobs} asked={askedNotes.current}
-      onBar={onBar} onBox={onBox} onCheck={checkAnswer} onAskNote={(note) => { answerNote(note); focusBoard(); }} /> : null}
+    {previews.length ? <BoardPreviews view={view} previews={previews} dark={theme === "dark"} /> : null}
+    {aiEnabled && actions ? <BoardOverlay view={view} elements={() => latest.current.elements} actions={actions} jobs={jobs}
+      onBar={onBar} onBox={onBox} onCheck={checkAnswer} onAskNote={(note) => { answerNote(note, true); focusBoard(); }} /> : null}
     {menuOpen && aiEnabled && actions ? <MenuPlace root={root}><BoardAIMenu settings={extras.ai} spend={extras.spend} actions={actions} onChange={changeSettings} onClose={() => setMenuOpen(false)} /></MenuPlace> : null}
     {notice || jobs.length ? <div className={`board-ai-status${notice?.error ? " is-error" : ""}`} role={notice?.error ? "alert" : "status"}>
-      {jobs.length ? <span>{jobs.at(-1)!.label}{jobs.length > 1 ? ` (${jobs.length})` : ""}</span> : <>
+      {jobs.length ? <><span>{jobs.at(-1)!.label}{jobs.length > 1 ? ` (${jobs.length})` : ""}</span><button type="button" onClick={() => runner.stop()}>Stop</button></> : <>
         <span>{notice!.text}</span>
-        {notice!.retry ? <button type="button" onClick={() => { const retry = notice!.retry; setNotice(null); retry?.(); }}>Try again</button> : null}
-        <button type="button" aria-label="Dismiss" onClick={() => setNotice(null)}>×</button>
+        {notice!.retry ? <button type="button" onClick={() => { const retry = notice!.retry; runner.setNotice(null); retry?.(); }}>Try again</button> : null}
+        <button type="button" aria-label="Dismiss" onClick={() => runner.setNotice(null)}>×</button>
       </>}
     </div> : null}
   </div>;
@@ -507,9 +431,29 @@ function MenuPlace({ root, children }: { root: React.RefObject<HTMLDivElement | 
   return <div className="board-ai-menu-place" style={place}>{children}</div>;
 }
 
+/** Answers still being written, drawn over the board where they will land. They stay put while the person goes on working. */
+function BoardPreviews({ view, previews, dark }: { view: ReturnType<typeof createView>; previews: BoardRunnerState["previews"]; dark: boolean }) {
+  const { scrollX, scrollY, zoom } = useSyncExternalStore(view.subscribe, view.get);
+  const at = (box: Box) => ({ left: (box.x + scrollX) * zoom, top: (box.y + scrollY) * zoom, width: box.width * zoom, height: box.height * zoom });
+  return <div className="board-ai-overlay">{previews.map((preview) => <div key={preview.id}>
+    {preview.over ? <div className="board-ai-draft-over" style={at({ x: preview.over.x - 10, y: preview.over.y - 10, width: Math.max(preview.over.width, preview.area.width) + 20, height: Math.max(preview.over.height, preview.area.height) + 20 })} /> : null}
+    {preview.svg ? <BoardDraft svg={preview.svg} style={{ ...at(preview.area), ...(dark ? { filter: "invert(93%) hue-rotate(180deg)" } : {}) }} />
+      : <div className="board-ai-draft-room" style={at(preview.area)}><span>{preview.label}</span></div>}
+  </div>)}</div>;
+}
+
+function BoardDraft({ svg, style }: { svg: SVGSVGElement; style: React.CSSProperties }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    svg.setAttribute("width", "100%"); svg.setAttribute("height", "100%");
+    ref.current?.replaceChildren(svg);
+  }, [svg]);
+  return <div ref={ref} className="board-ai-draft" aria-hidden="true" style={style} />;
+}
+
 /** The bars and buttons that float over the canvas, redrawn as it moves without redrawing the canvas itself. */
-function BoardOverlay({ view, elements, actions, jobs, asked, onBar, onBox, onCheck, onAskNote }: {
-  view: ReturnType<typeof createView>; elements: () => readonly Shape[]; actions: BoardActions; jobs: Job[]; asked: ReadonlySet<string>;
+function BoardOverlay({ view, elements, actions, jobs, onBar, onBox, onCheck, onAskNote }: {
+  view: ReturnType<typeof createView>; elements: () => readonly Shape[]; actions: BoardActions; jobs: readonly BoardJob[];
   onBar: (turn: BoardTurn, action: BarAction) => void; onBox: (box: Shape, action: BoxAction) => void;
   onCheck: (box: Shape, check: { question: string; answer: string }, reply: string) => Promise<string>; onAskNote: (note: BoardNote) => void;
 }) {
@@ -522,25 +466,27 @@ function BoardOverlay({ view, elements, actions, jobs, asked, onBar, onBox, onCh
   const board = { width: now.width, height: now.height };
   const turn = turns.get(now.turn ?? now.clickedTurn ?? now.fresh ?? "");
   const rect = turn ? place(turn.bounds) : null;
-  const clicked = turn && now.box ? scene.find((shape) => shape.id === now.box && !shape.isDeleted && boardAIMark(shape)?.turn === turn.id) : undefined;
-  const box = clicked && !turn?.info?.ghost ? clicked : undefined;
+  const box = turn && now.box ? scene.find((shape) => shape.id === now.box && !shape.isDeleted && boardAIMark(shape)?.turn === turn.id) : undefined;
   const boxRect = box ? place(box) : null;
   const choices = [...turns.values()].filter((item) => item.info?.choice);
-  const note = now.note ? boardNotes(scene).find((item) => item.id === now.note) : undefined;
-  const answered = note ? [...turns.values()].some((item) => item.answers === note.id) || (asked.has(note.id) && jobs.some((job) => job.about === note.id)) : true;
-  const noteRect = note && !answered ? place(note) : null;
+  // Ask AI goes right under a box. Under the lowest one, that is where the caption or a choice's Keep button would be.
+  const lowest = Boolean(rect && boxRect && boxRect.y + boxRect.height > rect.y + rect.height - 12);
+  const noteId = now.note ?? now.clickedNote;
+  const note = noteId ? boardNotes(scene).find((item) => item.id === noteId) : undefined;
+  // Also on a note that has answers: asking again adds another. It steps aside only while one is on its way.
+  const noteRect = note && !jobs.some((job) => job.about === note.id) ? place(note) : null;
   return <div className="board-ai-overlay">
     {choices.map((item) => { const at = place(item.bounds); return onScreen(at) ? <BoardChoice key={item.id} turn={item} rect={at} small={item.info?.task !== "map"}
       onKeep={() => onBar(item, { type: "keep" })} onRemove={() => onBar(item, { type: "remove" })} /> : null; })}
     {turn?.info && !turn.info.choice && rect && onScreen(rect) ? <>
       <BoardTurnBar key={turn.id} turn={turn} rect={rect} board={board} busy={jobs.some((job) => job.about === turn.id)} actions={actions} onAction={(action) => onBar(turn, action)} />
-      {turnCaption(turn) ? <div className="board-ai-caption" style={{ left: Math.max(8, rect.x), top: rect.y + rect.height + 8 }}>{turnCaption(turn)}</div> : null}
+      {turnCaption(turn) ? <div className="board-ai-caption" style={{ left: Math.max(8, rect.x), top: rect.y + rect.height + (lowest ? 54 : 8) }}>{turnCaption(turn)}</div> : null}
     </> : null}
     {box && boxRect && onScreen(boxRect) ? <>
       <div className="board-ai-outline" style={{ left: boxRect.x - 5, top: boxRect.y - 5, width: boxRect.width + 10, height: boxRect.height + 10 }} />
-      <BoardBoxMenu key={box.id} rect={boxRect} board={board} link={box.link} check={boardAIMark(box)?.check} onAction={(action) => onBox(box, action)} onCheck={(reply) => onCheck(box, boardAIMark(box)!.check!, reply)} />
+      <BoardBoxMenu key={box.id} rect={boxRect} gap={lowest && turn?.info?.choice && turn.info.task === "map" ? 58 : 14} board={board} link={box.link} check={boardAIMark(box)?.check} onAction={(action) => onBox(box, action)} onCheck={(reply) => onCheck(box, boardAIMark(box)!.check!, reply)} />
     </> : null}
-    {note && noteRect && onScreen(noteRect) ? <button type="button" className="board-ai-pill is-note" style={{ left: Math.max(8, noteRect.x + noteRect.width / 2), top: Math.min(now.height - 110, noteRect.y + noteRect.height + 14) }}
+    {note && noteRect && onScreen(noteRect) ? <button type="button" className="board-ai-pill is-note" style={{ left: Math.max(8, noteRect.x + noteRect.width / 2), top: noteRect.y + noteRect.height + 46 > now.height - 64 ? Math.max(64, noteRect.y - 58) : noteRect.y + noteRect.height + 14 }}
       onClick={() => onAskNote(note)}>Ask AI</button> : null}
   </div>;
 }
