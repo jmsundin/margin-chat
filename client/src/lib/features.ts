@@ -11,7 +11,7 @@ import { onSyncedSettingChange, writeSyncedSetting } from "./interfaceSettings";
  *   as they are, and a board still opens as a board.
  * The choices are saved to the account (see interfaceSettings.ts), so every device matches.
  */
-export type FeatureId = "language" | "flashcards" | "roadmaps" | "boards" | "claims" | "voice" | "groups" | "spaces" | "outline" | "tiles" | "mapTools" | "connections" | "workItOut";
+export type FeatureId = "language" | "flashcards" | "roadmaps" | "boards" | "claims" | "voice" | "groups" | "spaces" | "outline" | "tiles" | "mapTools" | "connections" | "workItOut" | "nextSteps";
 
 export interface FeatureInfo {
   id: FeatureId;
@@ -33,6 +33,8 @@ export const FEATURES: readonly FeatureInfo[] = [
     adds: "Pairs of notes on the Rediscover card, and “How do they connect?” on older notes that come back while you write", keywords: ["connect", "connection", "link", "rediscover", "resurface", "old notes", "serendipity", "pair"] },
   { id: "workItOut", group: "Think", name: "Work it out", description: "Weigh a choice or solve a problem step by step in the margin: your goal, the options, what each gives up, then a decision written into your page.",
     adds: "An offer in the margin when Thinks with you sees a choice or a problem, and “Work it out” in the / menu", keywords: ["decide", "decision", "choice", "pros and cons", "trade-off", "weigh", "problem", "solve", "options"] },
+  { id: "nextSteps", group: "Think", name: "Next steps", description: "Break a goal into the smallest next moves. Keep a step the AI suggests and it suggests the one after it; “Just the next step” shows only what to do now.",
+    adds: "“Plan next steps” in a map note's menu, and “Next steps” in the / menu", keywords: ["next step", "plan", "stuck", "procrastinate", "break down", "smaller", "action", "todo", "start"] },
   { id: "boards", group: "Think", name: "Boards", description: "A full-page canvas to draw and think on.",
     adds: "“New board” in the sidebar's ⋯ and + menus, Board in a document's mode button", keywords: ["board", "canvas", "whiteboard", "draw", "drawing"] },
   { id: "flashcards", group: "Learn", name: "Flashcards and quiz", description: "Lines like “Question :: Answer” become cards you review with spaced repetition.",
@@ -58,7 +60,7 @@ export const FEATURE_GROUPS = ["Think", "Learn", "Capture", "Organize"] as const
 export type FeaturePreset = "simple" | "researcher" | "student" | "everything";
 export const FEATURE_PRESETS: readonly { id: FeaturePreset; name: string; features: readonly FeatureId[] }[] = [
   { id: "simple", name: "Simple", features: [] },
-  { id: "researcher", name: "Researcher", features: ["roadmaps", "claims", "mapTools", "outline", "connections", "workItOut"] },
+  { id: "researcher", name: "Researcher", features: ["roadmaps", "claims", "mapTools", "outline", "connections", "workItOut", "nextSteps"] },
   { id: "student", name: "Student", features: ["flashcards", "language", "voice", "outline"] },
   { id: "everything", name: "Everything", features: FEATURES.map((feature) => feature.id) },
 ];

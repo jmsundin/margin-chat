@@ -105,6 +105,8 @@ import { pickProactivePassage, stanceQuestionPrompt, thinkingThread, THINK_WITH_
 import { plainNoteLine } from "./lib/noteLabel";
 import { applyWorkReply, decisionPageMarkdown, emptyWork, parseWork, serializeWork, workAskPrompt, workKindOf, WORK_IT_OUT_TYPE, type WorkAsk, type WorkItOut, type WorkKind, type WorkStep } from "./lib/workItOut";
 import { WorkItOutPanel } from "./components/WorkItOutPanel";
+import { emptySteps, NEXT_STEPS_TYPE, parseStepReply, parseSteps, serializeSteps, stepAskPrompt, stepAt, type NextSteps, type StepAsk, type StepPath } from "./lib/nextSteps";
+import { NextStepsPanel } from "./components/NextStepsPanel";
 import { DEFAULT_NOTEBOOK_PREFS, THINKS_SHORTCUT_LABEL, isThinksShortcut, readNotebookPrefs, saveNotebookPrefs, subscribeNotebookPrefs } from "./lib/notebookPrefs";
 import MinimizedChildNodes, { getMinimizedChildNodesWidth, type MinimizedChildNode } from "./components/MinimizedChildNodes";
 import DocumentBreadcrumbs from "./components/DocumentBreadcrumbs";
@@ -2468,6 +2470,82 @@ function WorkspaceAppContent({
       setWorkErrors((current) => ({ ...current, [noteId]: getErrorText(error, "The AI couldn't answer just now. Try again, or fill it in yourself.") }));
     } finally {
       setWorkBusy((current) => ({ ...current, [noteId]: null }));
+      void onRefreshBilling();
+    }
+  }
+  /**
+   * Next steps (Settings → Features): a goal broken into the smallest moves, as a document of its own under the
+   * note or page it came from, so it sits on the map beside it. Its text is a nested task list (lib/nextSteps.ts).
+   */
+  function createNextSteps(parentId: string | null, goal: string) {
+    const now = new Date().toISOString();
+    const parent = parentId ? currentStateRef.current.conversations[parentId] : undefined;
+    const plan = emptySteps(goal);
+    const block = { id: createId("block"), kind: "markdown" as const, content: serializeSteps(plan), createdAt: now, updatedAt: now, authorship: "user" as const };
+    const id = createId("conversation");
+    const base = parent
+      ? createChildConversation({ createdAt: now, id, parentConversation: parent })
+      : createMainConversation({ createdAt: now, id, modelId: state.defaultModelId, serviceId: state.defaultServiceId });
+    const made: Conversation = { ...base, nodeType: NEXT_STEPS_TYPE, title: `Next steps: ${plan.goal.slice(0, 80)}`,
+      document: { ...getEditableDocument(base), blocks: [block] }, updatedAt: now };
+    setState((current) => parent && current.conversations[parent.id] ? addChildConversation(current, made, { activate: true }) : addRootConversation(current, made));
+    window.setTimeout(() => handleSelectConversation(id, { nextViewMode: "chat" }), 0);
+    return id;
+  }
+  /** `/` → Next steps: the line it was typed on (or the one above) is the goal. */
+  function handleNextStepsCommand(conversationId: string, blockId: string) {
+    const conversation = currentStateRef.current.conversations[conversationId];
+    if (!conversation) return;
+    const blocks = getEditableDocument(conversation).blocks;
+    let index = blocks.findIndex((block) => block.id === blockId);
+    while (index > 0 && !blocks[index].content.trim()) index -= 1;
+    // A block can hold several lines (a soft line break): the goal is the last one written, above the command.
+    const line = (blocks[index]?.content ?? "").split("\n").map((text) => text.trim()).filter(Boolean).pop() ?? "";
+    const goal = line.replace(/^[#>*+-]+\s*(\[[ xX]\]\s*)?/u, "").trim();
+    if (!goal) { setDocumentErrors((current) => ({ ...current, [conversationId]: "Write the goal first, then type /next on the line under it." })); return; }
+    createNextSteps(conversationId, goal);
+  }
+  function stepsOf(conversation: Conversation | undefined): NextSteps | null {
+    if (conversation?.nodeType !== NEXT_STEPS_TYPE) return null;
+    return parseSteps(getEditableDocumentText(conversation)) ?? emptySteps(conversation.title.replace(/^Next steps:\s*/u, ""));
+  }
+  function saveSteps(id: string, plan: NextSteps) {
+    setState((current) => {
+      const conversation = current.conversations[id];
+      if (!conversation) return current;
+      const document = getEditableDocument(conversation);
+      const now = new Date().toISOString();
+      const first = document.blocks[0];
+      const block = { id: first?.id ?? createId("block"), kind: "markdown" as const, content: serializeSteps(plan), createdAt: first?.createdAt ?? now, updatedAt: now, authorship: "user" as const };
+      const title = `Next steps: ${plan.goal.slice(0, 80)}`;
+      const updated = { ...conversation, title: conversation.title.startsWith("Next steps:") ? title : conversation.title, document: { ...document, blocks: [block] }, updatedAt: now };
+      const next = replaceDocumentConversation(current, updated);
+      currentStateRef.current = next;
+      return next;
+    });
+  }
+  async function askNextSteps(id: string, ask: StepAsk, plan: NextSteps, path: StepPath, stopping?: string): Promise<string[]> {
+    const conversations = currentStateRef.current.conversations;
+    const doc = conversations[id];
+    if (!doc) return [];
+    const page = doc.parentId ? conversations[doc.parentId] : undefined;
+    if (isHiddenFromAI(doc) || (page && isHiddenFromAI(page))) throw new Error(HIDDEN_FROM_AI_MESSAGE);
+    const message: Message = { id: createId("message"), role: "user", createdAt: new Date().toISOString(),
+      content: stepAskPrompt(ask, plan, path, { stopping, page: page ? { title: page.title, text: getEditableDocumentText(page) } : undefined }) };
+    try {
+      const { reply } = await requestChatReply({
+        ...prepareAIContext(conversations, doc, [message]),
+        ai: withJevConsent(doc.ai, jevEnabled), expectedUserId: user.id,
+        conversation: await conversationRequestPayload(conversations, doc), messages: [message],
+        modelId: doc.modelId, serviceId: doc.serviceId,
+      });
+      const target = stepAt(plan, path);
+      return parseStepReply(reply, target ? target.children.map((child) => child.text) : []);
+    } catch (error) {
+      if (isApiErrorStatus(error, 401)) onAuthExpired();
+      else if (isApiErrorStatus(error, 402)) onBillingRequired(getErrorText(error, "Add money to continue using hosted AI."));
+      throw new Error(getErrorText(error, "The AI couldn't answer just now. Try again, or add your own step."));
+    } finally {
       void onRefreshBilling();
     }
   }
@@ -8649,6 +8727,12 @@ function WorkspaceAppContent({
       onChange={(next) => saveWork(conversation.id, next)} onAsk={(ask, next) => { saveWork(conversation.id, next); void askWork(conversation.id, ask, next); }}
       onDecline={() => declineWork(conversation.id)} onWriteDecision={(next) => writeWorkDecision(conversation.id, next)} />;
   }
+  function renderNextSteps(conversation: Conversation) {
+    const plan = stepsOf(conversation);
+    if (!plan) return undefined;
+    return <NextStepsPanel documentId={conversation.id} plan={plan}
+      onChange={(next) => saveSteps(conversation.id, next)} onAsk={(ask, current, path, stopping) => askNextSteps(conversation.id, ask, current, path, stopping)} />;
+  }
   function renderConversationChatPanel(conversation: Conversation, view: "chat" | "graph" = "chat", dock?: GraphDockControls, embedded = false, inMargin = false) {
     // Until the device's files are read there is only an empty placeholder document, hidden behind the opening
     // screen. Drawing its page and editor cost a phone about a second before the real document could start.
@@ -8710,7 +8794,8 @@ function WorkspaceAppContent({
       </div> : undefined}
       htmlPlay={view === "chat" && isPlayPage(conversation) ? playActions(conversation) : undefined}
       htmlControlsTarget={isMobileViewport && conversation.id === headerConversation.id ? htmlHeaderSlot : undefined}
-      customBody={view === "chat" ? renderWorkItOut(conversation) : undefined}
+      customBody={renderNextSteps(conversation) ?? (view === "chat" ? renderWorkItOut(conversation) : undefined)}
+      onNextSteps={features.nextSteps && !isCompactDocument(conversation) ? (blockId) => handleNextStepsCommand(conversation.id, blockId) : undefined}
       onWorkItOut={features.workItOut && !isCompactDocument(conversation) ? (blockId) => handleWorkItOutCommand(conversation.id, blockId) : undefined}
       roadmapFill={roadmapPage && view === "chat"}
       roadmap={roadmapPage ? <RoadmapView conversation={conversation} conversations={state.conversations} fill={view === "chat"}
@@ -9652,6 +9737,7 @@ function WorkspaceAppContent({
                     onToggleSidebar={handleToggleLeftSidebar}
                     sidebarOpen={leftSidebarOpen}
                     onAddChildNote={handleAddMapChildNote}
+                    onPlanNextSteps={features.nextSteps ? (conversationId) => { const note = state.conversations[conversationId]; if (note) createNextSteps(note.id, note.title || "My goal"); } : undefined}
                     onExpandTopicWithAI={(id) => { void topicExpansion.expand(id); }}
                     onCancelTopicExpansion={topicExpansion.cancel}
                     expandingTopicId={topicExpansion.pendingId}

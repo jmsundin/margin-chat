@@ -61,6 +61,8 @@ interface Props extends ConversationGraphViewProps {
   mapEditMessage?: string;
   canUndoMapEdit?: boolean;
   onAddChildNote?: (conversationId: string) => void;
+  /** Next steps (a feature): a plan of the smallest next moves toward this note, as a document under it. */
+  onPlanNextSteps?: (conversationId: string) => void;
   onExpandTopicWithAI?: (conversationId: string) => void;
   onCancelTopicExpansion?: () => void;
   expandingTopicId?: string | null;
@@ -102,7 +104,7 @@ const errorMessage = (error: unknown, fallback: string) => error instanceof Erro
 const hostname = (url: string) => { try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return url; } };
 const editable = (target: EventTarget | null) => target instanceof HTMLElement && (target.isContentEditable || Boolean(target.closest("input, textarea, select, [contenteditable]:not([contenteditable='false'])")));
 
-export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSidebar, sidebarOpen, urlMapAIOptions, onSavePublicTopic, publicMapAccount, onCreateMapNote, onSetMapConnection, onRemoveMapNote, onUndoMapEdit, onDismissMapEdit, mapEditMessage, canUndoMapEdit, onAddChildNote, onExpandTopicWithAI, onCancelTopicExpansion, expandingTopicId, topicExpansionProgress, topicExpansionError, onDismissTopicExpansionError, onAddTopicConnections, onSavePrivateAnswer, onKeepExplored, onCreateExploreDocument, onOpenAskAI, onOpenSearch, topicRequest, notesRequest = 0, paths: pathActions, phoneStepSlot = null, pathRequest, onMoreFeatures, onShowAllRoadmaps, viewToggle, onMakeRoomForExplore, publicTopicRequest, ...personalProps }: Props) {
+export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSidebar, sidebarOpen, urlMapAIOptions, onSavePublicTopic, publicMapAccount, onCreateMapNote, onSetMapConnection, onRemoveMapNote, onUndoMapEdit, onDismissMapEdit, mapEditMessage, canUndoMapEdit, onAddChildNote, onPlanNextSteps, onExpandTopicWithAI, onCancelTopicExpansion, expandingTopicId, topicExpansionProgress, topicExpansionError, onDismissTopicExpansionError, onAddTopicConnections, onSavePrivateAnswer, onKeepExplored, onCreateExploreDocument, onOpenAskAI, onOpenSearch, topicRequest, notesRequest = 0, paths: pathActions, phoneStepSlot = null, pathRequest, onMoreFeatures, onShowAllRoadmaps, viewToggle, onMakeRoomForExplore, publicTopicRequest, ...personalProps }: Props) {
   const mapTools = useFeature("mapTools");
   const [sourcesFor, setSourcesFor] = useState<string | "add" | null>(null);
   const [addedTopicId, setAddedTopicId] = useState<string | null>(null);
@@ -569,6 +571,7 @@ export default function KnowledgeGraphWorkspace({ isVisible = true, onToggleSide
           {onAddTopicConnections && publicMapAccount ? <button type="button" onClick={(event) => { event.currentTarget.closest("details")?.removeAttribute("open"); setConnectingId(null); openSources(conversation.id); }}>Wikipedia and AI…</button> : null}
           <button type="button" onClick={(event) => { event.currentTarget.closest("details")?.removeAttribute("open"); showAround(conversation.id); }}>Show what's around it</button>
           {onAddChildNote ? <button type="button" onClick={(event) => { event.currentTarget.closest("details")?.removeAttribute("open"); onAddChildNote(conversation.id); }}>Add child note</button> : null}
+          {onPlanNextSteps && conversation.nodeType !== "next-steps" ? <button type="button" onClick={(event) => { event.currentTarget.closest("details")?.removeAttribute("open"); onPlanNextSteps(conversation.id); }}>✦ Plan next steps</button> : null}
           <button type="button" onClick={(event) => { event.currentTarget.closest("details")?.removeAttribute("open"); onCreateMapNote({ linkedTo: conversation.id }); }}>New connected note</button>
           <button type="button" onClick={(event) => { event.currentTarget.closest("details")?.removeAttribute("open"); setConnectingId(conversation.id); }}>Connect to another node</button>
           <button type="button" onClick={(event) => { event.currentTarget.closest("details")?.removeAttribute("open"); personalProps.onOpenConversation(conversation.id); }}>Open and edit</button>
