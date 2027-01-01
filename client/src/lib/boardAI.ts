@@ -64,6 +64,8 @@ export interface BoardAsk {
   /** The model to use; absent, the document's own. */
   model?: BoardModel | null;
   signal?: AbortSignal;
+  /** The reply as far as it is written, each time more arrives. */
+  onText?: (reply: string) => void;
 }
 
 export interface BoardAnswer { reply: string; model: BoardModel; modelLabel: string; costMicros?: number }
@@ -73,6 +75,10 @@ export interface BoardLink { title: string; url: string }
 
 /** What the app does for a board: model calls, searches, and opening things. */
 export interface BoardActions {
+  /** The board as saved now, and saving it: for an answer that arrives when the board isn't open. */
+  boardId: string;
+  readBoard: () => string | null;
+  writeBoard: (markdown: string) => void;
   documentModel: BoardModel;
   recentModels: BoardModel[];
   ask: (request: BoardAsk) => Promise<BoardAnswer>;
@@ -229,6 +235,21 @@ export function boardLines(reply: string, max: number): string[] {
 /** A reply that should be a sentence or two, as one paragraph. */
 export const boardSentence = (reply: string) => boardLines(reply, 6).join(" ").slice(0, 400).trim();
 
+/** A reply still being written, without the line the AI is in the middle of. */
+export const finishedLines = (reply: string) => reply.slice(0, reply.lastIndexOf("\n") + 1);
+
+/** The diagram so far in a reply still being written: its finished lines, or "" while there is nothing to draw. */
+export function partialMermaid(reply: string): string {
+  const fence = /```mermaid[^\S\n]*\n([\s\S]*)/iu.exec(reply);
+  const body = fence ? fence[1] : /^\s*(?:flowchart|graph|mindmap|timeline)\b/u.test(reply) ? reply : "";
+  const end = body.indexOf("```");
+  const lines = (end >= 0 ? body.slice(0, end) : finishedLines(body)).split("\n").filter((line) => line.trim());
+  if (lines.length < 2) return "";
+  // A group whose end hasn't arrived is closed here, so what is in it can be drawn.
+  const count = (pattern: RegExp) => lines.filter((line) => pattern.test(line)).length;
+  return [...lines, ...Array.from({ length: Math.max(0, count(/^\s*subgraph\b/u) - count(/^\s*end\s*$/u)) }, () => "end")].join("\n");
+}
+
 export function boardLesson(reply: string): { steps: string[]; check: { question: string; answer: string } | null } {
   const lines = boardLines(reply, 12);
   const find = (label: RegExp) => lines.findIndex((line) => label.test(line));
@@ -240,7 +261,7 @@ export function boardLesson(reply: string): { steps: string[]; check: { question
 }
 
 export type Box = { x: number; y: number; width: number; height: number };
-const overlaps = (a: Box, b: Box, gap: number) => a.x < b.x + b.width + gap && b.x < a.x + a.width + gap && a.y < b.y + b.height + gap && b.y < a.y + a.height + gap;
+export const overlaps = (a: Box, b: Box, gap: number) => a.x < b.x + b.width + gap && b.x < a.x + a.width + gap && a.y < b.y + b.height + gap && b.y < a.y + a.height + gap;
 
 export function boundsOf(elements: readonly Box[]): Box {
   const left = Math.min(...elements.map((item) => item.x)), top = Math.min(...elements.map((item) => item.y));
@@ -300,6 +321,11 @@ export function boardBoxAt(elements: readonly BoardElementLike[], x: number, y: 
     if (x >= element.x && x <= element.x + element.width && y >= element.y && y <= element.y + element.height) return element;
   }
   return null;
+}
+
+/** The person's own note under a point on the board, topmost first. */
+export function boardNoteAt(elements: readonly BoardElementLike[], x: number, y: number): BoardNote | null {
+  return boardNotes(elements).filter((note) => x >= note.x && x <= note.x + note.width && y >= note.y && y <= note.y + note.height).at(-1) ?? null;
 }
 
 /** The words in a box. */

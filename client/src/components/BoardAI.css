@@ -85,3 +85,11 @@
 .document-board:has(.excalidraw--mobile) .board-ai-bar { top: auto !important; right: 8px; bottom: 76px; left: 8px !important; justify-content: space-between; }
 .document-board:has(.excalidraw--mobile) .board-ai-bar .board-ai-drop { top: auto; bottom: calc(100% + 6px); }
 .document-board:has(.excalidraw--mobile) .board-ai-status { bottom: 176px; }
+
+/* An answer on its way: a dashed room for it, then the answer itself as it is written. */
+.board-ai-draft, .board-ai-draft-room, .board-ai-draft-over { position: absolute; box-sizing: border-box; }
+.board-ai-draft svg { display: block; overflow: visible; }
+.board-ai-draft-over { background: var(--panel-strong); opacity: .88; border-radius: 8px; }
+.board-ai-draft-room { display: grid; place-items: center; border: 1.5px dashed color-mix(in srgb, var(--board-ai) 60%, transparent); border-radius: 12px; color: var(--muted); text-align: center; animation: board-ai-wait 1.6s ease-in-out infinite alternate; }
+@keyframes board-ai-wait { from { opacity: 1; } to { opacity: .45; } }
+@media (prefers-reduced-motion: reduce) { .board-ai-draft-room { animation: none; } }

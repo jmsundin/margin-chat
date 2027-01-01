@@ -180,7 +180,7 @@ import type { PublicTopic } from "./lib/publicKnowledge";
 import { addMapChildNote, createMapNote, getRemovableMapNote, removeMapNote, restoreMapNote, setPersonalMapConnection } from "./lib/graphWorkspaceEdits";
 import { getDocumentRelationType, restoreDocumentConnections, setDocumentRelation } from "./lib/documentRelations";
 import { plainPreview, applyRoadmapChange, applyRoadmapDraft, roadmapDiveDeeperPrompt, roadmapDraftPrompt, roadmapOutline, roadmapOutlinePrompt, roadmapRevisePrompt, roadmapOutlineProposal, roadmapExplainPrompt, roadmapLanguageFor, roadmapLanguageOf, makeRoadmapDocument, roadmapDraftIds, unmakeRoadmapDocument, newRoadmapId, type RoadmapChange } from "./lib/roadmap";
-import { isBoardDocument, makeBoardDocument, unmakeBoardDocument } from "./lib/boardDocument";
+import { findBoardBlock, isBoardDocument, makeBoardDocument, unmakeBoardDocument } from "./lib/boardDocument";
 import { searchWikipediaTopics } from "./lib/wikipedia";
 import { boardDocumentLink, buildBoardMessage, notesSharingWords, type BoardActions, type BoardAnswer, type BoardAsk, type BoardLink } from "./lib/boardAI";
 import RoadmapView from "./components/RoadmapView";
@@ -4410,12 +4410,13 @@ function WorkspaceAppContent({
         ...(request.reads === "note" ? { contextScope: "conversation" as const } : request.reads === "vault" ? { contextScope: "workspace" as const } : {}) } };
     const prompt: Message = { id: createId("message"), role: "user", content: request.note, createdAt: new Date().toISOString() };
     const message = buildBoardMessage(conversation, prompt, request, documentAIInstruction(conversations, board));
+    let written = "";
     try {
       const { reply, metadata } = await requestChatReply({
         ...prepareAIContext(conversations, conversation, [message]),
         ai: withJevConsent(conversation.ai, jevEnabled), expectedUserId: user.id,
         conversation: await conversationRequestPayload(conversations, conversation), messages: [message],
-        ...model, signal: request.signal,
+        ...model, signal: request.signal, ...(request.onText ? { onDelta: (delta: string) => { written += delta; request.onText!(written); } } : {}),
       });
       const used = metadata?.execution?.model ?? metadata?.model ?? model.modelId;
       const usage = metadata?.execution?.usage;
@@ -4451,6 +4452,16 @@ function WorkspaceAppContent({
 
   function boardActionsFor(conversation: Conversation): BoardActions {
     return {
+      boardId: conversation.id,
+      readBoard: () => { const board = currentStateRef.current.conversations[conversation.id]; return board ? findBoardBlock(getEditableDocument(board).blocks)?.content ?? null : null; },
+      writeBoard: (markdown) => {
+        const board = currentStateRef.current.conversations[conversation.id];
+        if (!board) return;
+        const document = getEditableDocument(board), block = findBoardBlock(document.blocks);
+        if (!block) return;
+        // At once, so a second answer landing right after this one starts from it.
+        flushSync(() => handleDocumentChange(board.id, { ...document, blocks: document.blocks.map((item) => item.id === block.id ? { ...item, content: markdown, updatedAt: new Date().toISOString() } : item) }));
+      },
       documentModel: { serviceId: conversation.serviceId, modelId: conversation.modelId }, recentModels: recentModelSelections,
       ask: (request) => handleAskBoard(conversation.id, request),
       findNotes: (text, signal) => findBoardNotes(conversation.id, text, signal),

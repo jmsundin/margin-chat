@@ -128,7 +128,7 @@ export function BoardAIMenu({ settings, onChange, spend, actions, onClose }: Boa
 }
 
 /** Keeps a floating bar inside the board: centred on nothing, left edge on the diagram's, never under Excalidraw's toolbar. */
-function usePlaced(ref: RefObject<HTMLDivElement | null>, target: { left: number; top: number; above?: boolean }, board: { width: number; height: number }, watch: unknown): CSSProperties {
+function usePlaced(ref: RefObject<HTMLDivElement | null>, target: { left: number; top: number; above?: boolean; center?: boolean }, board: { width: number; height: number }, watch: unknown): CSSProperties {
   const [size, setSize] = useState({ width: 0, height: 0 });
   useLayoutEffect(() => {
     const element = ref.current;
@@ -138,7 +138,7 @@ function usePlaced(ref: RefObject<HTMLDivElement | null>, target: { left: number
   }, [ref, watch, board.width]);
   const top = target.above ? target.top - size.height : target.top;
   return {
-    left: Math.max(8, Math.min(target.left, board.width - size.width - 8)),
+    left: Math.max(8, Math.min(target.center ? target.left - size.width / 2 : target.left, board.width - size.width - 8)),
     top: Math.max(68, Math.min(top, board.height - size.height - 64)),
     visibility: size.width ? undefined : "hidden",
   };
@@ -196,17 +196,17 @@ const BOX_ACTIONS: Array<{ id: BoxAction; label: string; hint: string }> = [
 ];
 
 /** What you can do with the one AI box you clicked, opened from a small button at its corner. */
-export function BoardBoxMenu({ rect, board, link, check, onAction, onCheck }: {
-  rect: Box; board: { width: number; height: number }; link?: string | null; check?: { question: string; answer: string };
+export function BoardBoxMenu({ rect, gap, board, link, check, onAction, onCheck }: {
+  rect: Box; /** Space left between the box and its button. */ gap: number; board: { width: number; height: number }; link?: string | null; check?: { question: string; answer: string };
   onAction: (action: BoxAction) => void; onCheck: (reply: string) => Promise<string>;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState<"menu" | "check" | null>(null);
-  const style = usePlaced(ref, { left: rect.x + rect.width + 8, top: rect.y }, board, open);
+  const style = usePlaced(ref, { left: rect.x + rect.width / 2, center: true, ...(rect.y + rect.height + gap + 34 > board.height - 64 ? { top: rect.y - 20, above: true } : { top: rect.y + rect.height + gap }) }, board, open);
   useDismiss(ref, () => setOpen(null));
   return <div ref={ref} className={`board-ai-box${open ? " is-open" : ""}`} style={style}>
     {check && open !== "menu" ? <button type="button" className="board-ai-pill" aria-expanded={open === "check"} onClick={() => setOpen(open === "check" ? null : "check")}>Check me</button> : null}
-    {open !== "check" ? <button type="button" className="board-ai-pill" aria-expanded={open === "menu"} aria-haspopup="true" onClick={() => setOpen(open === "menu" ? null : "menu")}>This box<Caret /></button> : null}
+    {open !== "check" ? <button type="button" className="board-ai-pill" aria-expanded={open === "menu"} aria-haspopup="true" onClick={() => setOpen(open === "menu" ? null : "menu")}>Ask AI<Caret /></button> : null}
     {open === "menu" ? <div className="board-ai-drop is-box">
       {link ? <button type="button" onClick={() => onAction("open")}>Open<small>{boardLinkedDocument(link) ? "The document this links to" : "The page this links to"}</small></button> : null}
       {BOX_ACTIONS.map((action) => <button key={action.id} type="button" className={action.id === "mine" ? "is-last" : undefined} onClick={() => { setOpen(null); onAction(action.id); }}>{action.label}<small>{action.hint}</small></button>)}

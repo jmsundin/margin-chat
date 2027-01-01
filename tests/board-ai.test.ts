@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { answersItself, boardBoxAt, boardDocumentLink, boardLesson, boardLines, boardLinkedDocument, boardNotes, boardTurns, buildBoardMessage, nearbyNotes, notesSharingWords, notesToAnswer, placeBeside, selectedNote, type BoardElementLike } from "../client/src/lib/boardAI";
+import { answersItself, boardBoxAt, boardDocumentLink, boardLesson, boardLines, boardLinkedDocument, boardNoteAt, boardNotes, boardTurns, buildBoardMessage, finishedLines, partialMermaid, nearbyNotes, notesSharingWords, notesToAnswer, placeBeside, selectedNote, type BoardElementLike } from "../client/src/lib/boardAI";
 import { addBoardSpend, boardCompareModels, boardExtrasField, boardModelChoices, DEFAULT_BOARD_AI, readBoardExtras } from "../client/src/lib/boardAISettings";
 import { buildNoteChatMessage } from "../client/src/lib/noteChat";
 import { drawingMarkdown, EMPTY_DRAWING } from "../client/src/lib/documentDrawing";
@@ -116,6 +116,15 @@ describe("the AI's answers on the board", () => {
     expect(boardLines("2 pm is the cut-off", 3)).toEqual(["2 pm is the cut-off"]);
   });
 
+  test("a diagram still being written is drawn from its finished lines", () => {
+    expect(partialMermaid("Here it is:\n```mermaid\nflowchart TD\n  A[Sl")).toBe("");
+    expect(partialMermaid("```mermaid\nflowchart TD\n  A[Sleep] --> B[Rest]\n  B --> C[Ha")).toBe("flowchart TD\n  A[Sleep] --> B[Rest]");
+    expect(partialMermaid("```mermaid\nflowchart TD\n  subgraph Night\n  A --> B\n")).toBe("flowchart TD\n  subgraph Night\n  A --> B\nend");
+    expect(partialMermaid("```mermaid\nflowchart TD\n  A --> B\n```\nDone")).toBe("flowchart TD\n  A --> B");
+    expect(partialMermaid("I can't draw that.\nSorry.\n")).toBe("");
+    expect(finishedLines("One\nTwo\nThr")).toBe("One\nTwo\n");
+  });
+
   test("a lesson is its steps and the question at the end", () => {
     expect(boardLesson("1. Light sets the clock.\n2. Caffeine hides sleepiness.\nCheck: Why no late coffee?\nAnswer: It blocks\nthe signal."))
       .toEqual({ steps: ["Light sets the clock.", "Caffeine hides sleepiness."], check: { question: "Why no late coffee?", answer: "It blocks the signal." } });
@@ -138,6 +147,8 @@ describe("the AI's answers on the board", () => {
     expect(turn.info?.about).toBe("Sleep");
     expect(boardBoxAt([box, label, arrow], 320, 20)?.id).toBe("b");
     expect(boardBoxAt([box, label, arrow], 350, 200)).toBeNull();
+    expect(boardNoteAt([box, label, text("n1", "Sleep")], 320, 20)).toBeNull();
+    expect(boardNoteAt([box, label, text("n1", "Sleep", 0, 0)], 5, 5)?.id).toBe("n1");
   });
 
   test("Ask AI is offered on one note of the person's own, never on the AI's", () => {
