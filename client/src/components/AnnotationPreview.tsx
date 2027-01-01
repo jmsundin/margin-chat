@@ -4,7 +4,6 @@ import { summarizeAnnotationText } from "../lib/annotationPreview";
 import type { ConversationNote, MessageAnchorLink } from "../types";
 import "./AnnotationPreview.css";
 
-const HOVER_DELAY = 320;
 const LEAVE_DELAY = 180;
 const SELECTOR = ".message-anchor[data-annotation-branches], .message-anchor[data-annotation-notes]";
 
@@ -98,21 +97,13 @@ export default function AnnotationPreview(props: AnnotationPreviewProps) {
       const mark = eventTarget instanceof Element ? eventTarget.closest<HTMLElement>(SELECTOR) : null;
       return mark && container.contains(mark) ? mark : null;
     };
-    const show = (mark: HTMLElement, immediate: boolean) => {
+    // Jon 2027-01-01: no card pops up when the mouse only passes over a linked passage. Keyboard focus
+    // (Tab) still shows it, so the passage's links stay reachable without a mouse.
+    const show = (mark: HTMLElement) => {
       clearTimers();
-      if (selectedText() || !hasContent(mark)) return;
-      const open = () => {
-        if (!mark.isConnected || selectedText() || !hasContent(mark)) return;
-        targetRef.current = mark;
-        setTarget(mark);
-      };
-      if (immediate || targetRef.current) open();
-      else timers.current.open = window.setTimeout(open, HOVER_DELAY);
-    };
-    const pointerOver = (event: PointerEvent) => {
-      if (event.pointerType === "touch" || event.buttons) return;
-      const mark = find(event.target);
-      if (mark && !mark.contains(event.relatedTarget as Node | null)) show(mark, false);
+      if (!mark.isConnected || selectedText() || !hasContent(mark)) return;
+      targetRef.current = mark;
+      setTarget(mark);
     };
     const pointerOut = (event: PointerEvent) => {
       const mark = find(event.target);
@@ -121,9 +112,13 @@ export default function AnnotationPreview(props: AnnotationPreviewProps) {
       if (find(next)) return;
       scheduleClose();
     };
+    // A mouse or finger press focuses the passage too; only focus from the keyboard shows the card.
+    let pressed = false;
+    const press = () => { pressed = true; window.setTimeout(() => { pressed = false; }, 0); };
     const focusIn = (event: FocusEvent) => {
+      if (pressed) return;
       const mark = find(event.target);
-      if (mark) show(mark, true);
+      if (mark) show(mark);
     };
     const focusOut = (event: FocusEvent) => {
       if (popupRef.current?.contains(event.relatedTarget as Node | null)) return;
@@ -178,7 +173,7 @@ export default function AnnotationPreview(props: AnnotationPreviewProps) {
       if (targetRef.current && !container.contains(targetRef.current)) close();
     });
     observer.observe(container, { childList: true, subtree: true });
-    container.addEventListener("pointerover", pointerOver);
+    container.addEventListener("pointerdown", press, true);
     container.addEventListener("pointerout", pointerOut);
     container.addEventListener("focusin", focusIn);
     container.addEventListener("focusout", focusOut);
@@ -192,7 +187,7 @@ export default function AnnotationPreview(props: AnnotationPreviewProps) {
     return () => {
       clearTimers();
       observer.disconnect();
-      container.removeEventListener("pointerover", pointerOver);
+      container.removeEventListener("pointerdown", press, true);
       container.removeEventListener("pointerout", pointerOut);
       container.removeEventListener("focusin", focusIn);
       container.removeEventListener("focusout", focusOut);
