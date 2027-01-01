@@ -48,11 +48,18 @@ const checks: string[] = [];
 try {
   await act(async () => root.render(createElement(ChatPanel, props)));
   await act(async () => assistantMark().dispatchEvent(new browser.PointerEvent("pointerover", { bubbles: true, pointerType: "mouse" })));
-  assert.equal(dialog(), null);
   await act(pause);
+  assert.equal(dialog(), null, "Mouse hover over a linked passage shows no card.");
+  await act(async () => {
+    assistantMark().dispatchEvent(new browser.PointerEvent("pointerdown", { bubbles: true, pointerType: "mouse" }));
+    (assistantMark() as HTMLElement).focus();
+  });
+  assert.equal(dialog(), null, "Focus from a mouse press shows no card.");
+  await act(async () => { (assistantMark() as HTMLElement).blur(); await pause(); });
+  await act(async () => (assistantMark() as HTMLElement).focus());
   assert(dialog()?.textContent?.includes("A useful explanation."));
   assert(dialog()?.textContent?.includes("A private thought"));
-  checks.push("delayed hover includes both overlapping chat and note");
+  checks.push("no hover card; keyboard focus shows both overlapping chat and note");
 
   await act(async () => {
     assistantMark().dispatchEvent(new browser.PointerEvent("pointerout", { bubbles: true, relatedTarget: dialog() }));
@@ -64,8 +71,7 @@ try {
   assert(dialog(), "Pointer interactions inside the portaled preview keep it open.");
   await act(async () => container.querySelector(".composer")!.dispatchEvent(new browser.PointerEvent("pointerdown", { bubbles: true })));
   assert.equal(dialog(), null, "Clicking outside the source content container dismisses the preview.");
-  await act(async () => assistantMark().dispatchEvent(new browser.PointerEvent("pointerover", { bubbles: true, pointerType: "mouse" })));
-  await act(pause);
+  await act(async () => { (assistantMark() as HTMLElement).blur(); (assistantMark() as HTMLElement).focus(); });
   assert(dialog());
   checks.push("moving into the preview keeps it readable");
 
@@ -77,7 +83,7 @@ try {
 
   await act(async () => browser.document.dispatchEvent(new browser.KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
   assert.equal(dialog(), null);
-  await act(async () => (assistantMark() as HTMLElement).focus());
+  await act(async () => { (assistantMark() as HTMLElement).blur(); (assistantMark() as HTMLElement).focus(); });
   assert(dialog());
   assert(assistantMark().getAttribute("aria-describedby"));
   await act(async () => assistantMark().dispatchEvent(new browser.KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true })));
@@ -104,8 +110,7 @@ try {
   const range = browser.document.createRange();
   range.selectNodeContents(userMark);
   browser.getSelection().addRange(range);
-  await act(async () => userMark.dispatchEvent(new browser.PointerEvent("pointerover", { bubbles: true, pointerType: "mouse" })));
-  await act(pause);
+  await act(async () => { (userMark as HTMLElement).blur(); (userMark as HTMLElement).focus(); });
   assert.equal(dialog(), null);
   await act(async () => userMark.dispatchEvent(new browser.MouseEvent("click", { bubbles: true })));
   assert.deepEqual(opened, ["branch"]);
@@ -120,8 +125,7 @@ try {
   assert.equal(dialog(), null);
   checks.push("note-only highlights preview and open using keyboard");
 
-  await act(async () => assistantMark().dispatchEvent(new browser.PointerEvent("pointerover", { bubbles: true, pointerType: "mouse" })));
-  await act(pause);
+  await act(async () => { (assistantMark() as HTMLElement).blur(); (assistantMark() as HTMLElement).focus(); });
   assert(dialog());
   await act(async () => root.render(createElement(ChatPanel, { ...props, anchorsByMessageId: {}, conversation: { ...conversation, notes: [] } })));
   assert.equal(dialog(), null);
@@ -133,22 +137,18 @@ try {
   shownNote.dataset.marginNoteId = "branch";
   browser.document.body.append(shownNote);
   const userHighlight = () => container.querySelector('[data-message-id="question"] [data-annotation-branches]')!;
-  await act(async () => userHighlight().dispatchEvent(new browser.PointerEvent("pointerover", { bubbles: true, pointerType: "mouse" })));
-  await act(pause);
-  assert.equal(dialog(), null, "A note already showing in the margin gets no hover card over its passage.");
-  await act(async () => userHighlight().dispatchEvent(new browser.PointerEvent("pointerout", { bubbles: true })));
-  await act(async () => assistantMark().dispatchEvent(new browser.PointerEvent("pointerover", { bubbles: true, pointerType: "mouse" })));
-  await act(pause);
+  await act(async () => { (userHighlight() as HTMLElement).blur(); (userHighlight() as HTMLElement).focus(); });
+  assert.equal(dialog(), null, "A note already showing in the margin gets no card over its passage.");
+  await act(async () => { (userHighlight() as HTMLElement).blur(); (assistantMark() as HTMLElement).focus(); });
   assert(dialog()?.textContent?.includes("A private thought"));
   assert(!dialog()?.textContent?.includes("A useful explanation."), "The card leaves out the note the margin already shows.");
   await act(async () => browser.document.dispatchEvent(new browser.KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
   shownNote.style.visibility = "hidden";
-  await act(async () => userHighlight().dispatchEvent(new browser.PointerEvent("pointerover", { bubbles: true, pointerType: "mouse" })));
-  await act(pause);
+  await act(async () => { (userHighlight() as HTMLElement).blur(); (userHighlight() as HTMLElement).focus(); });
   assert(dialog()?.textContent?.includes("A useful explanation."), "A note not showing in the margin still gets its card.");
   await act(async () => browser.document.dispatchEvent(new browser.KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
   shownNote.remove();
-  checks.push("notes already in the margin need no hover card");
+  checks.push("notes already in the margin need no card");
 
   await act(async () => assistantMark().dispatchEvent(new browser.PointerEvent("pointerover", { bubbles: true, pointerType: "mouse" })));
   await act(async () => root.unmount());

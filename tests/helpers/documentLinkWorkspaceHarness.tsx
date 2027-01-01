@@ -318,8 +318,8 @@ async function openPreview() {
   await settle();
   browser.getSelection().removeAllRanges();
   const old = mark();
-  await act(async () => old.dispatchEvent(new browser.PointerEvent("pointerover", { bubbles: true, pointerType: "mouse" })));
-  await act(async () => new Promise((resolve) => setTimeout(resolve, 350)));
+  // Mouse hover no longer shows the card; keyboard focus on the passage does.
+  await act(async () => { old.blur?.(); old.focus(); });
   return preview();
 }
 
