@@ -181,7 +181,8 @@ import { addMapChildNote, createMapNote, getRemovableMapNote, removeMapNote, res
 import { getDocumentRelationType, restoreDocumentConnections, setDocumentRelation } from "./lib/documentRelations";
 import { plainPreview, applyRoadmapChange, applyRoadmapDraft, roadmapDiveDeeperPrompt, roadmapDraftPrompt, roadmapOutline, roadmapOutlinePrompt, roadmapRevisePrompt, roadmapOutlineProposal, roadmapExplainPrompt, roadmapLanguageFor, roadmapLanguageOf, makeRoadmapDocument, roadmapDraftIds, unmakeRoadmapDocument, newRoadmapId, type RoadmapChange } from "./lib/roadmap";
 import { isBoardDocument, makeBoardDocument, unmakeBoardDocument } from "./lib/boardDocument";
-import { buildBoardNoteMessage, type BoardNoteRequest } from "./lib/boardAI";
+import { searchWikipediaTopics } from "./lib/wikipedia";
+import { boardDocumentLink, buildBoardMessage, notesSharingWords, type BoardActions, type BoardAnswer, type BoardAsk, type BoardLink } from "./lib/boardAI";
 import RoadmapView from "./components/RoadmapView";
 import type { MapPathActions } from "./components/MapPaths";
 import { buildMapPath, createMapCourse, createMapPath, isPathDocument, listMapPaths, listRoadmapTiles, pathNameFromGoal } from "./lib/mapPaths";
@@ -4396,10 +4397,75 @@ function WorkspaceAppContent({
       (conversation, prompt) => buildDiagramAIMessage(conversation, prompt, request, documentAIInstruction(currentStateRef.current.conversations, conversation)));
   }
 
-  /** A note written on a board: the AI answers with a flow diagram drawn beside it. */
-  async function handleAskBoardNote(conversationId: string, request: BoardNoteRequest): Promise<string> {
-    return requestMermaidDiagram(conversationId, request.note, request.signal,
-      (conversation, prompt) => buildBoardNoteMessage(conversation, prompt, request, documentAIInstruction(currentStateRef.current.conversations, conversation)));
+  /** One question from a board: a note to answer, a diagram to draw again or something about one box. Billed like any Ask AI. */
+  async function handleAskBoard(conversationId: string, request: BoardAsk): Promise<BoardAnswer> {
+    const conversations = currentStateRef.current.conversations;
+    const board = conversations[conversationId];
+    if (!board) throw new Error("This document is no longer open.");
+    if (isHiddenFromAI(board)) throw new Error(HIDDEN_FROM_AI_MESSAGE);
+    const model = request.model ?? { serviceId: board.serviceId, modelId: board.modelId };
+    // "Just the note" leaves out the pages this board hangs under; "my vault" searches it as the whole-vault setting does.
+    const conversation: Conversation = { ...board, ...model, ...(request.reads === "note" ? { parentId: null } : {}),
+      ai: { ...normalizeAISettings(board.ai), agent: false, agentAuto: false,
+        ...(request.reads === "note" ? { contextScope: "conversation" as const } : request.reads === "vault" ? { contextScope: "workspace" as const } : {}) } };
+    const prompt: Message = { id: createId("message"), role: "user", content: request.note, createdAt: new Date().toISOString() };
+    const message = buildBoardMessage(conversation, prompt, request, documentAIInstruction(conversations, board));
+    try {
+      const { reply, metadata } = await requestChatReply({
+        ...prepareAIContext(conversations, conversation, [message]),
+        ai: withJevConsent(conversation.ai, jevEnabled), expectedUserId: user.id,
+        conversation: await conversationRequestPayload(conversations, conversation), messages: [message],
+        ...model, signal: request.signal,
+      });
+      const used = metadata?.execution?.model ?? metadata?.model ?? model.modelId;
+      const usage = metadata?.execution?.usage;
+      const costMicros = usage?.inputCostMicros !== undefined && usage.outputCostMicros !== undefined ? usage.inputCostMicros + usage.outputCostMicros : undefined;
+      return { reply, model, ...(costMicros ? { costMicros } : {}),
+        modelLabel: getBackendServiceModel(metadata?.resolvedServiceId ?? model.serviceId, used)?.label ?? getBackendServiceModel(model.serviceId, model.modelId)?.label ?? used };
+    } catch (error) {
+      if (isApiErrorStatus(error, 401)) onAuthExpired();
+      else if (isApiErrorStatus(error, 402)) onBillingRequired(getErrorText(error, "Add money to continue using hosted AI."));
+      throw error;
+    } finally {
+      void onRefreshBilling();
+    }
+  }
+
+  /** Documents about the same thing as some words on a board: by meaning with a cloud vault, else by shared words. */
+  async function findBoardNotes(boardId: string, text: string, signal?: AbortSignal): Promise<BoardLink[]> {
+    const conversations = currentStateRef.current.conversations;
+    const found = new Map<string, string>();
+    // A link's title becomes words on the board, which the AI reads, so hidden documents stay out.
+    const add = (id: string, title: string) => { if (id !== boardId && !found.has(id) && !(conversations[id] && isHiddenFromAI(conversations[id]))) found.set(id, title || "Untitled"); };
+    const passages: Array<{ id: string; title: string }> = [];
+    if (cachedSearchCloud) await cachedSearchCloud(text, { limit: 8, signal }, (event) => {
+      if (event.type === "found") { for (const item of event.documents) if (!item.hiddenFromAI) add(item.id, conversations[item.id]?.title ?? item.title); }
+      else if (event.type === "related") passages.push(...event.results.map((passage) => ({ id: passage.attachedTo ?? passage.id, title: passage.title })));
+    }).catch(() => undefined);
+    // Only documents on this device: for the others, a passage doesn't say whether they are hidden from AI.
+    for (const { id } of passages) if (conversations[id]) add(id, conversations[id].title);
+    if (!found.size) for (const note of notesSharingWords(text, Object.values(conversations).filter((item) => !item.noteChat && !isBoardDocument(item) && !isHiddenFromAI(item))
+      .map((item) => ({ id: item.id, title: item.title, text: getEditableDocumentText(item) })), 4)) add(note.id, note.title);
+    return [...found].slice(0, 4).map(([id, title]) => ({ title, url: boardDocumentLink(id) }));
+  }
+
+  function boardActionsFor(conversation: Conversation): BoardActions {
+    return {
+      documentModel: { serviceId: conversation.serviceId, modelId: conversation.modelId }, recentModels: recentModelSelections,
+      ask: (request) => handleAskBoard(conversation.id, request),
+      findNotes: (text, signal) => findBoardNotes(conversation.id, text, signal),
+      findArticles: async (text, signal) => (await searchWikipediaTopics(text, signal)).flatMap((topic) => topic.wikipediaUrl ? [{ title: `${topic.label} (Wikipedia)`, url: topic.wikipediaUrl }] : []),
+      openDocument: (id) => openRelatedDocument(id, "beside"),
+      askAbout: (question) => {
+        // The Ask box reads its unsent text when it opens, so an open one is closed first.
+        flushSync(() => { setNoteChatFor(null); setVaultAnswer(null); });
+        saveTextDraft(`${storageUserId}:ask-note:${conversation.id}`, question);
+        rememberAskScope("note");
+        setNoteChatFor(conversation.id);
+      },
+      instruction: conversation.aiInstruction ?? "",
+      onInstruction: (text) => handleSetAIInstruction(conversation.id, text),
+    };
   }
 
   const [lessonDialog, setLessonDialog] = useState<{ fromId: string | null } | null>(null);
@@ -8862,7 +8928,7 @@ function WorkspaceAppContent({
         newLesson: () => setLessonDialog({ fromId: conversation.id }),
         studyThis: () => { setLanguageStudy({ documentId: conversation.id, nonce: Date.now() }); setLanguageLibraryOpen(true); },
       }}
-      onAskBoardNote={(request) => handleAskBoardNote(conversation.id, request)}
+      boardActions={isBoardDocument(conversation) ? boardActionsFor(conversation) : undefined}
       onSelection={(selection) => { const same = isSameSelectedPassage(selectionDraft, selection); setSelectionDraft(same && selectionDraft ? { ...selection, prompt: selectionDraft.prompt } : selection); if (same) return; setSelectionIntent("actions"); setSelectionLinkError(null); const diagram = isMermaidDiagramPassage(selection.quote); const whole = !diagram && Boolean(selection.wholeDocument); wholeSelectionRef.current = whole;
         setSelectionResponseDestination(diagram || whole ? "inline" : defaultSelectionDestination(conversation.document ? getEditableDocument(conversation).blocks : [], selection)); setSelectionReplaceText(diagram || whole);
         // Phones keep their selection bar: the keyboard only rises for a tap, and the composer would cover the selection handles.
