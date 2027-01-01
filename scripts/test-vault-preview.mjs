@@ -594,7 +594,16 @@ const server = createServer(async (request, response) => {
               ? "Una mañana en el mercado\n\nAna se levanta temprano. Hoy va al mercado con su madre.\n\nEn el mercado hay mucha gente. Ana compra pan, fruta y queso. Su madre habla con la vendedora.\n\nDespués vuelven a casa y preparan la comida."
               : null;
             const storyReply = syntheticStoryReply(asked);
-            const reply = storyReply ? storyReply : lessonReply ? lessonReply : lookupReply ? lookupReply : ratchetReply ? ratchetReply : asked.includes("The user wrote a note on a whiteboard")
+            const boardReply = asked.includes("2 or 3 short questions that would move") ? "For what project?\nWhat would you drop for it?\nWhen would you know it worked?"
+              : asked.includes("Suggest 3 different next steps") ? "1. Write down one bad night\n2. Set a 9 pm phone alarm\n3. Skip coffee after lunch today"
+              : asked.includes("Teach them what it is about") ? "Your body runs on a daily clock.\nLight in the morning sets it.\nCaffeine hides sleep pressure for hours.\nCheck: Why does late coffee hurt sleep?\nAnswer: It blocks the signal that builds up while you are awake."
+              : asked.includes("single strongest case against") ? "One bad week is normal. Changing several habits at once could hide which one mattered."
+              : asked.includes("Break that box into") ? "- Blue light delays melatonin\n- Scrolling keeps the mind busy\n- Phone within reach"
+              : asked.includes("Say why that box is there") ? "Short sleep keeps stress hormones high into the evening, which makes the next night lighter."
+              : asked.includes("one smallest next step") ? "Charge the phone in the kitchen tonight"
+              : asked.includes("answered its question") ? "Partly right. You named caffeine, but not that it blocks the sleep signal."
+              : asked.includes("finds it too much") ? "```mermaid\nflowchart TD\n  N[Short sleep] --> R[Worse days]\n```" : null;
+            const reply = boardReply ? boardReply : storyReply ? storyReply : lessonReply ? lessonReply : lookupReply ? lookupReply : ratchetReply ? ratchetReply : asked.includes("The user wrote a note on a whiteboard")
               ? "```mermaid\nflowchart TD\n  N[Sleep under 6 hours] --> C[Higher cortisol]\n  N --> I[Worse insulin response]\n  C --> R[More belly fat]\n  I --> R\n  R --> Q{Fix sleep first?}\n```"
               : asked.includes("selected passage is a Mermaid diagram") || asked.includes("Help edit a Mermaid diagram")
               ? "Here is the updated diagram:\n\n```mermaid\nflowchart TD\n  A[Pack] --> S[Pack snacks]\n  S --> B{Rain?}\n  B -->|yes| C[Museum]\n  B -->|no| D[Beach]\n```\n\nI added a snack step."
@@ -646,7 +655,10 @@ const server = createServer(async (request, response) => {
               response.write(`${JSON.stringify({ type: "delta", delta: reply.slice(offset, offset + 48) })}\n`);
               await new Promise((resolve) => setTimeout(resolve, controls.chatChunkMs ?? 35));
             }
-            if (!response.destroyed) response.end(`${JSON.stringify({ type: "done" })}\n`);
+            // Board answers carry a made-up cost, to see it shown and added up.
+            const priced = boardReply || asked.includes("note on a whiteboard") ? { metadata: { ...metadata, model: body.modelId, execution: { schemaVersion: 1, model: body.modelId, provider: body.serviceId, mode: "balanced", task: "chat", reason: "", profileVersion: "1", sources: [], truncated: false, fallbacks: [], warnings: [],
+              usage: { inputTokens: 600, cachedInputTokens: 0, outputTokens: 300, reasoningTokens: 0, calls: 1, inputCostMicros: 2400, outputCostMicros: 6000 } } } } : {};
+            if (!response.destroyed) response.end(`${JSON.stringify({ type: "done", ...priced })}\n`);
             return;
           }
           return sendJson(response, 503, { error: "Model calls are intentionally unavailable in this isolated preview." });

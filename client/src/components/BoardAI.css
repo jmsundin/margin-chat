@@ -1,0 +1,87 @@
+/* The AI on a board: its button and menu, the bar on each answer, and what you can do with one box. */
+.document-board { --board-ai: #2f9e44; --board-ai-soft: color-mix(in srgb, var(--board-ai) 16%, var(--panel-strong)); --board-pick: #7b6cf0; }
+.board-ai-toggle { display: inline-flex; height: 36px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-strong); color: var(--ink); overflow: hidden; pointer-events: all; }
+.board-ai-toggle[data-on="true"] { border-color: color-mix(in srgb, var(--board-ai) 45%, var(--line)); }
+.board-ai-toggle button { display: inline-flex; align-items: center; gap: 6px; padding: 0 12px; border: 0; background: none; color: inherit; font-size: 13px; white-space: nowrap; cursor: pointer; }
+.board-ai-toggle .board-ai-more { justify-content: center; width: 34px; padding: 0; border-left: 1px solid var(--line); }
+.board-ai-toggle button:hover, .board-ai-toggle .board-ai-more[aria-expanded="true"] { background: var(--board-ai-soft); }
+.board-ai-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+.board-ai-toggle [aria-pressed="true"] .board-ai-dot { background: var(--board-ai); }
+.board-ai-caret { flex: none; opacity: .7; }
+
+.board-ai-menu-place { position: absolute; z-index: 7; display: flex; width: 380px; max-width: calc(100% - 16px); }
+.board-ai-menu-place:has(.is-more) { width: 560px; }
+.board-ai-menu { display: flex; flex-direction: column; gap: 14px; width: 100%; max-height: inherit; padding: 16px; overflow-y: auto; overscroll-behavior: contain; box-sizing: border-box; border: 1px solid var(--line-strong, var(--line)); border-radius: 14px; background: var(--panel-strong); color: var(--ink); font-size: 13px; box-shadow: 0 14px 40px #0004; outline: none; }
+.board-ai-menu h2 { margin: 0; font-size: 16px; }
+.board-ai-menu header, .board-ai-menu footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.board-ai-menu footer { padding-top: 12px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
+.board-ai-group { display: flex; flex-direction: column; gap: 7px; min-width: 0; }
+.board-ai-group h3 { margin: 0; color: var(--muted); font-size: 11px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; }
+.board-ai-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.board-ai-chips button, .board-ai-roles button, .board-ai-model { border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--ink); font: inherit; cursor: pointer; }
+.board-ai-chips button { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 10px; }
+.board-ai-menu button:hover { border-color: var(--line-strong, var(--muted)); }
+.board-ai-menu [aria-pressed="true"]:not(.board-ai-models *) { border-color: var(--board-ai); background: var(--board-ai-soft); }
+.board-ai-model { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 40px; padding: 0 12px; text-align: left; }
+.board-ai-menu small, .board-ai-drop small { color: var(--muted); font-size: 12px; font-weight: 400; }
+.board-ai-roles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.board-ai-roles button { display: flex; flex-direction: column; gap: 3px; padding: 10px; font-weight: 600; text-align: left; }
+.board-ai-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.board-ai-menu textarea, .board-ai-drop textarea { width: 100%; box-sizing: border-box; padding: 9px 11px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--ink); font: inherit; resize: vertical; }
+.board-ai-note { margin: 0; color: var(--muted); }
+.board-ai-link, .board-ai-icon { border: 0; background: none; color: var(--accent); font: inherit; cursor: pointer; padding: 4px 0; }
+.board-ai-icon { width: 32px; height: 32px; padding: 0; color: var(--muted); font-size: 20px; line-height: 1; }
+
+.board-ai-models { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.board-ai-models button { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 36px; padding: 4px 12px; border: 0; border-bottom: 1px solid var(--line); background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.board-ai-models button:last-of-type { border-bottom: 0; }
+.board-ai-models button:hover { background: color-mix(in srgb, var(--ink) 6%, transparent); }
+.board-ai-models button[aria-pressed="true"] { background: var(--board-ai-soft); }
+
+/* Over the canvas: only the controls themselves take presses, so drawing around them still works. */
+.board-ai-overlay { position: absolute; inset: 0; z-index: 4; overflow: hidden; pointer-events: none; color: var(--ink); font-size: 13px; }
+.board-ai-overlay button, .board-ai-bar, .board-ai-box { pointer-events: auto; }
+.board-ai-bar { position: absolute; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 2px; max-width: calc(100% - 16px); padding: 4px; box-sizing: border-box; border: 1px solid var(--line-strong, var(--line)); border-radius: 11px; background: var(--panel-strong); box-shadow: 0 8px 24px #0003; }
+.board-ai-bar > button { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 0 10px; border: 0; border-radius: 7px; background: none; color: inherit; font: inherit; white-space: nowrap; cursor: pointer; }
+.board-ai-bar > button:hover:not(:disabled), .board-ai-bar > button[aria-expanded="true"] { background: color-mix(in srgb, var(--ink) 8%, transparent); }
+.board-ai-bar > button:disabled { opacity: .5; cursor: default; }
+.board-ai-overlay .is-keep { background: var(--board-ai-soft); color: var(--ink); font-weight: 600; }
+.board-ai-drop { position: absolute; top: calc(100% + 6px); left: 0; display: flex; flex-direction: column; width: min(300px, calc(100vw - 32px)); max-height: 340px; overflow-y: auto; border-radius: 11px; background: var(--panel-strong); box-shadow: 0 10px 30px #0004; }
+.board-ai-caption, .board-ai-choice-name { position: absolute; overflow: hidden; color: var(--muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.board-ai-outline { position: absolute; border: 2px solid var(--board-pick); border-radius: 8px; }
+
+.board-ai-pill { display: inline-flex; align-items: center; gap: 5px; min-height: 32px; padding: 0 12px; border: 1px solid var(--line-strong, var(--line)); border-radius: 999px; background: var(--panel-strong); color: var(--ink); font: inherit; white-space: nowrap; cursor: pointer; box-shadow: 0 4px 14px #0002; }
+.board-ai-pill:hover { background: var(--board-ai-soft); }
+.board-ai-pill.is-note { position: absolute; transform: translateX(-50%); border-color: color-mix(in srgb, var(--board-ai) 50%, var(--line)); }
+.board-ai-box { position: absolute; z-index: 1; display: flex; flex-wrap: wrap; gap: 6px; }
+.board-ai-box.is-open { z-index: 3; }
+/* Open, the menu is part of the box's size, so it is kept on the board with it. */
+.board-ai-box .board-ai-drop { position: static; flex-basis: 100%; width: 280px; max-height: none; box-sizing: border-box; padding: 5px; border: 1px solid var(--line-strong, var(--line)); }
+.board-ai-box.is-open { width: 280px; }
+.board-ai-drop.is-box button { display: flex; flex-direction: column; gap: 1px; padding: 7px 10px; border: 0; border-radius: 7px; background: none; color: var(--ink); font: inherit; font-weight: 500; text-align: left; cursor: pointer; }
+.board-ai-drop.is-box button:hover { background: var(--board-ai-soft); }
+.board-ai-drop.is-box .is-last { margin-top: 4px; border-top: 1px solid var(--line); border-radius: 0 0 7px 7px; }
+.board-ai-box .board-ai-drop.is-check { gap: 9px; padding: 12px; }
+.board-ai-drop.is-check label { display: flex; flex-direction: column; gap: 7px; font-weight: 600; }
+.board-ai-drop.is-check textarea { font-weight: 400; }
+.board-ai-drop.is-check div { display: flex; gap: 6px; }
+.board-ai-drop.is-check p { margin: 0; line-height: 1.45; }
+.board-ai-drop.is-check button, .board-ai-choice button { min-height: 32px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-strong); color: var(--ink); font: inherit; cursor: pointer; }
+.board-ai-drop.is-check button:disabled { opacity: .55; cursor: default; }
+.board-ai-choice { position: absolute; display: flex; gap: 4px; }
+
+.board-ai-overlay button:focus-visible, .board-ai-menu button:focus-visible, .board-ai-toggle button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+@media (max-width: 640px) {
+  .board-ai-menu-place, .board-ai-menu-place:has(.is-more) { left: 8px; right: 8px !important; width: auto; }
+  .board-ai-roles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .board-ai-chips button, .board-ai-pill, .board-ai-bar > button { min-height: 38px; }
+}
+
+/* Excalidraw's own phone layout: tools along the top, menu along the bottom. */
+.board-ai-phone { display: none; position: absolute; top: 66px; left: 12px; z-index: 5; }
+.document-board:has(.excalidraw--mobile) .board-ai-phone { display: block; }
+/* A bar on the answer would cover most of it here, so it sits at the bottom instead. */
+.document-board:has(.excalidraw--mobile) .board-ai-bar { top: auto !important; right: 8px; bottom: 76px; left: 8px !important; justify-content: space-between; }
+.document-board:has(.excalidraw--mobile) .board-ai-bar .board-ai-drop { top: auto; bottom: calc(100% + 6px); }
+.document-board:has(.excalidraw--mobile) .board-ai-status { bottom: 176px; }

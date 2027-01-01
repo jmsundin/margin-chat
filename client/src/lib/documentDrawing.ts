@@ -2,7 +2,8 @@ import type { ExcalidrawInitialDataState } from "@excalidraw/excalidraw/types";
 
 export const EMPTY_DRAWING = JSON.stringify({ type: "excalidraw", version: 2, source: "margin-chat", elements: [], appState: { viewBackgroundColor: "#ffffff" }, files: {} });
 export function isDrawingMarkdown(markdown: string) { return /^\s*(`{3,}|~{3,})excalidraw\s*\n/i.test(markdown); }
-export function drawingMarkdown(json: string) { return `\`\`\`excalidraw\n${JSON.stringify(JSON.parse(json), null, 2)}\n\`\`\``; }
+/** `extra` adds top-level fields Excalidraw doesn't know and would drop, such as a board's AI settings. */
+export function drawingMarkdown(json: string, extra?: Record<string, unknown>) { return `\`\`\`excalidraw\n${JSON.stringify({ ...JSON.parse(json), ...extra }, null, 2)}\n\`\`\``; }
 export function readDrawing(markdown: string): ExcalidrawInitialDataState {
   const match = /^\s*(`{3,}|~{3,})excalidraw[^\S\n]*\n([\s\S]*?)\n\1\s*$/i.exec(markdown);
   if (!match) throw new Error("The drawing needs a complete excalidraw Markdown fence.");
@@ -14,4 +15,13 @@ export function readDrawing(markdown: string): ExcalidrawInitialDataState {
     throw new Error("This is not a valid Excalidraw drawing. Its original source is still available in Edit Markdown.");
   }
   return value;
+}
+
+/** A drawing as the words written on it, one per line, for an AI reading the document's text. */
+export function drawingWords(markdown: string): string {
+  try {
+    const words = (readDrawing(markdown).elements ?? []).flatMap((element) => element.type === "text" && !element.isDeleted
+      ? [(element.originalText ?? element.text ?? "").replace(/\s+/gu, " ").trim()] : []).filter(Boolean);
+    return words.length ? `[A drawing with these words on it]\n${words.map((text) => `- ${text}`).join("\n")}` : "[A drawing with no words on it]";
+  } catch { return "[A drawing]"; }
 }
