@@ -1,5 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { countSidebarFilters, filterDocuments, isCreatedByAi, NO_SIDEBAR_FILTERS } from "../client/src/lib/sidebarDocumentOrder";
+import {
+  countSidebarFilters, DEFAULT_SIDEBAR_FILTERS, filterDocuments, hasSidebarFilters, isCreatedByAi, loadSidebarDocumentFilters,
+  NO_SIDEBAR_FILTERS, SIDEBAR_DOCUMENT_FILTERS_SETTING, setMineOnly,
+} from "../client/src/lib/sidebarDocumentOrder";
 import type { ThreadSummary } from "../client/src/types";
 
 const now = new Date(2026, 11, 14, 21, 0).getTime();
@@ -46,6 +49,51 @@ describe("sidebar document filters", () => {
     expect(ids(filterDocuments(docs, { origins: ["opened", "ai"], kinds: [], times: [] }, facts))).toEqual(["note-today", "pdf-old", "html-month"]);
     expect(ids(filterDocuments(docs, { origins: ["opened"], kinds: ["pdf"], times: [] }, facts))).toEqual(["pdf-old"]);
     expect(countSidebarFilters({ origins: ["ai"], kinds: [], times: [] })).toBe(1);
+  });
+});
+
+describe("Mine | All switch", () => {
+  const ai = new Set(["html-month", "note-today"]);
+  const facts = { timeOf, now, byAi: (thread: { id: string }) => ai.has(thread.id) };
+
+  test("Mine hides AI-made documents and isn't counted as a menu filter", () => {
+    const mine = { ...NO_SIDEBAR_FILTERS, mine: true };
+    expect(ids(filterDocuments(docs, mine, facts))).toEqual(["pdf-today", "pdf-old", "image-week"]);
+    expect(countSidebarFilters(mine)).toBe(0);
+    expect(hasSidebarFilters(mine)).toBe(true);
+    expect(hasSidebarFilters(NO_SIDEBAR_FILTERS)).toBe(false);
+  });
+
+  test("the open document stays listed under Mine", () => {
+    const keepMine = (thread: { id: string }) => thread.id === "note-today";
+    expect(ids(filterDocuments(docs, { ...NO_SIDEBAR_FILTERS, mine: true }, { ...facts, keepMine })))
+      .toEqual(["note-today", "pdf-today", "pdf-old", "image-week"]);
+  });
+
+  test("Mine ANDs with the menu's rows", () => {
+    expect(ids(filterDocuments(docs, { origins: [], kinds: ["pdf"], times: ["today"], mine: true }, facts))).toEqual(["pdf-today"]);
+  });
+
+  test("Mine and Created by AI turn each other off", () => {
+    expect(setMineOnly({ origins: ["ai", "opened"], kinds: [], times: [], mine: false }, true).origins).toEqual(["opened"]);
+    expect(setMineOnly({ origins: ["ai"], kinds: [], times: [], mine: true }, false)).toEqual({ origins: ["ai"], kinds: [], times: [], mine: false });
+  });
+
+  test("on by default, including for settings saved before the switch", () => {
+    const storage = new Map<string, string>();
+    const previous = (globalThis as { localStorage?: unknown }).localStorage;
+    (globalThis as { localStorage?: unknown }).localStorage = { getItem: (key: string) => storage.get(key) ?? null };
+    try {
+      expect(loadSidebarDocumentFilters()).toEqual(DEFAULT_SIDEBAR_FILTERS);
+      storage.set(SIDEBAR_DOCUMENT_FILTERS_SETTING, JSON.stringify({ origins: [], kinds: ["pdf"], times: [] }));
+      expect(loadSidebarDocumentFilters().mine).toBe(true);
+      storage.set(SIDEBAR_DOCUMENT_FILTERS_SETTING, JSON.stringify({ origins: ["ai"], kinds: [], times: [] }));
+      expect(loadSidebarDocumentFilters().mine).toBe(false);
+      storage.set(SIDEBAR_DOCUMENT_FILTERS_SETTING, JSON.stringify({ origins: [], kinds: [], times: [], mine: false }));
+      expect(loadSidebarDocumentFilters().mine).toBe(false);
+    } finally {
+      (globalThis as { localStorage?: unknown }).localStorage = previous;
+    }
   });
 });
 

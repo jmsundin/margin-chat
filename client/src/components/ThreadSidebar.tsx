@@ -13,7 +13,7 @@ import ChatOutline from "./ChatOutline";
 import { sortDocumentsByCreation } from "../lib/sidebarThreads";
 import type { ConversationGroup, MainViewMode, ThreadSummary } from "../types";
 import {
-  NO_SIDEBAR_FILTERS, SIDEBAR_DOCUMENT_SORTS, SIDEBAR_FILTER_KINDS, SIDEBAR_FILTER_ORIGINS, SIDEBAR_FILTER_TIMES, countSidebarFilters, groupByDate,
+  NO_SIDEBAR_FILTERS, SIDEBAR_DOCUMENT_SORTS, setMineOnly, SIDEBAR_FILTER_KINDS, SIDEBAR_FILTER_ORIGINS, SIDEBAR_FILTER_TIMES, countSidebarFilters, groupByDate,
   type SidebarDateSection, type SidebarDocumentFilters, type SidebarDocumentSort,
 } from "../lib/sidebarDocumentOrder";
 import type { SidebarDocumentOrder } from "../lib/useSidebarDocumentOrder";
@@ -781,14 +781,43 @@ export default function ThreadSidebar({
 
   const filterCount = countSidebarFilters(documentFilters);
 
-  function toggleFilter<K extends keyof SidebarDocumentFilters>(group: K, id: SidebarDocumentFilters[K][number]) {
+  function toggleFilter<K extends "origins" | "kinds" | "times">(group: K, id: SidebarDocumentFilters[K][number]) {
     if (!onDocumentFiltersChange) return;
     const current = (documentFilters[group] ?? []) as string[];
     const next = current.includes(id) ? current.filter((value) => value !== id) : [...current, id];
-    onDocumentFiltersChange({ ...documentFilters, [group]: next });
+    // Asking for AI-made documents switches Mine off, or the list would always be empty.
+    const mine = group === "origins" && next.includes("ai") ? false : documentFilters.mine;
+    onDocumentFiltersChange({ ...documentFilters, [group]: next, mine });
   }
 
-  function renderFilterChips<K extends keyof SidebarDocumentFilters>(group: K, label: string,
+  /** Clears the menu's filters; the Mine | All switch keeps its place. */
+  function clearMenuFilters() {
+    onDocumentFiltersChange?.({ ...NO_SIDEBAR_FILTERS, mine: documentFilters.mine });
+  }
+
+  /** Mine | All: on by default, so the list says how many AI-made documents it is hiding. */
+  function renderMineSwitch() {
+    if (!onDocumentFiltersChange || sidebarContent !== "documents") return null;
+    const mine = !!documentFilters.mine;
+    const hidden = mine ? documentOrder?.aiHiddenCount ?? 0 : 0;
+    return (
+      <div className="sidebar-mine-switch">
+        <div className="sidebar-mine-options" role="group" aria-label="Which documents to show">
+          <button type="button" aria-pressed={mine} title="Only documents you wrote or added"
+            onClick={() => onDocumentFiltersChange(setMineOnly(documentFilters, true))}>Mine</button>
+          <button type="button" aria-pressed={!mine} title="Every document, including ones AI wrote"
+            onClick={() => onDocumentFiltersChange(setMineOnly(documentFilters, false))}>All</button>
+        </div>
+        {hidden ? <button type="button" className="sidebar-mine-hidden" aria-live="polite"
+          title={`${hidden} document${hidden === 1 ? "" : "s"} written by AI ${hidden === 1 ? "is" : "are"} hidden. Show all documents.`}
+          onClick={() => onDocumentFiltersChange(setMineOnly(documentFilters, false))}>
+          {hidden}<span className="sidebar-mine-hidden-long"> by AI</span> hidden
+        </button> : null}
+      </div>
+    );
+  }
+
+  function renderFilterChips<K extends "origins" | "kinds" | "times">(group: K, label: string,
     options: ReadonlyArray<{ id: SidebarDocumentFilters[K][number]; label: string }>) {
     const picked = (documentFilters[group] ?? []) as string[];
     return (
@@ -851,7 +880,7 @@ export default function ThreadSidebar({
               <div className="sidebar-filter-heading">
                 <span className="sidebar-filter-group-label">Filter</span>
                 {filterCount ? <button type="button" className="sidebar-filter-clear"
-                  onClick={() => onDocumentFiltersChange(NO_SIDEBAR_FILTERS)}>Clear</button> : null}
+                  onClick={clearMenuFilters}>Clear</button> : null}
               </div>
               {renderFilterChips("origins", "Show", SIDEBAR_FILTER_ORIGINS)}
               {renderFilterChips("kinds", "Type", SIDEBAR_FILTER_KINDS)}
@@ -867,6 +896,7 @@ export default function ThreadSidebar({
   function renderFilterStatus() {
     if (!filterCount || !onDocumentFiltersChange || documentOrder?.unfilteredCount === undefined) return null;
     const picked = [
+      ...(documentFilters.mine ? [{ label: "Mine" }] : []),
       ...SIDEBAR_FILTER_ORIGINS.filter((origin) => documentFilters.origins?.includes(origin.id)),
       ...SIDEBAR_FILTER_KINDS.filter((kind) => documentFilters.kinds.includes(kind.id)),
       ...SIDEBAR_FILTER_TIMES.filter((time) => documentFilters.times.includes(time.id)),
@@ -877,7 +907,7 @@ export default function ThreadSidebar({
         <span title={picked.join(", ")}>
           {shown ? `${shown} of ${documentOrder.unfilteredCount}` : "No documents match"} · {picked.join(", ")}
         </span>
-        <button type="button" onClick={() => onDocumentFiltersChange(NO_SIDEBAR_FILTERS)}>Clear</button>
+        <button type="button" onClick={clearMenuFilters}>Clear</button>
       </div>
     );
   }
@@ -1200,8 +1230,10 @@ export default function ThreadSidebar({
               aria-controls="sidebar-document-list" onClick={() => showSidebarContent("documents")}>Documents</button> : null}
             {outlineEnabled ? <button type="button" aria-label="Show document outline" aria-pressed={sidebarContent === "outline"}
               aria-controls={`chat-outline-${activeThreadId}`} onClick={() => handleOpenOutline(activeThreadId)}>Outline</button> : null}
+            {outlineEnabled ? null : renderMineSwitch()}
             {renderSortControl()}
           </div>
+          {outlineEnabled ? renderMineSwitch() : null}
           {fetchIndicator}
           <div className="thread-list" ref={listRef} id="sidebar-document-list" hidden={sidebarContent === "outline"}>
             {pullSyncHint ? <p className="sidebar-pull-sync-hint">

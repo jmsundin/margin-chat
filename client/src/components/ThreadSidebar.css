@@ -456,3 +456,64 @@
 /* A document's menu stays short: "Add to space…" and "Add to group…" open a picker that shows where it is now. */
 .thread-item-menu { max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px); overflow-y: auto; overscroll-behavior: contain; }
 
+
+/* Mine | All: which documents the list shows. Mine (only what you wrote or added) is the default. */
+.sidebar-mine-switch {
+  align-items: center;
+  display: flex;
+  flex: 1 1 auto;
+  gap: 8px;
+  min-width: 0;
+}
+.sidebar-document-browser > .sidebar-mine-switch { flex: 0 0 auto; padding: 0 2px; }
+.sidebar-content-switcher.is-sort-only { align-items: center; }
+.sidebar-mine-options {
+  background: var(--button-active-surface);
+  border-radius: 7px;
+  display: inline-flex;
+  flex: 0 0 auto;
+  gap: 2px;
+  padding: 2px;
+}
+.sidebar-mine-switch .sidebar-mine-options button {
+  background: transparent;
+  border: 0;
+  border-radius: 5px;
+  color: var(--muted);
+  cursor: pointer;
+  flex: 0 0 auto;
+  font: inherit;
+  font-size: .72rem;
+  font-weight: 550;
+  min-height: 0;
+  padding: 3px 10px;
+}
+.sidebar-mine-switch .sidebar-mine-options button[aria-pressed="true"] {
+  background: var(--rail-body-bg);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 10%);
+  color: var(--ink);
+}
+.sidebar-mine-switch .sidebar-mine-options button:hover { color: var(--ink); }
+.sidebar-mine-switch button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.sidebar-mine-switch .sidebar-mine-hidden {
+  background: transparent;
+  border: 0;
+  color: var(--muted);
+  cursor: pointer;
+  flex: 0 1 auto;
+  font: inherit;
+  font-size: .7rem;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+  padding: 2px 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sidebar-mine-switch .sidebar-mine-hidden:hover { color: var(--ink); text-decoration: underline; }
+@media (max-width: 720px) {
+  .sidebar-mine-switch .sidebar-mine-options button { font-size: 13px; min-height: 34px; padding: 4px 14px; }
+  .sidebar-mine-switch .sidebar-mine-hidden { font-size: 12px; }
+  /* The sort button names the order on phones, so the row keeps to "3 hidden". */
+  .sidebar-content-switcher.is-sort-only .sidebar-mine-hidden-long { display: none; }
+}
