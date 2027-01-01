@@ -18,3 +18,27 @@
 .board-ai-status { position: absolute; left: 50%; bottom: 72px; transform: translateX(-50%); z-index: 5; display: flex; align-items: center; gap: 10px; max-width: min(560px, calc(100% - 32px)); padding: 8px 14px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel-strong); color: var(--ink); font-size: 13px; box-shadow: 0 4px 16px #0002; }
 .board-ai-status.is-error { border-radius: 10px; border-color: var(--danger, #c92a2a); }
 .board-ai-status button { border: 0; background: none; color: var(--accent); cursor: pointer; padding: 2px 4px; font: inherit; }
+
+/* A board alone on a computer screen is the screen (WorkspaceApp boardScreen): the canvas reaches every edge,
+   the page's frame and header row go, and the app's buttons float on the canvas's top corners. The board's own
+   top row moves in beside them (lib/boardScreen.ts measures how far), so the two share one line. */
+.conversation-canvas.is-board-screen { position: relative; padding: 0 !important; overflow: hidden; }
+.conversation-canvas.is-board-screen > .panel-slot { position: absolute; inset: 0; width: auto !important; max-width: none; min-width: 0; margin: 0; padding: 0; }
+.conversation-canvas.is-board-screen > .panel-slot > :not(.document-panel) { display: none; }
+.conversation-canvas.is-board-screen .chat-panel.document-panel,
+.conversation-canvas.is-board-screen .chat-panel.document-panel.is-active { position: absolute; inset: 0; width: auto; height: auto; max-width: none; margin: 0; border: 0; border-radius: 0; box-shadow: none; background: var(--bg); }
+.conversation-canvas.is-board-screen .document-panel > .document-header { position: absolute; top: 0; right: 0; left: 0; z-index: 8; padding: 19px 16px 0; background: transparent; pointer-events: none; }
+.conversation-canvas.is-board-screen .document-panel > .document-header :is(button, .document-mode-switch, [role="menu"], [role="dialog"]) { pointer-events: auto; }
+.conversation-canvas.is-board-screen .document-panel > .document-panel-content { position: absolute; inset: 0; }
+.conversation-canvas.is-board-screen .document-body.is-board { height: 100%; padding: 0; }
+.conversation-canvas.is-board-screen .document-body.is-board > .document-board { height: 100%; min-height: 0; margin: 0; border: 0; }
+.conversation-canvas.is-board-screen .document-board .excalidraw .FixedSideContainer_side_top {
+  left: max(var(--editor-container-padding), var(--board-clear-left, 0px));
+  right: max(var(--editor-container-padding), var(--board-clear-right, 0px));
+}
+/* Too narrow for one line: the board's row sits just under the floating buttons, across the whole width. */
+.conversation-canvas.is-board-screen[data-board-row="below"] .document-board .excalidraw .FixedSideContainer_side_top {
+  top: max(var(--editor-container-padding), var(--board-clear-top, 0px));
+  left: var(--editor-container-padding);
+  right: var(--editor-container-padding);
+}
