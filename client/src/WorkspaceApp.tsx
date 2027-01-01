@@ -181,6 +181,7 @@ import { addMapChildNote, createMapNote, getRemovableMapNote, removeMapNote, res
 import { getDocumentRelationType, restoreDocumentConnections, setDocumentRelation } from "./lib/documentRelations";
 import { plainPreview, applyRoadmapChange, applyRoadmapDraft, roadmapDiveDeeperPrompt, roadmapDraftPrompt, roadmapOutline, roadmapOutlinePrompt, roadmapRevisePrompt, roadmapOutlineProposal, roadmapExplainPrompt, roadmapLanguageFor, roadmapLanguageOf, makeRoadmapDocument, roadmapDraftIds, unmakeRoadmapDocument, newRoadmapId, type RoadmapChange } from "./lib/roadmap";
 import { findBoardBlock, isBoardDocument, makeBoardDocument, unmakeBoardDocument } from "./lib/boardDocument";
+import { useBoardScreenClearance } from "./lib/boardScreen";
 import { searchWikipediaTopics } from "./lib/wikipedia";
 import { boardDocumentLink, buildBoardMessage, notesSharingWords, type BoardActions, type BoardAnswer, type BoardAsk, type BoardLink } from "./lib/boardAI";
 import RoadmapView from "./components/RoadmapView";
@@ -2991,6 +2992,10 @@ function WorkspaceAppContent({
   // What the sheet is doing right now: as dragged, or as remembered but made to fit this window.
   const shownSheet = sheetDragging || !sheetArea ? sheet : fitDocumentSheet(sheet, sheetEdge, sheetArea.width, sheetArea.height);
   const showMapModal = shownSheet.mode !== "page" && mainViewMode === "chat";
+  /** A board alone on a computer screen is the screen: its canvas reaches every edge and the header's buttons float on it. */
+  const boardScreen = !isMobileViewport && !showMapModal && scrollingDocuments.length === 1 && !(maximizedDocument && maximizedIsPinned)
+    && isBoardDocument(scrollingDocuments[0]);
+  useBoardScreenClearance(canvasRef, boardScreen);
   const sheetMapBox = showMapModal && sheetArea ? getDocumentSheetMapBox(shownSheet, sheetEdge, sheetArea.width, sheetArea.height) : null;
   const mapModalBounds: CSSProperties | null = sheetMapBox && sheetArea
     ? { top: sheetArea.top + sheetMapBox.top, left: sheetArea.left + sheetMapBox.left, width: sheetMapBox.width, height: sheetMapBox.height } : null;
@@ -10027,7 +10032,7 @@ function WorkspaceAppContent({
                     /> : null}>
                   {showSpaceStart && activeSpace ? <SpaceStartPanel space={activeSpace} conversations={state.conversations}
                     onOpen={handleStartSpace} onNewDocument={() => { joinNextFocusRef.current = true; handleCreateMainConversation(); }} /> : null}
-                  <div className={`conversation-canvas is-tree-browser is-document-workspace${isResizingChatPanel ? " is-resizing-panel" : ""}${scrollingDocuments.length === 1 ? " is-single-document" : ""}`}
+                  <div className={`conversation-canvas is-tree-browser is-document-workspace${isResizingChatPanel ? " is-resizing-panel" : ""}${scrollingDocuments.length === 1 ? " is-single-document" : ""}${boardScreen ? " is-board-screen" : ""}`}
                     aria-label="Documents side by side" ref={canvasRef} style={showSpaceStart ? { ...conversationCanvasStyle, display: "none" } : conversationCanvasStyle}>
                     {scrollingDocuments.map((conversation) => <Fragment key={conversation.id}>
                       {renderExpandedTreeConversation(conversation)}
