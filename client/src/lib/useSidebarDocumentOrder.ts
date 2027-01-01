@@ -3,7 +3,7 @@ import type { Conversation, ThreadSummary } from "../types";
 import { getGraphAnalysisEdges } from "./graphAnalysis";
 import { finishSubjectClusters, groupSubjects, type GravityCluster, type SubjectCluster } from "./gravityClusters";
 import {
-  NO_SIDEBAR_FILTERS, countSidebarFilters, filterDocuments, isCreatedByAi,
+  NO_SIDEBAR_FILTERS, filterDocuments, hasSidebarFilters, isCreatedByAi,
   groupByDate, groupIntoCategories, recentlyViewedAt, sortAlphabetically, sortByRecentlyViewed, sortBySimilarity,
   type SidebarDateSection, type SidebarDocumentCategory, type SidebarDocumentFilters, type SidebarDocumentSort,
 } from "./sidebarDocumentOrder";
@@ -27,6 +27,8 @@ export interface SidebarDocumentOrder {
   note: string | null;
   /** How many documents there are before filters, when filters are on. */
   unfilteredCount?: number;
+  /** How many AI-made documents the Mine switch is hiding, when it is on. */
+  aiHiddenCount?: number;
 }
 
 /**
@@ -119,21 +121,25 @@ export function useSidebarDocumentOrder({ userId, storageUserId, jevEnabled, clo
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sort, threads, recent, openedAt, activeId, meaningReady, meaningUnavailable, clusters, labels, topics.loading, topics.revision, wantsMeaning]);
 
-  const wantsAi = !!filters.origins?.includes("ai");
+  const wantsAi = !!filters.origins?.includes("ai") || !!filters.mine;
   const aiIds = useMemo(() => wantsAi
     ? new Set(Object.values(conversations).filter((conversation) => isCreatedByAi(conversation)).map((conversation) => conversation.id))
     : new Set<string>(), [wantsAi, conversations]);
 
   return useMemo<SidebarDocumentOrder>(() => {
-    if (!countSidebarFilters(filters)) return ordered;
+    if (!hasSidebarFilters(filters)) return ordered;
     const timeOf = (thread: ThreadSummary) => recentlyViewedAt(thread, openedAt);
+    // The open document always stays listed, so one AI just wrote doesn't vanish from under you.
+    const byAi = (thread: ThreadSummary) => aiIds.has(thread.id);
+    const keepMine = (thread: ThreadSummary) => thread.id === activeId;
     const keep = (list: ThreadSummary[]) => filterDocuments(list, filters, {
-      timeOf, opened: (thread) => openedAt.has(thread.id), byAi: (thread) => aiIds.has(thread.id) });
+      timeOf, opened: (thread) => openedAt.has(thread.id), byAi, keepMine });
     const categories = ordered.categories?.map((category) => ({ ...category, threads: keep(category.threads) }))
       .filter((category) => category.threads.length) ?? null;
     const kept = categories ? categories.flatMap((category) => category.threads) : keep(ordered.threads);
     return { ...ordered, threads: kept, categories,
       dateSections: ordered.dateSections ? groupByDate(kept, timeOf) : ordered.dateSections,
-      unfilteredCount: ordered.threads.length };
-  }, [ordered, filters, openedAt, aiIds]);
+      unfilteredCount: ordered.threads.length,
+      aiHiddenCount: filters.mine ? ordered.threads.filter((thread) => byAi(thread) && !keepMine(thread)).length : 0 };
+  }, [ordered, filters, openedAt, aiIds, activeId]);
 }

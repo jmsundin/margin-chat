@@ -175,9 +175,16 @@ export interface SidebarDocumentFilters {
   origins: SidebarDocumentOrigin[];
   kinds: SidebarDocumentKind[];
   times: SidebarDocumentTime[];
+  /**
+   * The sidebar's Mine | All switch: show only documents you wrote or added,
+   * hiding ones AI wrote. On by default; it is not counted as a menu filter.
+   */
+  mine?: boolean;
 }
 
-export const NO_SIDEBAR_FILTERS: SidebarDocumentFilters = { origins: [], kinds: [], times: [] };
+export const NO_SIDEBAR_FILTERS: SidebarDocumentFilters = { origins: [], kinds: [], times: [], mine: false };
+/** What a new account starts with: only your own documents. */
+export const DEFAULT_SIDEBAR_FILTERS: SidebarDocumentFilters = { ...NO_SIDEBAR_FILTERS, mine: true };
 
 export const SIDEBAR_FILTER_ORIGINS: ReadonlyArray<{ id: SidebarDocumentOrigin; label: string }> = [
   { id: "opened", label: "Recently opened" },
@@ -207,21 +214,37 @@ export function loadSidebarDocumentFilters(): SidebarDocumentFilters {
     if (stored && typeof stored === "object") {
       const pick = <T extends string>(values: unknown, allowed: Set<string>) =>
         Array.isArray(values) ? values.filter((value): value is T => typeof value === "string" && allowed.has(value)) : [];
-      return { origins: pick<SidebarDocumentOrigin>(stored.origins, ORIGIN_IDS), kinds: pick<SidebarDocumentKind>(stored.kinds, KIND_IDS), times: pick<SidebarDocumentTime>(stored.times, TIME_IDS) };
+      const origins = pick<SidebarDocumentOrigin>(stored.origins, ORIGIN_IDS);
+      // Settings saved before the switch existed start on Mine, unless they already ask for AI-made documents.
+      const mine = typeof stored.mine === "boolean" ? stored.mine : !origins.includes("ai");
+      return { origins, kinds: pick<SidebarDocumentKind>(stored.kinds, KIND_IDS), times: pick<SidebarDocumentTime>(stored.times, TIME_IDS), mine };
     }
-  } catch { /* Unreadable or unavailable storage: no filters. */ }
-  return NO_SIDEBAR_FILTERS;
+  } catch { /* Unreadable or unavailable storage: the default. */ }
+  return DEFAULT_SIDEBAR_FILTERS;
 }
 
 export function saveSidebarDocumentFilters(filters: SidebarDocumentFilters) {
   writeSyncedSetting(SIDEBAR_DOCUMENT_FILTERS_SETTING, JSON.stringify(filters));
 }
 
+/** Flips the Mine | All switch. Mine and the "Created by AI" chip can't both be on, so each turns the other off. */
+export function setMineOnly(filters: SidebarDocumentFilters, mine: boolean): SidebarDocumentFilters {
+  return { ...filters, mine, origins: mine ? (filters.origins ?? []).filter((origin) => origin !== "ai") : filters.origins };
+}
+
+/** Whether the list is narrowed at all, by the menu's filters or by the Mine switch. */
+export function hasSidebarFilters(filters: SidebarDocumentFilters) {
+  return !!filters.mine || countSidebarFilters(filters) > 0;
+}
+
+/** Menu filters picked (the badge on the sort button). The Mine switch has its own control, so it isn't counted. */
 export function countSidebarFilters(filters: SidebarDocumentFilters) {
   return (filters.origins?.length ?? 0) + filters.kinds.length + filters.times.length;
 }
 
 export const documentKindOf = (thread: Pick<ThreadSummary, "fileKind">): SidebarDocumentKind => thread.fileKind ?? "note";
+
+const createdByAiCache = new WeakMap<object, boolean>();
 
 /**
  * Whether AI wrote the document: a connected app (Claude, ChatGPT…) made it, or
@@ -229,7 +252,17 @@ export const documentKindOf = (thread: Pick<ThreadSummary, "fileKind">): Sidebar
  * and chats are never "created by AI".
  */
 export function isCreatedByAi(conversation: Pick<Conversation, "id" | "kind" | "document" | "messages" | "vaultFile"> | undefined) {
-  if (!conversation || conversation.vaultFile || conversation.kind === "chat") return false;
+  if (!conversation) return false;
+  // Conversations are replaced, not changed, on edit, so an unchanged one keeps its answer.
+  const cached = createdByAiCache.get(conversation);
+  if (cached !== undefined) return cached;
+  const result = computeCreatedByAi(conversation);
+  createdByAiCache.set(conversation, result);
+  return result;
+}
+
+function computeCreatedByAi(conversation: Pick<Conversation, "id" | "kind" | "document" | "messages" | "vaultFile">) {
+  if (conversation.vaultFile || conversation.kind === "chat") return false;
   if (conversation.id.startsWith("mcp-")) return true;
   let ai = 0;
   let total = 0;
@@ -249,22 +282,26 @@ export interface SidebarFilterFacts<T> {
   opened?: (thread: T) => boolean;
   /** AI wrote it (isCreatedByAi). */
   byAi?: (thread: T) => boolean;
+  /** Kept even when the Mine switch would hide it (the open document). */
+  keepMine?: (thread: T) => boolean;
   now?: number;
 }
 
 /**
- * Keeps the documents that match every group that has picks (AND across groups).
+ * Keeps the documents that match every group that has picks (AND across groups),
+ * leaving out AI-made ones when the Mine switch is on.
  * Inside a group picks widen it (PDFs + Images shows both; Recently opened +
  * Created by AI shows either).
  */
 export function filterDocuments<T extends Pick<ThreadSummary, "fileKind">>(threads: T[], filters: SidebarDocumentFilters,
-  { timeOf, opened = () => false, byAi = () => false, now = Date.now() }: SidebarFilterFacts<T>): T[] {
-  if (!countSidebarFilters(filters)) return threads;
+  { timeOf, opened = () => false, byAi = () => false, keepMine = () => false, now = Date.now() }: SidebarFilterFacts<T>): T[] {
+  if (!hasSidebarFilters(filters)) return threads;
   const origins = new Set(filters.origins ?? []);
   const kinds = new Set(filters.kinds);
   const times = new Set(filters.times);
   const starts = dateSectionStarts(now);
   return threads.filter((thread) => {
+    if (filters.mine && byAi(thread) && !keepMine(thread)) return false;
     if (origins.size && !(origins.has("opened") && opened(thread) || origins.has("ai") && byAi(thread))) return false;
     if (kinds.size && !kinds.has(documentKindOf(thread))) return false;
     if (times.size) {
