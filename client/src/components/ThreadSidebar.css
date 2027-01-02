@@ -512,8 +512,13 @@
 }
 .sidebar-mine-switch .sidebar-mine-hidden:hover { color: var(--ink); text-decoration: underline; }
 @media (max-width: 720px) {
-  .sidebar-mine-switch .sidebar-mine-options button { font-size: 13px; min-height: 34px; padding: 4px 14px; }
+  .sidebar-mine-switch .sidebar-mine-options button { font-size: 13px; min-height: 40px; padding: 4px 14px; }
   .sidebar-mine-switch .sidebar-mine-hidden { font-size: 12px; }
-  /* The sort button names the order on phones, so the row keeps to "3 hidden". */
-  .sidebar-content-switcher.is-sort-only .sidebar-mine-hidden-long { display: none; }
+  /* The sort button names the order on phones, so there is no room beside it for the hidden count, and a bare
+     "3 hidden" didn't say what was hidden. It takes its own line under Mine | All instead, in full ("3 by AI hidden"),
+     tall enough to tap. */
+  .sidebar-content-switcher.is-sort-only { flex-wrap: wrap; }
+  .sidebar-content-switcher.is-sort-only .sidebar-mine-switch { display: contents; }
+  .sidebar-content-switcher.is-sort-only .sidebar-mine-options { margin-right: auto; }
+  .sidebar-content-switcher.is-sort-only .sidebar-mine-hidden { order: 3; flex: 1 0 100%; min-height: 32px; padding: 4px 4px 0; text-align: left; }
 }
